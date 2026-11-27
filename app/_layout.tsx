@@ -26,7 +26,12 @@ export default function RootLayout() {
 
   return (
     <Providers>
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'background' } }}>
+      <Stack 
+        screenOptions={{ 
+          headerShown: false, 
+          contentStyle: { backgroundColor: '#0B1220' } 
+        }} 
+      >
         <Stack.Screen name="(auth)" options={{ presentation: 'modal' }} />
         <Stack.Screen name="(app)" />
         <Stack.Screen name="index" />
