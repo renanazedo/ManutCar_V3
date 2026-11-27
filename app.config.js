@@ -2,6 +2,7 @@ module.exports = ({ config }) => ({
   ...config,
   name: "ManutCar",
   slug: "manutcar",
+  owner: "manutcarv3s-team",
   scheme: "manutcar",
   extra: {
     supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL,
