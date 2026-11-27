@@ -28,8 +28,7 @@ export default function RootLayout() {
     <Providers>
       <Stack 
         screenOptions={{ 
-          headerShown: false, 
-          contentStyle: { backgroundColor: '#0B1220' } 
+          headerShown: false
         }} 
       >
         <Stack.Screen name="(auth)" options={{ presentation: 'modal' }} />

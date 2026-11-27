@@ -9,14 +9,15 @@ export default function Home() {
   useEffect(() => {
     getSession();
 
-    supabase.from('vehicles').select('count', { count: 'exact', head: true })
-      .then(({ count, error }) => {
-        if (error && error.code !== '42P01') {
-          console.error('[Supabase] DB Connect Test Error:', error.message);
-        } else {
-          console.log('[Supabase] DB Connect Test: OK (HTTP 200/404 expected)');
-        }
-      });
+    // TODO: Descomentar na Fase 1 após criar a tabela vehicles
+    // supabase.from('vehicles').select('count', { count: 'exact', head: true })
+    //   .then(({ count, error }) => {
+    //     if (error && error.code !== '42P01') {
+    //       console.error('[Supabase] DB Connect Test Error:', error.message);
+    //     } else {
+    //       console.log('[Supabase] DB Connect Test: OK (HTTP 200/404 expected)');
+    //     }
+    //   });
   }, []);
 
   return (
