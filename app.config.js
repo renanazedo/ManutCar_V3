@@ -55,12 +55,12 @@ module.exports = ({ config }) => ({
       cleanupOutdatedCaches: true,
       runtimeCaching: [
         {
-          urlPattern: ({ url }) => url.origin === process.env.EXPO_PUBLIC_SUPABASE_URL,
+          urlPattern: ({ url } = {}) => url?.origin === process.env.EXPO_PUBLIC_SUPABASE_URL,
           handler: "NetworkFirst",
           options: { cacheName: "supabase-api", expiration: { maxEntries: 100, maxAgeSeconds: 86400 } }
         },
         {
-          urlPattern: ({ url }) => url.pathname.startsWith('/_expo/'),
+          urlPattern: ({ url } = {}) => url?.pathname.startsWith('/_expo/'),
           handler: "CacheFirst",
           options: { cacheName: "expo-assets" }
         }
