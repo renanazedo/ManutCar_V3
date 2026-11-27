@@ -58,7 +58,54 @@ App mobile (React Native/Expo) **offline-first** para registro rápido de abaste
 - **Q1**: Stack: React Native (Expo) + TypeScript + SQLite (WatermelonDB) + RevenueCat (pagamentos)
 - **Q2**: Entrada de dados: "Modo Rápido" (3 campos) + Importação CSV/Excel (migração)
 - **Q3**: Monetização: **Freemium** (definido acima)
+- **Q4**: Backend & Cloud: **Supabase** (PostgreSQL + Auth + Realtime + Edge Functions + Storage)
+
+## 9. Arquitetura de Backend & Sync (Decisão Q4)
+
+### Stack Escolhida: Supabase
+- **Por que:** PostgreSQL nativo, RLS nativo para isolamento multi-tenant, Edge Functions (Deno/TS) para lógica de sync, plano grátis generoso (500MB DB, 50k MAU), zero vendor lock-in real (`pg_dump`/`pg_restore`), SQL puro para relatórios web futuros.
+
+### Componentes Principais
+
+#### Auth
+- **Provedores:** Email/Senha, OAuth (Google, Apple), Magic Link
+- **MFA:** TOTP (Authenticator App) opcional para contas Pro
+- **LGPD:** Consentimento granular no signup; exclusão de conta via API (GDPR compliance)
+
+#### Database (PostgreSQL com RLS)
+- **Isolamento:** Row Level Security (RLS) em **todas as tabelas** (`user_id = auth.uid()`)
+- **Tabelas Core:** `vehicles`, `fuel_records`, `maintenance_records`, `documents`, `reminders`, `sync_metadata`
+- **Migrações:** Versionadas via Supabase CLI (`supabase migration new`)
+- **Índices:** Otimizados para queries offline-first (ex: `user_id + vehicle_id + date DESC`)
+
+#### Sync Engine (Edge Functions - Deno/TypeScript)
+- **Padrão:** **Outbox Pattern** + **Last-Write-Wins (LWW) por `updated_at` (timestamp UTC)** com `client_id` para desempate
+- **Fluxo:**
+  1. App local (WatermelonDB) escreve em tabela `outbox` local
+  2. Sync Adapter envia batch para `POST /functions/v1/sync`
+  3. Edge Function:
+     - Valida JWT (RLS garante escopo)
+     - Processa operações (upsert com `ON CONFLICT`)
+     - Resolve conflitos: `MAX(updated_at)` vence; tie-break: `client_id` lexicográfico
+     - Retorna `server_timestamp` + `sync_id` para confirmação
+  4. App limpa `outbox` local, atualiza `last_synced_at`
+- **Conflitos Complexos (ex: edição offline no mesmo registro em 2 devices):** LWW é aceitável para MVP. Futuro: CRDT (Yjs/Automerge) se necessário.
+
+#### Storage
+- **Buckets:** `receipts` (cupons fiscais), `documents` (CRLV, comprovantes), `avatars`
+- **Políticas:** Private + Signed URLs (expiração 1h) geradas via Edge Function
+- **Limites:** 5MB/arquivo (grátis); compressão client-side (Expo ImageManipulator)
+
+#### Pagamentos (Stripe + Supabase Functions)
+- **Webhooks:** `checkout.session.completed`, `customer.subscription.updated/deleted`, `invoice.payment_failed`
+- **Edge Function:** Atualiza `profiles.plan = 'pro'|'free'`, `stripe_customer_id`, `subscription_status`
+- **Portal do Cliente:** Link gerado via Function (`stripe.billingPortal.sessions.create`)
+
+#### Hosting (PWA / Web Dashboard)
+- **Frontend:** Vercel (deploy automático `main` → produção, `preview` branches)
+- **Domínio:** `manutcar.app` (app) + `app.manutcar.app` (PWA) + `dash.manutcar.app` (Dashboard Web v1.1+)
+- **CDN/Edge:** Vercel Edge Network (baixa latência BR)
 
 ---
 
-> **Próximo Passo (Pergunta 4 de N):** Definir **Arquitetura de Dados Offline-First** (schema SQLite, estratégia de sync, conflitos) e **Stack de Backend** (BaaS vs Custom: Supabase vs Firebase vs Node/Postgres próprio).
+> **Próximo Passo (Pergunta 5 de N):** Definir **Dashboard Web / Multi-plataforma** (Arquitetura, Stack, Escopo v1.1 "View Only" + Sync, Compartilhamento de Código com App Mobile).
