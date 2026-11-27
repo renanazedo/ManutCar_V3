@@ -1,0 +1,10 @@
+# 1. Atualiza/Instala deps do Router (peer deps do NativeWind)
+npx expo install expo-router@latest expo-linking@latest expo-constants@latest expo-status-bar@latest
+npx expo install react-native-gesture-handler@latest react-native-reanimated@latest react-native-screens@latest react-native-safe-area-context@latest
+
+# 2. Instala NativeWind v4 + Tailwind 3.4
+npm install nativewind@^4.0.0
+npm install -D tailwindcss@3.4.0
+
+# 3. Inicializa tailwind.config.js
+npx tailwindcss init
