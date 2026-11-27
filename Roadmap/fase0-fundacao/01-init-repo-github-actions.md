@@ -13,15 +13,15 @@ Repositório Git no GitHub com **Expo GitHub Action** configurado: todo `push` n
 
 - [ ] **1. Crie a pasta do projeto e inicie o Git**
     ```bash
-    mkdir manutcar && cd manutcar
+    mkdir manutcar-v3 && cd manutcar-v3
     git init
     ```
 
 - [ ] **2. Crie o repositório no GitHub (via CLI ou Web)**
-    - Nome: `manutcar` (Privado recomendado inicialmente)
+    - Nome: `manutcar-v3` (Privado recomendado inicialmente)
     - **Não** inicialize com README, .gitignore ou License (faremos localmente).
     ```bash
-    gh repo create manutcar --private --source=. --push
+    gh repo create manutcar-v3 --private --source=. --push
     # Ou crie no site e: git remote add origin git@github.com:SEU_USER/manutcar.git
     ```
 
