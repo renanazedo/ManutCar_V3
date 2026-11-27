@@ -35,8 +35,8 @@ export default function Home() {
         </View>
 
         <Button
-          title="Ir para Dashboard (Mock)"
-          onPress={() => router.push('/dashboard')}
+          title="Ir para Dashboard"
+          onPress={() => router.push('/(app)/(tabs)')}
           color="#1E3A8A"
         />
       </View>
