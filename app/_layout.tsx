@@ -26,16 +26,18 @@ export default function RootLayout() {
 
   return (
     <Providers>
-      <Stack 
-        screenOptions={{ 
-          headerShown: false
-        }} 
-      >
-        <Stack.Screen name="(auth)" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="(app)" />
-        <Stack.Screen name="index" />
-        <Stack.Screen name="+not-found" />
-      </Stack>
+      <View className="flex-1 bg-background">
+        <Stack 
+          screenOptions={{ 
+            headerShown: false
+          }} 
+        >
+          <Stack.Screen name="(auth)" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="(app)" />
+          <Stack.Screen name="index" />
+          <Stack.Screen name="+not-found" />
+        </Stack>
+      </View>
     </Providers>
   );
 }

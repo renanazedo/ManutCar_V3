@@ -23,38 +23,6 @@ module.exports = ({ config }) => ({
           "backgroundColor": "#0B1220"
         }
       }
-    ],
-    [
-      "expo-pwa",
-      {
-        "manifest": {
-          "name": "ManutCar - Controle de Veículos",
-          "short_name": "ManutCar",
-          "description": "Abastecimento, Manutenção e Documentos Offline-First",
-          "theme_color": "#1E3A8A",
-          "background_color": "#0B1220",
-          "display": "standalone",
-          "orientation": "portrait-primary",
-          "scope": "/",
-          "start_url": "/"
-        },
-        "workbox": {
-          "maximumFileSizeToCacheInBytes": 5 * 1024 * 1024,
-          "cleanupOutdatedCaches": true,
-          "runtimeCaching": [
-            {
-              "urlPattern": ({ url }) => url.origin === process.env.EXPO_PUBLIC_SUPABASE_URL,
-              "handler": "NetworkFirst",
-              "options": { "cacheName": "supabase-api", "expiration": { "maxEntries": 100, "maxAgeSeconds": 86400 } }
-            },
-            {
-              "urlPattern": ({ url }) => url.pathname.startsWith('/_expo/'),
-              "handler": "CacheFirst",
-              "options": { "cacheName": "expo-assets" }
-            }
-          ]
-        }
-      }
     ]
   ],
   ios: {
@@ -70,6 +38,33 @@ module.exports = ({ config }) => ({
   },
   web: {
     bundler: "metro",
-    output: "static"
+    output: "static",
+    manifest: {
+      name: "ManutCar - Controle de Veículos",
+      short_name: "ManutCar",
+      description: "Abastecimento, Manutenção e Documentos Offline-First",
+      theme_color: "#1E3A8A",
+      background_color: "#0B1220",
+      display: "standalone",
+      orientation: "portrait-primary",
+      scope: "/",
+      start_url: "/"
+    },
+    workbox: {
+      maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+      cleanupOutdatedCaches: true,
+      runtimeCaching: [
+        {
+          urlPattern: ({ url }) => url.origin === process.env.EXPO_PUBLIC_SUPABASE_URL,
+          handler: "NetworkFirst",
+          options: { cacheName: "supabase-api", expiration: { maxEntries: 100, maxAgeSeconds: 86400 } }
+        },
+        {
+          urlPattern: ({ url }) => url.pathname.startsWith('/_expo/'),
+          handler: "CacheFirst",
+          options: { cacheName: "expo-assets" }
+        }
+      ]
+    }
   }
 });
