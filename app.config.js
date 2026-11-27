@@ -1,7 +1,7 @@
 module.exports = ({ config }) => ({
   ...config,
   name: "ManutCar",
-  slug: "manutcar",
+  slug: "manutcar-v3",
   owner: "manutcarv3s-team",
   scheme: "manutcar",
   extra: {
