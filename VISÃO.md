@@ -59,7 +59,7 @@ App mobile (React Native/Expo) **offline-first** para registro rápido de abaste
 - **Q2**: Entrada de dados: "Modo Rápido" (3 campos) + Importação CSV/Excel (migração)
 - **Q3**: Monetização: **Freemium** (definido acima)
 - **Q4**: Backend & Cloud: **Supabase** (PostgreSQL + Auth + Realtime + Edge Functions + Storage)
-- **Q5**: **Dashboard Web & Monorepo: Nx + Next.js (Web) + Expo (Mobile)** — Arquitetura profissional/escalável com pacotes compartilhados (`shared`, `ui`, `api`). Separação clara de responsabilidades, performance web otimizada (SSR/SEO via Next.js), base sólida para time crescer.
+- **Q5**: **App Universal: Expo Router v3+ (File-based Routing) + NativeWind v4** — **Single Codebase** para iOS, Android e Web (PWA). Elimina monorepo, dual build, dual routing. `Platform.OS` resolve diferenças de UI. Deploy: EAS Build (Mobile) + `expo export -p web` → Vercel/Netlify.
 
 ## 9. Arquitetura de Backend & Sync (Decisão Q4)
 
@@ -109,6 +109,6 @@ App mobile (React Native/Expo) **offline-first** para registro rápido de abaste
 
 ---
 
-## 10. Arquitetura do Monorepo & Dashboard Web (Decisão Q5)
+## 10. Arquitetura Universal (Expo Router v3+)
 
-### Estrutura do Monorepo (Nx)
+### Estrutura do Projeto (Single Repo)
