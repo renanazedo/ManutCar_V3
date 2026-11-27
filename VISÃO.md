@@ -59,6 +59,7 @@ App mobile (React Native/Expo) **offline-first** para registro rápido de abaste
 - **Q2**: Entrada de dados: "Modo Rápido" (3 campos) + Importação CSV/Excel (migração)
 - **Q3**: Monetização: **Freemium** (definido acima)
 - **Q4**: Backend & Cloud: **Supabase** (PostgreSQL + Auth + Realtime + Edge Functions + Storage)
+- **Q5**: **Dashboard Web & Monorepo: Nx + Next.js (Web) + Expo (Mobile)** — Arquitetura profissional/escalável com pacotes compartilhados (`shared`, `ui`, `api`). Separação clara de responsabilidades, performance web otimizada (SSR/SEO via Next.js), base sólida para time crescer.
 
 ## 9. Arquitetura de Backend & Sync (Decisão Q4)
 
@@ -108,4 +109,6 @@ App mobile (React Native/Expo) **offline-first** para registro rápido de abaste
 
 ---
 
-> **Próximo Passo (Pergunta 5 de N):** Definir **Dashboard Web / Multi-plataforma** (Arquitetura, Stack, Escopo v1.1 "View Only" + Sync, Compartilhamento de Código com App Mobile).
+## 10. Arquitetura do Monorepo & Dashboard Web (Decisão Q5)
+
+### Estrutura do Monorepo (Nx)
