@@ -9,7 +9,7 @@ import {
   Inter_600SemiBold,
   Inter_700Bold,
 } from '@expo-google-fonts/inter';
-import { AuthProvider, useAuth } from '../src/contexts/AuthContext';
+import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import './global.css';
 
 SplashScreen?.preventAutoHideAsync?.();
@@ -27,7 +27,7 @@ function RootLayoutNav() {
     if (!session && !inAuthGroup) {
       router.replace('/(auth)/login');
     } else if (session && (inAuthGroup || segments.length === 0)) {
-      router.replace('/(app)');
+      router.replace('/(app)/(tabs)');
     }
   }, [session, loading, segments]);
 

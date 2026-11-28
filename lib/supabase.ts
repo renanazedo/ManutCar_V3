@@ -1,5 +1,4 @@
 import { createClient } from '@supabase/supabase-js';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 
@@ -14,24 +13,46 @@ if (!supabaseUrl || !supabaseAnonKey) {
   throw new Error('Supabase URL/Anon Key missing. Check app.config.js extra or .env');
 }
 
-const storageAdapter = {
-  getItem: (key: string) => {
-    if (Platform.OS === 'web') return Promise.resolve(localStorage.getItem(key));
-    return AsyncStorage.getItem(key);
-  },
-  setItem: (key: string, value: string) => {
-    if (Platform.OS === 'web') return Promise.resolve(localStorage.setItem(key, value));
-    return AsyncStorage.setItem(key, value);
-  },
-  removeItem: (key: string) => {
-    if (Platform.OS === 'web') return Promise.resolve(localStorage.removeItem(key));
-    return AsyncStorage.removeItem(key);
-  },
+// Storage adapter que funciona tanto no native quanto no web (SSR-safe)
+const createStorageAdapter = () => {
+  if (typeof window === 'undefined') {
+    // SSR / static export: storage em memória (não persiste, mas não quebra build)
+    let memoryStore: Record<string, string> = {};
+    return {
+      getItem: (key: string) => Promise.resolve(memoryStore[key] ?? null),
+      setItem: (key: string, value: string) => { memoryStore[key] = value; return Promise.resolve(); },
+      removeItem: (key: string) => { delete memoryStore[key]; return Promise.resolve(); },
+    };
+  }
+
+  if (Platform.OS === 'web') {
+    return {
+      getItem: (key: string) => Promise.resolve(localStorage.getItem(key)),
+      setItem: (key: string, value: string) => Promise.resolve(localStorage.setItem(key, value)),
+      removeItem: (key: string) => Promise.resolve(localStorage.removeItem(key)),
+    };
+  }
+
+  // Native: usar AsyncStorage (import dinâmico para evitar erro no web)
+  return {
+    getItem: async (key: string) => {
+      const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default;
+      return AsyncStorage.getItem(key);
+    },
+    setItem: async (key: string, value: string) => {
+      const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default;
+      return AsyncStorage.setItem(key, value);
+    },
+    removeItem: async (key: string) => {
+      const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default;
+      return AsyncStorage.removeItem(key);
+    },
+  };
 };
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
-    storage: storageAdapter,
+    storage: createStorageAdapter(),
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: Platform.OS === 'web',

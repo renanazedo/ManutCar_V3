@@ -1,19 +1,30 @@
 import { View, Text, TouchableOpacity } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '@/contexts/AuthContext';
 
 export default function Dashboard() {
   const router = useRouter();
+  const { user, signOut } = useAuth();
+
+  const handleSignOut = async () => {
+    await signOut();
+    // O redirect é automático via AuthContext no _layout
+  };
 
   return (
     <View className="flex-1 bg-background p-4">
+      {/* Header com email do usuário e botão Sair */}
       <View className="flex-row justify-between items-center mb-6">
-        <Text className="text-2xl font-bold text-text">Dashboard</Text>
+        <View>
+          <Text className="text-2xl font-bold text-text">Dashboard</Text>
+          <Text className="text-sm text-textSecondary">{user?.email}</Text>
+        </View>
         <TouchableOpacity
-          onPress={() => router.push('/(app)/(tabs)/vehicles/new')}
-          className="bg-primary p-3 rounded-full shadow-lg"
+          onPress={handleSignOut}
+          className="bg-red-500 px-4 py-2 rounded-lg shadow-md"
         >
-          <Ionicons name="add" size={24} color="#fff" />
+          <Text className="text-white font-semibold">Sair</Text>
         </TouchableOpacity>
       </View>
 
