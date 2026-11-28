@@ -1,38 +1,410 @@
-import { View, Text, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useDatabase } from '@nozbe/watermelondb/react';
+import { Q } from '@nozbe/watermelondb';
+import { useState, useEffect, useCallback } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
+import { useSync } from '@/contexts/SyncContext';
+import { useVehicles, useMaintenanceRecords } from '@/hooks/useCollections';
+
+const SERVICE_TYPES = ['Óleo', 'Pneu', 'Freio', 'Revisão', 'Outro'] as const;
+type ServiceType = typeof SERVICE_TYPES[number];
+
+function formatCurrency(value: number): string {
+  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function formatDate(date: Date): string {
+  return new Date(date).toLocaleDateString('pt-BR');
+}
+
+function formatNumber(value: number): string {
+  return value.toLocaleString('pt-BR');
+}
 
 export default function Maintenance() {
   const router = useRouter();
+  const database = useDatabase();
+  const { user } = useAuth();
+  const { isOnline, isSyncing, syncNow } = useSync();
 
-  const handleNewMaintenance = () => {
-    router.push('/(app)/(tabs)/maintenance/new');
+  const vehicles = useVehicles(user?.id ?? '');
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+
+  const maintenanceRecords = useMaintenanceRecords(selectedVehicleId ?? '');
+
+  const serviceType: ServiceType = 'Óleo';
+  const [formData, setFormData] = useState({
+    serviceType: 'Óleo' as ServiceType,
+    description: '',
+    odometer: '',
+    totalAmount: '',
+    nextDueOdometer: '',
+  });
+
+  useEffect(() => {
+    if (vehicles.length > 0 && !selectedVehicleId) {
+      setSelectedVehicleId(vehicles[0].id);
+    }
+  }, [vehicles, selectedVehicleId]);
+
+  const selectedVehicle = vehicles.find(v => v.id === selectedVehicleId);
+
+  const handleVehicleSelect = (vehicleId: string) => {
+    setSelectedVehicleId(vehicleId);
+    setShowForm(true);
   };
 
-  return (
-    <View className="flex-1 bg-background p-4">
-      <View className="flex-row justify-between items-center mb-6">
-        <Text className="text-2xl font-bold text-text">Manutenções</Text>
-        <TouchableOpacity
-          onPress={handleNewMaintenance}
-          className="bg-primary p-3 rounded-full shadow-lg"
-        >
-          <Ionicons name="add" size={24} color="#fff" />
-        </TouchableOpacity>
-      </View>
+  const handleInputChange = (field: string, value: string) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+  };
 
-      <View className="bg-surface rounded-xl p-4 border border-border">
-        <Text className="text-textSecondary text-center py-8">
-          Nenhuma manutenção registrada
-        </Text>
-        <TouchableOpacity
-          onPress={handleNewMaintenance}
-          className="mt-4 flex-row items-center justify-center gap-2 bg-primary/10 p-3 rounded-lg border border-primary"
-        >
-          <Ionicons name="add-circle-outline" size={20} color="#1E3A8A" />
-          <Text className="text-primary font-medium">Registrar manutenção</Text>
-        </TouchableOpacity>
+  const parseCurrency = (value: string): number => {
+    const cleaned = value.replace(/[^\d,.-]/g, '').replace(',', '.');
+    const parsed = parseFloat(cleaned);
+    return isNaN(parsed) ? 0 : parsed;
+  };
+
+  const parseNumber = (value: string): number => {
+    const cleaned = value.replace(/[^\d]/g, '');
+    const parsed = parseInt(cleaned, 10);
+    return isNaN(parsed) ? 0 : parsed;
+  };
+
+  const validateForm = (): boolean => {
+    if (!formData.description.trim()) {
+      Alert.alert('Atenção', 'Descrição é obrigatória');
+      return false;
+    }
+    const odometer = parseNumber(formData.odometer);
+    if (odometer <= 0) {
+      Alert.alert('Atenção', 'Quilometragem deve ser maior que zero');
+      return false;
+    }
+    const totalAmount = parseCurrency(formData.totalAmount);
+    if (totalAmount < 0) {
+      Alert.alert('Atenção', 'Valor total não pode ser negativo');
+      return false;
+    }
+    return true;
+  };
+
+  const handleSubmit = async () => {
+    if (!validateForm() || !selectedVehicle || !user) return;
+
+    const odometer = parseNumber(formData.odometer);
+    const totalAmount = parseCurrency(formData.totalAmount);
+    const nextDueOdometer = formData.nextDueOdometer ? parseNumber(formData.nextDueOdometer) : 0;
+
+    try {
+      await database.write(async () => {
+        await database.collections.get('maintenance_records').create((record: any) => {
+          record.userId = user.id;
+          record.vehicleId = selectedVehicle.id;
+          record.date = new Date();
+          record.serviceType = formData.serviceType;
+          record.description = formData.description.trim();
+          record.odometer = odometer;
+          record.cost = totalAmount;
+          record.workshopName = '';
+          record.nextDueOdometer = nextDueOdometer;
+          record.nextDueDate = nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0);
+          record.notes = '';
+        });
+
+        if (odometer > selectedVehicle.currentOdometer) {
+          await selectedVehicle.update((v: any) => {
+            v.currentOdometer = odometer;
+          });
+        }
+      });
+
+      setFormData({
+        serviceType: 'Óleo',
+        description: '',
+        odometer: '',
+        totalAmount: '',
+        nextDueOdometer: '',
+      });
+      setShowForm(false);
+      syncNow();
+    } catch (error) {
+      console.error('Erro ao salvar manutenção:', error);
+      Alert.alert('Erro', 'Não foi possível salvar a manutenção');
+    }
+  };
+
+  const handleDelete = async (record: any) => {
+    Alert.alert(
+      'Excluir manutenção',
+      'Tem certeza que deseja excluir este registro?',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Excluir',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await database.write(async () => {
+                await record.update((r: any) => {
+                  r.deletedAt = new Date();
+                });
+              });
+              syncNow();
+            } catch (error) {
+              console.error('Erro ao excluir:', error);
+              Alert.alert('Erro', 'Não foi possível excluir');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  if (!user) {
+    return (
+      <View className="flex-1 bg-background items-center justify-center">
+        <Text className="text-textSecondary">Carregando...</Text>
       </View>
-    </View>
+    );
+  }
+
+  if (vehicles.length === 0) {
+    return (
+      <View className="flex-1 bg-background p-4">
+        <View className="bg-surface rounded-xl p-6 border border-border">
+          <Ionicons name="car-outline" size={48} color="#1E3A8A" className="mb-4" />
+          <Text className="text-xl font-bold text-text text-center mb-2">Nenhum veículo cadastrado</Text>
+          <Text className="text-textSecondary text-center mb-6">
+            Cadastre um veículo na aba <Text className="font-bold text-primary">Garagem</Text> para começar a registrar manutenções.
+          </Text>
+          <TouchableOpacity
+            onPress={() => router.push('/(app)/(tabs)/vehicles')}
+            className="bg-primary p-3 rounded-lg shadow-lg"
+          >
+            <Text className="text-white font-medium text-center">Ir para Garagem</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      className="flex-1 bg-background"
+      keyboardVerticalOffset={0}
+    >
+      <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 100 }}>
+        <View className="p-4">
+          <View className="flex-row justify-between items-center mb-4">
+            <Text className="text-2xl font-bold text-text">Manutenções</Text>
+            <TouchableOpacity
+              onPress={() => setShowForm(true)}
+              className="bg-primary p-3 rounded-full shadow-lg"
+            >
+              <Ionicons name="add" size={24} color="#fff" />
+            </TouchableOpacity>
+          </View>
+
+          {vehicles.length > 1 && (
+            <View className="mb-4">
+              <Text className="text-sm font-medium text-textSecondary mb-2">Veículo:</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} className="gap-2">
+                {vehicles.map(vehicle => (
+                  <TouchableOpacity
+                    key={vehicle.id}
+                    onPress={() => handleVehicleSelect(vehicle.id)}
+                    className={`px-4 py-2 rounded-full border ${
+                      selectedVehicleId === vehicle.id
+                        ? 'bg-primary border-primary text-white'
+                        : 'bg-surface border-border text-text'
+                    }`}
+                  >
+                    <Text className="font-medium">{vehicle.name} - {vehicle.plate}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+          )}
+
+          {selectedVehicle && (
+            <View className="mb-4">
+              <Text className="text-sm font-medium text-textSecondary mb-2">
+                Selecionado: {selectedVehicle.name} - {selectedVehicle.plate}
+              </Text>
+              <Text className="text-sm text-textSecondary">
+                Hodômetro atual: {formatNumber(selectedVehicle.currentOdometer)} km
+              </Text>
+            </View>
+          )}
+
+          {showForm && selectedVehicle && (
+            <View className="bg-surface rounded-xl p-4 border border-border mb-4">
+              <View className="flex-row justify-between items-center mb-4">
+                <Text className="text-lg font-bold text-text">Nova Manutenção</Text>
+                <TouchableOpacity onPress={() => setShowForm(false)}>
+                  <Ionicons name="close" size={24} color="#666" />
+                </TouchableOpacity>
+              </View>
+
+              <View className="mb-3">
+                <Text className="text-sm font-medium text-textSecondary mb-1">Tipo</Text>
+                <View className="flex-row flex-wrap gap-2">
+                  {SERVICE_TYPES.map(type => (
+                    <TouchableOpacity
+                      key={type}
+                      onPress={() => handleInputChange('serviceType', type)}
+                      className={`px-3 py-1.5 rounded-full border ${
+                        formData.serviceType === type
+                          ? 'bg-primary border-primary text-white'
+                          : 'bg-background border-border text-text'
+                      }`}
+                    >
+                      <Text className="text-sm font-medium">{type}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              <View className="mb-3">
+                <Text className="text-sm font-medium text-textSecondary mb-1">Descrição *</Text>
+                <TextInput
+                  value={formData.description}
+                  onChangeText={value => handleInputChange('description', value)}
+                  placeholder="Ex: Troca de óleo 5W30 + filtro"
+                  className="bg-background border border-border rounded-lg px-3 py-2 text-text"
+                  multiline
+                  maxLength={200}
+                />
+              </View>
+
+              <View className="mb-3">
+                <Text className="text-sm font-medium text-textSecondary mb-1">
+                  Quilometragem * (Atual: {formatNumber(selectedVehicle.currentOdometer)} km)
+                </Text>
+                <TextInput
+                  value={formData.odometer}
+                  onChangeText={value => handleInputChange('odometer', value)}
+                  placeholder="Ex: 45000"
+                  className="bg-background border border-border rounded-lg px-3 py-2 text-text"
+                  keyboardType="numeric"
+                />
+              </View>
+
+              <View className="mb-3">
+                <Text className="text-sm font-medium text-textSecondary mb-1">Valor Total R$ *</Text>
+                <TextInput
+                  value={formData.totalAmount}
+                  onChangeText={value => handleInputChange('totalAmount', value)}
+                  placeholder="Ex: 280,00"
+                  className="bg-background border border-border rounded-lg px-3 py-2 text-text"
+                  keyboardType="decimal-pad"
+                />
+              </View>
+
+              <View className="mb-4">
+                <Text className="text-sm font-medium text-textSecondary mb-1">Próxima troca em Km (opcional)</Text>
+                <TextInput
+                  value={formData.nextDueOdometer}
+                  onChangeText={value => handleInputChange('nextDueOdometer', value)}
+                  placeholder="Ex: 55000"
+                  className="bg-background border border-border rounded-lg px-3 py-2 text-text"
+                  keyboardType="numeric"
+                />
+              </View>
+
+              <TouchableOpacity
+                onPress={handleSubmit}
+                className="bg-primary p-3 rounded-lg shadow-lg"
+                disabled={isSyncing}
+              >
+                <Text className="text-white font-medium text-center">
+                  {isSyncing ? 'Salvando...' : 'Salvar Manutenção'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          <View className="bg-surface rounded-xl p-4 border border-border">
+            <View className="flex-row justify-between items-center mb-3">
+              <Text className="text-lg font-bold text-text">Histórico</Text>
+              {isSyncing && (
+                <View className="flex-row items-center gap-1">
+                  <Ionicons name="refresh" size={16} color="#1E3A8A" className="animate-spin" />
+                  <Text className="text-xs text-primary">Sincronizando...</Text>
+                </View>
+              )}
+            </View>
+
+            {maintenanceRecords.length === 0 ? (
+              <View className="py-8">
+                <Text className="text-textSecondary text-center">Nenhuma manutenção registrada</Text>
+                <TouchableOpacity
+                  onPress={() => setShowForm(true)}
+                  className="mt-3 flex-row items-center justify-center gap-2 bg-primary/10 p-3 rounded-lg border border-primary"
+                >
+                  <Ionicons name="add-circle-outline" size={20} color="#1E3A8A" />
+                  <Text className="text-primary font-medium">Registrar primeira manutenção</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View className="space-y-3">
+                {maintenanceRecords.map(record => (
+                  <View key={record.id} className="bg-background rounded-lg p-3 border border-border">
+                    <View className="flex-row justify-between items-start mb-2">
+                      <View className="flex-row items-center gap-2">
+                        <View className={`w-2 h-2 rounded-full ${
+                          record.serviceType === 'Óleo' ? 'bg-yellow-500' :
+                          record.serviceType === 'Pneu' ? 'bg-gray-500' :
+                          record.serviceType === 'Freio' ? 'bg-red-500' :
+                          record.serviceType === 'Revisão' ? 'bg-blue-500' :
+                          'bg-green-500'
+                        }`} />
+                        <Text className="font-medium text-text">{record.serviceType}</Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => handleDelete(record)}
+                        className="p-1 rounded"
+                      >
+                        <Ionicons name="trash-outline" size={20} color="#EF4444" />
+                      </TouchableOpacity>
+                    </View>
+
+                    <Text className="text-textSecondary text-sm mb-1">{record.description}</Text>
+
+                    <View className="flex-row flex-wrap gap-4 text-xs text-textSecondary">
+                      <View className="flex-row items-center gap-1">
+                        <Ionicons name="calendar-outline" size={14} />
+                        <Text>{formatDate(record.date)}</Text>
+                      </View>
+                      <View className="flex-row items-center gap-1">
+                        <Ionicons name="speedometer-outline" size={14} />
+                        <Text>{formatNumber(record.odometer)} km</Text>
+                      </View>
+                      <View className="flex-row items-center gap-1">
+                        <Ionicons name="cash-outline" size={14} />
+                        <Text>{formatCurrency(record.cost)}</Text>
+                      </View>
+                    </View>
+
+                    {record.nextDueOdometer > 0 && (
+                      <View className="mt-2 pt-2 border-t border-border">
+                        <View className="flex-row items-center gap-1 text-xs text-primary">
+                          <Ionicons name="alert-circle-outline" size={14} />
+                          <Text>Próxima troca: {formatNumber(record.nextDueOdometer)} km</Text>
+                        </View>
+                      </View>
+                    )}
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
