@@ -1,5 +1,6 @@
 import { Model } from '@nozbe/watermelondb';
-import { field, date, readonly, text, children, Associations } from '@nozbe/watermelondb/decorators';
+import { field, date, readonly, text, children } from '@nozbe/watermelondb/decorators';
+import { Associations } from '@nozbe/watermelondb/Model';
 import FuelRecord from './FuelRecord';
 import MaintenanceRecord from './MaintenanceRecord';
 

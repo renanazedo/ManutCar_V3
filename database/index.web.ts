@@ -1,6 +1,6 @@
 import { Database } from '@nozbe/watermelondb';
-import { LokiJSAdapter } from '@nozbe/watermelondb/adapters/lokijs';
-import schema from './schema';
+import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
+import { schema } from './schema';
 import { modelClasses } from './models';
 
 const adapter = new LokiJSAdapter({
@@ -8,8 +8,8 @@ const adapter = new LokiJSAdapter({
   useWebWorker: false,
   useIncrementalIndexedDB: true,
   dbName: 'manutcar_v3_db',
-  onQuotaExceededError: (error) => console.error('Quota exceeded:', error),
-  onSetUpError: (error) => console.error('Setup error:', error),
+  onQuotaExceededError: (error: unknown) => console.error('Quota exceeded:', error),
+  onSetUpError: (error: unknown) => console.error('Setup error:', error),
   extraIncrementalIDBOptions: {
     onDidOverwrite: () => console.warn('Database overwritten'),
     onversionchange: () => {

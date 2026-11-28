@@ -1,5 +1,7 @@
 import { Model } from '@nozbe/watermelondb';
-import { field, date, text, Associations, relation } from '@nozbe/watermelondb/decorators';
+import { field, date, text, readonly, relation } from '@nozbe/watermelondb/decorators';
+import { Relation } from '@nozbe/watermelondb';
+import { Associations } from '@nozbe/watermelondb/Model';
 import Vehicle from './Vehicle';
 
 export default class MaintenanceRecord extends Model {
