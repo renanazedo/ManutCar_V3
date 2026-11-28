@@ -38,7 +38,7 @@ module.exports = ({ config }) => ({
   },
   web: {
     bundler: "metro",
-    output: "static",
+    output: "single",
     manifest: {
       name: "ManutCar - Controle de Veículos",
       short_name: "ManutCar",
