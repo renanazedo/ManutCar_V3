@@ -1,4 +1,5 @@
-import { synchronize, RawRecord, Changes, SyncPullArgs, SyncPushArgs } from '@nozbe/watermelondb/sync';
+import { synchronize, SyncDatabaseChangeSet, SyncPullArgs, SyncPushArgs } from '@nozbe/watermelondb/sync';
+import { RawRecord, tableName } from '@nozbe/watermelondb';
 import { database } from './index';
 import { supabase } from '@/lib/supabase';
 
@@ -22,10 +23,10 @@ function toISOString(value: number | null | undefined): string | null {
   return new Date(value).toISOString();
 }
 
-async function pullChanges({ lastPulledAt }: SyncPullArgs): Promise<{ changes: Changes; timestamp: number }> {
+async function pullChanges({ lastPulledAt }: SyncPullArgs): Promise<{ changes: SyncDatabaseChangeSet; timestamp: number }> {
   const effectiveLastPulledAt = lastPulledAt ?? 0;
   
-  const changes: Changes = {
+  const changes: SyncDatabaseChangeSet = {
     vehicles: { created: [], updated: [], deleted: [] },
     fuel_records: { created: [], updated: [], deleted: [] },
     maintenance_records: { created: [], updated: [], deleted: [] },
@@ -70,7 +71,7 @@ async function pushChanges({ changes }: SyncPushArgs): Promise<void> {
   if (!user) throw new Error('Usuário não autenticado');
 
   for (const table of TABLES) {
-    const tableChanges = changes[table];
+    const tableChanges = (changes as Record<string, { created: RawRecord[]; updated: RawRecord[]; deleted: string[] }>)[table];
     if (!tableChanges) continue;
 
     const allRecords = [...tableChanges.created, ...tableChanges.updated];
