@@ -1,4 +1,4 @@
-import { synchronize } from '@nozbe/watermelondb/sync';
+import { synchronize, RawRecord } from '@nozbe/watermelondb/sync';
 import { database } from './index';
 import { supabase } from '@/lib/supabase';
 
@@ -23,10 +23,10 @@ function toISOString(value: number | null | undefined): string | null {
 }
 
 async function pullChanges({ lastPulledAt }: { lastPulledAt: number | null }): Promise<{
-  changes: Record<TableName, { created: unknown[]; updated: unknown[]; deleted: string[] }>;
+  changes: { [table: string]: { created: RawRecord[]; updated: RawRecord[]; deleted: string[] } };
   timestamp: number;
 }> {
-  const changes: Record<TableName, { created: unknown[]; updated: unknown[]; deleted: string[] }> = {
+  const changes: { [table: string]: { created: RawRecord[]; updated: RawRecord[]; deleted: string[] } } = {
     vehicles: { created: [], updated: [], deleted: [] },
     fuel_records: { created: [], updated: [], deleted: [] },
     maintenance_records: { created: [], updated: [], deleted: [] },
@@ -56,9 +56,9 @@ async function pullChanges({ lastPulledAt }: { lastPulledAt: number | null }): P
       if (isDeleted) {
         changes[table].deleted.push(record.id as string);
       } else if (!lastPulledAt || createdAt > lastPulledAt) {
-        changes[table].created.push(converted);
+        changes[table].created.push(converted as RawRecord);
       } else {
-        changes[table].updated.push(converted);
+        changes[table].updated.push(converted as RawRecord);
       }
     }
   }
@@ -66,7 +66,7 @@ async function pullChanges({ lastPulledAt }: { lastPulledAt: number | null }): P
   return { changes, timestamp: Date.now() };
 }
 
-async function pushChanges({ changes }: { changes: Record<TableName, { created: unknown[]; updated: unknown[]; deleted: string[] }> }): Promise<void> {
+async function pushChanges({ changes }: { changes: { [table: string]: { created: RawRecord[]; updated: RawRecord[]; deleted: string[] } } }): Promise<void> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error('Usuário não autenticado');
 
