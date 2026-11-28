@@ -4,15 +4,22 @@
     "strict": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./*"],
-      "#/*": ["./*"]
+      "@/*": [
+        "./*"
+      ],
+      "#/*": [
+        "./*"
+      ]
     },
     "jsx": "react-jsx",
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "lib": ["ES2020", "DOM"],
+    "lib": [
+      "ES2020",
+      "DOM"
+    ],
     "module": "ESNext",
     "target": "ES2020"
   },
@@ -20,7 +27,12 @@
     "**/*.ts",
     "**/*.tsx",
     ".expo/types/**/*.ts",
-    "expo-env.d.ts"
+    "expo-env.d.ts",
+    "nativewind-env.d.ts"
   ],
-  "exclude": ["node_modules", "dist", "web-build"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "web-build"
+  ]
 }
