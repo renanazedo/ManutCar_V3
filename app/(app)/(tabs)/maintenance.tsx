@@ -6,8 +6,8 @@ import { Q } from '@nozbe/watermelondb';
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
-import { Vehicle } from '@/database/models/Vehicle';
-import { MaintenanceRecord } from '@/database/models/MaintenanceRecord';
+import Vehicle from '@/database/models/Vehicle';
+import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 
 const SERVICE_TYPES = ['Óleo', 'Pneu', 'Freio', 'Revisão', 'Outro'] as const;
 type ServiceType = typeof SERVICE_TYPES[number];
