@@ -32,6 +32,8 @@ async function pullChanges({ lastPulledAt }: SyncPullArgs): Promise<{ changes: S
     maintenance_records: { created: [], updated: [], deleted: [] },
   };
 
+  const typedChanges = changes as Record<TableName, { created: RawRecord[]; updated: RawRecord[]; deleted: string[] }>;
+
   for (const table of TABLES) {
     let query = supabase.from(table).select('*').eq('user_id', (await supabase.auth.getUser()).data.user?.id ?? '');
 
@@ -54,11 +56,11 @@ async function pullChanges({ lastPulledAt }: SyncPullArgs): Promise<{ changes: S
       const createdAt = converted.created_at as number;
 
       if (isDeleted) {
-        changes[table].deleted.push(record.id as string);
+        typedChanges[table].deleted.push(record.id as string);
       } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
-        changes[table].created.push(converted as RawRecord);
+        typedChanges[table].created.push(converted as RawRecord);
       } else {
-        changes[table].updated.push(converted as RawRecord);
+        typedChanges[table].updated.push(converted as RawRecord);
       }
     }
   }
