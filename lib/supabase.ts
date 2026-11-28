@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import * as SecureStore from 'expo-secure-store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 
@@ -17,15 +17,15 @@ if (!supabaseUrl || !supabaseAnonKey) {
 const storageAdapter = {
   getItem: (key: string) => {
     if (Platform.OS === 'web') return Promise.resolve(localStorage.getItem(key));
-    return SecureStore.getItemAsync(key);
+    return AsyncStorage.getItem(key);
   },
   setItem: (key: string, value: string) => {
     if (Platform.OS === 'web') return Promise.resolve(localStorage.setItem(key, value));
-    return SecureStore.setItemAsync(key, value);
+    return AsyncStorage.setItem(key, value);
   },
   removeItem: (key: string) => {
     if (Platform.OS === 'web') return Promise.resolve(localStorage.removeItem(key));
-    return SecureStore.deleteItemAsync(key);
+    return AsyncStorage.removeItem(key);
   },
 };
 

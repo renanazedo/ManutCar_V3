@@ -31,7 +31,7 @@ export default function LoginScreen() {
         return;
       }
 
-      router.replace('/(app)/dashboard');
+      router.replace('/(app)/(tabs)');
     } catch {
       Alert.alert('Erro', 'Verifique sua conexão ou credenciais');
     } finally {
@@ -90,7 +90,7 @@ export default function LoginScreen() {
 
         <View className="mt-6 flex-row justify-center items-center gap-2">
           <Text className="text-textSecondary">Não tem conta?</Text>
-          <TouchableOpacity onPress={() => router.push('/register')}>
+          <TouchableOpacity onPress={() => router.push('/(auth)/register')}>
             <Text className="text-primary font-semibold">Cadastre-se</Text>
           </TouchableOpacity>
         </View>

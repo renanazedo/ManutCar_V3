@@ -39,7 +39,7 @@ export default function RegisterScreen() {
       Alert.alert(
         'Sucesso',
         'Conta criada! Verifique seu e-mail para confirmar.',
-        [{ text: 'OK', onPress: () => router.replace('/login') }]
+        [{ text: 'OK', onPress: () => router.replace('/(auth)/login') }]
       );
     } catch {
       Alert.alert('Erro', 'Falha ao criar conta. Tente novamente.');
@@ -113,7 +113,7 @@ export default function RegisterScreen() {
 
         <View className="mt-6 flex-row justify-center items-center gap-2">
           <Text className="text-textSecondary">Já tem conta?</Text>
-          <TouchableOpacity onPress={() => router.replace('/login')}>
+          <TouchableOpacity onPress={() => router.replace('/(auth)/login')}>
             <Text className="text-primary font-semibold">Entrar</Text>
           </TouchableOpacity>
         </View>
