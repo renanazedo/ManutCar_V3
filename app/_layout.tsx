@@ -10,6 +10,7 @@ import {
   Inter_700Bold,
 } from '@expo-google-fonts/inter';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { SyncProvider } from '@/contexts/SyncContext';
 import { DatabaseProvider } from '@nozbe/watermelondb/DatabaseProvider';
 import { database } from '@/database';
 import './global.css';
@@ -68,7 +69,9 @@ export default function RootLayout() {
   return (
     <DatabaseProvider database={database}>
       <AuthProvider>
-        <RootLayoutNav />
+        <SyncProvider>
+          <RootLayoutNav />
+        </SyncProvider>
       </AuthProvider>
     </DatabaseProvider>
   );
