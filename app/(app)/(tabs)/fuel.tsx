@@ -8,6 +8,20 @@ import { useState, useEffect, useMemo } from 'react';
 import Vehicle from '@/database/models/Vehicle';
 import FuelRecord from '@/database/models/FuelRecord';
 
+type FuelType = 'Flex' | 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Elétrico';
+
+interface UnitConfig {
+  unit: string;
+  placeholder: string;
+  unitLabel: string;
+  icon: 'cube' | 'flash' | 'water';
+}
+
+interface RecordUnitConfig {
+  unit: string;
+  icon: 'cube' | 'flash' | 'water';
+}
+
 export default function Fuel() {
   const database = useDatabase();
   const { user } = useAuth();
@@ -23,9 +37,9 @@ export default function Fuel() {
   const [fullTank, setFullTank] = useState(true);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [selectedFuelType, setSelectedFuelType] = useState<'Flex' | 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Elétrico'>('Flex');
+  const [selectedFuelType, setSelectedFuelType] = useState<FuelType>('Flex');
 
-  const fuelTypes = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'] as const;
+  const fuelTypes: readonly FuelType[] = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'];
 
   useEffect(() => {
     if (!user?.id) {
@@ -72,7 +86,7 @@ export default function Fuel() {
 
   useEffect(() => {
     if (selectedVehicle) {
-      setSelectedFuelType(selectedVehicle.fuelType as 'Flex' | 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Elétrico');
+      setSelectedFuelType(selectedVehicle.fuelType as FuelType);
     }
   }, [selectedVehicle]);
 
@@ -89,7 +103,7 @@ export default function Fuel() {
     return null;
   }, [volume, totalAmount]);
 
-  const getUnitConfig = (fuelType: string) => {
+  const getUnitConfig = (fuelType: string): UnitConfig => {
     switch (fuelType) {
       case 'GNV':
         return { unit: 'm³', placeholder: 'Volume em m³ (ex: 15,0)', unitLabel: 'R$/m³', icon: 'cube' };
@@ -337,7 +351,7 @@ export default function Fuel() {
     return null;
   };
 
-  const getRecordUnitConfig = (fuelType: string) => {
+  const getRecordUnitConfig = (fuelType: string): RecordUnitConfig => {
     switch (fuelType) {
       case 'GNV':
         return { unit: 'm³', icon: 'cube' };
@@ -350,11 +364,7 @@ export default function Fuel() {
 
   const renderFuelRecord = (record: FuelRecord) => {
     const recordUnitConfig = getRecordUnitConfig(record.fuelType);
-    const volumeDisplay = record.fuelType === 'GNV' 
-      ? record.liters.toFixed(1).replace('.', ',') 
-      : record.fuelType === 'Elétrico'
-        ? record.liters.toFixed(1).replace('.', ',')
-        : record.liters.toFixed(1).replace('.', ',');
+    const volumeDisplay = record.liters.toFixed(1).replace('.', ',');
 
     return (
       <View key={record.id} className="bg-surface rounded-xl p-4 border border-border mb-3">
@@ -391,7 +401,7 @@ export default function Fuel() {
               </View>
             )}
             <View className="mt-1 flex-row items-center gap-1">
-              <Ionicons name="fuel" size={12} color="#64748B" />
+              <Ionicons name="flask" size={12} color="#64748B" />
               <Text className="text-xs text-textSecondary">{record.fuelType}</Text>
             </View>
           </View>
