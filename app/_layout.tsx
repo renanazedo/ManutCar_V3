@@ -11,7 +11,7 @@ import {
 } from '@expo-google-fonts/inter';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { DatabaseProvider } from '@nozbe/watermelondb/DatabaseProvider';
-import database from '@/database';
+import { database } from '@/database';
 import './global.css';
 
 SplashScreen?.preventAutoHideAsync?.();
