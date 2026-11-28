@@ -1,0 +1,110 @@
+import { synchronize } from '@nozbe/watermelondb/sync';
+import { database } from './index';
+import { supabase } from '@/lib/supabase';
+
+const TABLES = ['vehicles', 'fuel_records', 'maintenance_records'] as const;
+type TableName = (typeof TABLES)[number];
+
+const DATE_FIELDS: Record<TableName, string[]> = {
+  vehicles: ['created_at', 'updated_at', 'deleted_at'],
+  fuel_records: ['created_at', 'updated_at', 'deleted_at', 'date'],
+  maintenance_records: ['created_at', 'updated_at', 'deleted_at', 'date', 'next_due_date'],
+};
+
+function toTimestamp(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return isNaN(date.getTime()) ? null : date.getTime();
+}
+
+function toISOString(value: number | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  return new Date(value).toISOString();
+}
+
+async function pullChanges({ lastPulledAt }: { lastPulledAt: number | null }): Promise<{
+  changes: Record<TableName, { created: unknown[]; updated: unknown[]; deleted: string[] }>;
+  timestamp: number;
+}> {
+  const changes: Record<TableName, { created: unknown[]; updated: unknown[]; deleted: string[] }> = {
+    vehicles: { created: [], updated: [], deleted: [] },
+    fuel_records: { created: [], updated: [], deleted: [] },
+    maintenance_records: { created: [], updated: [], deleted: [] },
+  };
+
+  for (const table of TABLES) {
+    let query = supabase.from(table).select('*').eq('user_id', (await supabase.auth.getUser()).data.user?.id ?? '');
+
+    if (lastPulledAt && lastPulledAt > 0) {
+      query = query.gt('updated_at', new Date(lastPulledAt).toISOString());
+    }
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const records = data ?? [];
+
+    for (const record of records) {
+      const converted = { ...record };
+      for (const field of DATE_FIELDS[table]) {
+        converted[field] = toTimestamp(record[field] as string | null);
+      }
+
+      const isDeleted = converted.deleted_at !== null;
+      const createdAt = converted.created_at as number;
+
+      if (isDeleted) {
+        changes[table].deleted.push(record.id as string);
+      } else if (!lastPulledAt || createdAt > lastPulledAt) {
+        changes[table].created.push(converted);
+      } else {
+        changes[table].updated.push(converted);
+      }
+    }
+  }
+
+  return { changes, timestamp: Date.now() };
+}
+
+async function pushChanges({ changes }: { changes: Record<TableName, { created: unknown[]; updated: unknown[]; deleted: string[] }> }): Promise<void> {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error('Usuário não autenticado');
+
+  for (const table of TABLES) {
+    const tableChanges = changes[table];
+    const allRecords = [...tableChanges.created, ...tableChanges.updated];
+
+    if (allRecords.length > 0) {
+      const recordsToUpsert = allRecords.map((record) => {
+        const { _status, _changed, ...cleanRecord } = record as Record<string, unknown>;
+        const converted = { ...cleanRecord, user_id: user.id } as Record<string, unknown>;
+
+        for (const field of DATE_FIELDS[table]) {
+          converted[field] = toISOString(converted[field] as number | null | undefined);
+        }
+
+        return converted;
+      });
+
+      const { error } = await supabase.from(table).upsert(recordsToUpsert);
+      if (error) throw error;
+    }
+
+    if (tableChanges.deleted.length > 0) {
+      const { error } = await supabase
+        .from(table)
+        .update({ deleted_at: new Date().toISOString() })
+        .in('id', tableChanges.deleted);
+      if (error) throw error;
+    }
+  }
+}
+
+export async function syncDatabase(userId: string): Promise<void> {
+  await synchronize({
+    database,
+    pullChanges,
+    pushChanges,
+    migrationsEnabledAtVersion: 1,
+  });
+}
