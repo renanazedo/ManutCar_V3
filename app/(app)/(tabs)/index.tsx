@@ -9,10 +9,10 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useDatabase, Q } from '@nozbe/watermelondb';
+import { useDatabase, useObservable } from '@nozbe/watermelondb/react';
+import { Q } from '@nozbe/watermelondb';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
-import { useObservable } from '@nozbe/watermelondb/react';
 import Vehicle from '@/database/models/Vehicle';
 import FuelRecord from '@/database/models/FuelRecord';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
@@ -117,7 +117,7 @@ export default function Dashboard() {
 
   // Selected vehicle object
   const selectedVehicle = useMemo(
-    () => vehiclesList.find((v) => v.id === selectedVehicleId) ?? null,
+    () => vehiclesList.find((v: Vehicle) => v.id === selectedVehicleId) ?? null,
     [vehiclesList, selectedVehicleId]
   );
 
@@ -125,17 +125,17 @@ export default function Dashboard() {
   const currentMonthSpending = useMemo(() => {
     const { start, end } = getCurrentMonthRange();
     const fuelThisMonth = fuelRecordsList
-      .filter((r) => isInCurrentMonth(r.date))
-      .reduce((sum, r) => sum + r.total_cost, 0);
+      .filter((r: FuelRecord) => isInCurrentMonth(r.date))
+      .reduce((sum: number, r: FuelRecord) => sum + r.total_cost, 0);
     const maintenanceThisMonth = maintenanceRecordsList
-      .filter((r) => isInCurrentMonth(r.date))
-      .reduce((sum, r) => sum + r.cost, 0);
+      .filter((r: MaintenanceRecord) => isInCurrentMonth(r.date))
+      .reduce((sum: number, r: MaintenanceRecord) => sum + r.cost, 0);
     return fuelThisMonth + maintenanceThisMonth;
   }, [fuelRecordsList, maintenanceRecordsList]);
 
   const costPerKm = useMemo(() => {
     if (fuelRecordsList.length < 2) return null;
-    const odometers = fuelRecordsList.map((r) => r.odometer);
+    const odometers = fuelRecordsList.map((r: FuelRecord) => r.odometer);
     const minOdo = Math.min(...odometers);
     const maxOdo = Math.max(...odometers);
     const distance = maxOdo - minOdo;
@@ -143,11 +143,11 @@ export default function Dashboard() {
 
     // Total cost in this range (fuel + maintenance)
     const fuelInRange = fuelRecordsList
-      .filter((r) => r.odometer >= minOdo && r.odometer <= maxOdo)
-      .reduce((sum, r) => sum + r.total_cost, 0);
+      .filter((r: FuelRecord) => r.odometer >= minOdo && r.odometer <= maxOdo)
+      .reduce((sum: number, r: FuelRecord) => sum + r.total_cost, 0);
     const maintenanceInRange = maintenanceRecordsList
-      .filter((r) => r.odometer >= minOdo && r.odometer <= maxOdo)
-      .reduce((sum, r) => sum + r.cost, 0);
+      .filter((r: MaintenanceRecord) => r.odometer >= minOdo && r.odometer <= maxOdo)
+      .reduce((sum: number, r: MaintenanceRecord) => sum + r.cost, 0);
     const totalCost = fuelInRange + maintenanceInRange;
 
     return totalCost / distance;
@@ -198,7 +198,7 @@ export default function Dashboard() {
   const nextMaintenance = useMemo(() => {
     if (!selectedVehicle) return null;
     const currentOdo = selectedVehicle.currentOdometer;
-    const withDue = maintenanceRecordsList.filter((r) => r.next_due_odometer && r.next_due_odometer > 0);
+    const withDue = maintenanceRecordsList.filter((r: MaintenanceRecord) => r.next_due_odometer && r.next_due_odometer > 0);
     if (withDue.length === 0) return null;
 
     // Find closest (smallest positive difference, or smallest negative if all overdue)
@@ -229,11 +229,11 @@ export default function Dashboard() {
   const chartData = useMemo(() => {
     const { start, end } = getCurrentMonthRange();
     const fuel = fuelRecordsList
-      .filter((r) => r.date >= start && r.date <= end)
-      .reduce((sum, r) => sum + r.total_cost, 0);
+      .filter((r: FuelRecord) => r.date >= start && r.date <= end)
+      .reduce((sum: number, r: FuelRecord) => sum + r.total_cost, 0);
     const maintenance = maintenanceRecordsList
-      .filter((r) => r.date >= start && r.date <= end)
-      .reduce((sum, r) => sum + r.cost, 0);
+      .filter((r: MaintenanceRecord) => r.date >= start && r.date <= end)
+      .reduce((sum: number, r: MaintenanceRecord) => sum + r.cost, 0);
     const total = fuel + maintenance;
     if (total === 0) return { fuel: 0, maintenance: 0, fuelPct: 0, maintenancePct: 0 };
     return {
