@@ -10,6 +10,8 @@ import {
   Inter_700Bold,
 } from '@expo-google-fonts/inter';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { DatabaseProvider } from '@nozbe/watermelondb/DatabaseProvider';
+import database from '@/database';
 import './global.css';
 
 SplashScreen?.preventAutoHideAsync?.();
@@ -64,8 +66,10 @@ export default function RootLayout() {
   if (!fontsLoaded) return null;
 
   return (
-    <AuthProvider>
-      <RootLayoutNav />
-    </AuthProvider>
+    <DatabaseProvider database={database}>
+      <AuthProvider>
+        <RootLayoutNav />
+      </AuthProvider>
+    </DatabaseProvider>
   );
 }
