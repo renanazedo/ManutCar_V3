@@ -1,8 +1,13 @@
 import { Model } from '@nozbe/watermelondb';
-import { field, date, text } from '@nozbe/watermelondb/decorators';
+import { field, date, text, Associations, relation } from '@nozbe/watermelondb/decorators';
+import Vehicle from './Vehicle';
 
 export default class MaintenanceRecord extends Model {
   static table = 'maintenance_records';
+
+  static associations: Associations = {
+    vehicles: { type: 'belongs_to', key: 'vehicle_id' },
+  };
 
   @text('user_id') userId!: string;
   @text('vehicle_id') vehicleId!: string;
@@ -15,7 +20,9 @@ export default class MaintenanceRecord extends Model {
   @field('next_due_odometer') nextDueOdometer!: number;
   @date('next_due_date') nextDueDate!: Date;
   @text('notes') notes!: string;
-  @date('created_at') createdAt!: Date;
+  @readonly @date('created_at') createdAt!: Date;
   @date('updated_at') updatedAt!: Date;
   @date('deleted_at') deletedAt?: Date;
+
+  @relation('vehicles', 'vehicle_id') vehicle!: Relation<Vehicle>;
 }

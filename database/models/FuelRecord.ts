@@ -1,8 +1,13 @@
 import { Model } from '@nozbe/watermelondb';
-import { field, date, text } from '@nozbe/watermelondb/decorators';
+import { field, date, text, Associations, relation } from '@nozbe/watermelondb/decorators';
+import Vehicle from './Vehicle';
 
 export default class FuelRecord extends Model {
   static table = 'fuel_records';
+
+  static associations: Associations = {
+    vehicles: { type: 'belongs_to', key: 'vehicle_id' },
+  };
 
   @text('user_id') userId!: string;
   @text('vehicle_id') vehicleId!: string;
@@ -15,7 +20,9 @@ export default class FuelRecord extends Model {
   @field('is_full_tank') isFullTank!: boolean;
   @text('station_name') stationName!: string;
   @text('notes') notes!: string;
-  @date('created_at') createdAt!: Date;
+  @readonly @date('created_at') createdAt!: Date;
   @date('updated_at') updatedAt!: Date;
   @date('deleted_at') deletedAt?: Date;
+
+  @relation('vehicles', 'vehicle_id') vehicle!: Relation<Vehicle>;
 }

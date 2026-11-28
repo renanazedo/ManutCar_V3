@@ -1,8 +1,15 @@
 import { Model } from '@nozbe/watermelondb';
-import { field, date, readonly, text } from '@nozbe/watermelondb/decorators';
+import { field, date, readonly, text, children, Associations } from '@nozbe/watermelondb/decorators';
+import FuelRecord from './FuelRecord';
+import MaintenanceRecord from './MaintenanceRecord';
 
 export default class Vehicle extends Model {
   static table = 'vehicles';
+
+  static associations: Associations = {
+    fuel_records: { type: 'has_many', foreignKey: 'vehicle_id' },
+    maintenance_records: { type: 'has_many', foreignKey: 'vehicle_id' },
+  };
 
   @text('user_id') userId!: string;
   @text('name') name!: string;
@@ -12,7 +19,10 @@ export default class Vehicle extends Model {
   @text('plate') plate!: string;
   @field('current_odometer') currentOdometer!: number;
   @text('fuel_type') fuelType!: string;
-  @date('created_at') createdAt!: Date;
+  @readonly @date('created_at') createdAt!: Date;
   @date('updated_at') updatedAt!: Date;
   @date('deleted_at') deletedAt?: Date;
+
+  @children('fuel_records') fuelRecords!: FuelRecord[];
+  @children('maintenance_records') maintenanceRecords!: MaintenanceRecord[];
 }
