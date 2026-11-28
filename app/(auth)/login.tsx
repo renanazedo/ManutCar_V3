@@ -3,28 +3,39 @@ import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, Alert } fro
 import { useRouter } from 'expo-router';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { loginSchema, type LoginInput } from '@/lib/validations/auth';
-import { supabase } from '@/lib/supabase';
+import { z } from 'zod';
+import { useAuth } from '@/contexts/AuthContext';
+
+const loginSchema = z.object({
+  email: z.string().min(1, 'E-mail é obrigatório').refine(
+    (val) => val.trim().includes('@') && val.trim().includes('.'),
+    'E-mail inválido'
+  ),
+  password: z.string().min(6, 'Senha deve ter pelo menos 6 caracteres'),
+});
+
+type LoginInput = z.infer<typeof loginSchema>;
 
 export default function LoginScreen() {
   const router = useRouter();
+  const { signIn } = useAuth();
   const [loading, setLoading] = React.useState(false);
 
   const {
     register,
     handleSubmit,
     formState: { errors },
+    clearErrors,
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
+    mode: 'onChange',
   });
 
   const onSubmit = async (data: LoginInput) => {
     setLoading(true);
     try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email: data.email,
-        password: data.password,
-      });
+      const trimmedEmail = data.email.trim();
+      const { error } = await signIn(trimmedEmail, data.password);
 
       if (error) {
         Alert.alert('Erro', 'Verifique sua conexão ou credenciais');
@@ -50,6 +61,10 @@ export default function LoginScreen() {
             <Text className="text-sm text-textSecondary mb-1 block">E-mail</Text>
             <TextInput
               {...register('email')}
+              onChangeText={(text) => {
+                clearErrors('email');
+                register('email').onChange({ target: { value: text } });
+              }}
               className="w-full bg-background border border-border rounded-lg px-4 py-3 text-text placeholder:text-textSecondary focus:border-primary focus:outline-none"
               placeholder="seu@email.com"
               keyboardType="email-address"
@@ -66,6 +81,10 @@ export default function LoginScreen() {
             <TextInput
               {...register('password')}
               secureTextEntry
+              onChangeText={(text) => {
+                clearErrors('password');
+                register('password').onChange({ target: { value: text } });
+              }}
               className="w-full bg-background border border-border rounded-lg px-4 py-3 text-text placeholder:text-textSecondary focus:border-primary focus:outline-none"
               placeholder="••••••••"
               autoComplete="password"

@@ -3,33 +3,44 @@ import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, Alert } fro
 import { useRouter } from 'expo-router';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { registerSchema, type RegisterInput } from '@/lib/validations/auth';
-import { supabase } from '@/lib/supabase';
+import { z } from 'zod';
+import { useAuth } from '@/contexts/AuthContext';
+
+const registerSchema = z.object({
+  name: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres'),
+  email: z.string().min(1, 'E-mail é obrigatório').refine(
+    (val) => val.trim().includes('@') && val.trim().includes('.'),
+    'E-mail inválido'
+  ),
+  password: z.string().min(6, 'Senha deve ter pelo menos 6 caracteres'),
+  confirmPassword: z.string().min(6, 'Confirme sua senha'),
+}).refine((data) => data.password === data.confirmPassword, {
+  message: 'Senhas não coincidem',
+  path: ['confirmPassword'],
+});
+
+type RegisterInput = z.infer<typeof registerSchema>;
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const { signUp } = useAuth();
   const [loading, setLoading] = React.useState(false);
 
   const {
     register,
     handleSubmit,
     formState: { errors },
+    clearErrors,
   } = useForm<RegisterInput>({
     resolver: zodResolver(registerSchema),
+    mode: 'onChange',
   });
 
   const onSubmit = async (data: RegisterInput) => {
     setLoading(true);
     try {
-      const { error } = await supabase.auth.signUp({
-        email: data.email,
-        password: data.password,
-        options: {
-          data: {
-            name: data.name,
-          },
-        },
-      });
+      const trimmedEmail = data.email.trim();
+      const { error } = await signUp(trimmedEmail, data.password, data.name.trim());
 
       if (error) {
         Alert.alert('Erro', error.message);
@@ -59,6 +70,10 @@ export default function RegisterScreen() {
             <Text className="text-sm text-textSecondary mb-1 block">Nome</Text>
             <TextInput
               {...register('name')}
+              onChangeText={(text) => {
+                clearErrors('name');
+                register('name').onChange({ target: { value: text } });
+              }}
               className="w-full bg-background border border-border rounded-lg px-4 py-3 text-text placeholder:text-textSecondary focus:border-primary focus:outline-none"
               placeholder="Seu nome"
               autoCapitalize="words"
@@ -73,6 +88,10 @@ export default function RegisterScreen() {
             <Text className="text-sm text-textSecondary mb-1 block">E-mail</Text>
             <TextInput
               {...register('email')}
+              onChangeText={(text) => {
+                clearErrors('email');
+                register('email').onChange({ target: { value: text } });
+              }}
               className="w-full bg-background border border-border rounded-lg px-4 py-3 text-text placeholder:text-textSecondary focus:border-primary focus:outline-none"
               placeholder="seu@email.com"
               keyboardType="email-address"
@@ -89,12 +108,34 @@ export default function RegisterScreen() {
             <TextInput
               {...register('password')}
               secureTextEntry
+              onChangeText={(text) => {
+                clearErrors('password');
+                register('password').onChange({ target: { value: text } });
+              }}
               className="w-full bg-background border border-border rounded-lg px-4 py-3 text-text placeholder:text-textSecondary focus:border-primary focus:outline-none"
               placeholder="••••••••"
               autoComplete="new-password"
             />
             {errors.password && (
               <Text className="text-red-500 text-sm mt-1">{errors.password.message}</Text>
+            )}
+          </View>
+
+          <View>
+            <Text className="text-sm text-textSecondary mb-1 block">Confirmar Senha</Text>
+            <TextInput
+              {...register('confirmPassword')}
+              secureTextEntry
+              onChangeText={(text) => {
+                clearErrors('confirmPassword');
+                register('confirmPassword').onChange({ target: { value: text } });
+              }}
+              className="w-full bg-background border border-border rounded-lg px-4 py-3 text-text placeholder:text-textSecondary focus:border-primary focus:outline-none"
+              placeholder="••••••••"
+              autoComplete="new-password"
+            />
+            {errors.confirmPassword && (
+              <Text className="text-red-500 text-sm mt-1">{errors.confirmPassword.message}</Text>
             )}
           </View>
 
