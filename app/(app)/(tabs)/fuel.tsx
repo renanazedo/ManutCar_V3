@@ -241,7 +241,7 @@ export default function Fuel() {
             }`}
           >
             <Ionicons
-              name={fullTank ? 'checkmark-circle' : 'circle-outline'}
+              name={fullTank ? 'checkmark-circle' : 'ellipse-outline'}
               size={22}
               color={fullTank ? '#fff' : '#1E3A8A'}
             />
