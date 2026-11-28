@@ -1,15 +1,13 @@
 import { View, Text, TouchableOpacity, TextInput, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
-import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import Vehicle from '@/database/models/Vehicle';
 
 export default function Vehicles() {
-  const router = useRouter();
   const database = useDatabase();
   const { user } = useAuth();
   const { isOnline, isSyncing, syncNow } = useSync();
@@ -74,7 +72,7 @@ export default function Vehicles() {
       setCurrentOdometer('');
       setFuelType('Flex');
       setShowForm(false);
-      syncNow();
+      void syncNow();
     } catch (error) {
       console.error('Erro ao salvar veículo:', error);
     } finally {
@@ -90,7 +88,7 @@ export default function Vehicles() {
             v.deletedAt = new Date();
           });
         });
-        syncNow();
+        void syncNow();
       } catch (error) {
         console.error('Erro ao excluir veículo:', error);
       } finally {
