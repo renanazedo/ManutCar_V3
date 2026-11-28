@@ -50,6 +50,16 @@ const createStorageAdapter = () => {
   };
 };
 
+// Realtime config: usa 'ws' apenas no SSR (Node), evita empacotar no web
+const createRealtimeConfig = () => {
+  if (typeof window === 'undefined') {
+    // SSR / static export: requer 'ws' para WebSocket no Node
+    return { transport: require('ws') };
+  }
+  // Browser / Native: usa WebSocket nativo, não passa config customizada
+  return undefined;
+};
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     storage: createStorageAdapter(),
@@ -57,6 +67,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     persistSession: true,
     detectSessionInUrl: Platform.OS === 'web',
   },
+  realtime: createRealtimeConfig(),
 });
 
 export const getSession = async () => {
