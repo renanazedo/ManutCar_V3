@@ -9,10 +9,10 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useDatabase, Q } from '@nozbe/watermelondb/react';
+import { useDatabase, Q } from '@nozbe/watermelondb';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
-import { observe } from '@nozbe/watermelondb';
+import { useObservable } from '@nozbe/watermelondb/react';
 import Vehicle from '@/database/models/Vehicle';
 import FuelRecord from '@/database/models/FuelRecord';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
@@ -54,7 +54,7 @@ export default function Dashboard() {
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
 
   // Reactive vehicles query
-  const vehicles = useMemo(
+  const vehiclesQuery = useMemo(
     () =>
       database.collections.get<Vehicle>('vehicles').query(
         Q.where('user_id', user?.id ?? ''),
@@ -64,7 +64,9 @@ export default function Dashboard() {
     [database, user?.id]
   );
 
-  const vehiclesList = vehicles.observeWithColumns(['id', 'name', 'brand', 'model', 'plate', 'current_odometer', 'fuel_type']);
+  const vehiclesList = useObservable(vehiclesQuery.observeWithColumns([
+    'id', 'name', 'brand', 'model', 'plate', 'current_odometer', 'fuel_type'
+  ]));
 
   // Auto-select first vehicle
   useEffect(() => {
@@ -76,7 +78,7 @@ export default function Dashboard() {
   }, [vehiclesList, selectedVehicleId]);
 
   // Reactive fuel records for selected vehicle
-  const fuelRecords = useMemo(
+  const fuelRecordsQuery = useMemo(
     () =>
       selectedVehicleId
         ? database.collections.get<FuelRecord>('fuel_records').query(
@@ -88,19 +90,14 @@ export default function Dashboard() {
     [database, selectedVehicleId]
   );
 
-  const fuelRecordsList = fuelRecords?.observeWithColumns([
-    'id',
-    'date',
-    'odometer',
-    'liters',
-    'price_per_liter',
-    'total_cost',
-    'fuel_type',
-    'is_full_tank',
-  ]) ?? [];
+  const fuelRecordsList = useObservable(
+    fuelRecordsQuery?.observeWithColumns([
+      'id', 'date', 'odometer', 'liters', 'price_per_liter', 'total_cost', 'fuel_type', 'is_full_tank'
+    ]) ?? []
+  );
 
   // Reactive maintenance records for selected vehicle
-  const maintenanceRecords = useMemo(
+  const maintenanceRecordsQuery = useMemo(
     () =>
       selectedVehicleId
         ? database.collections.get<MaintenanceRecord>('maintenance_records').query(
@@ -112,13 +109,11 @@ export default function Dashboard() {
     [database, selectedVehicleId]
   );
 
-  const maintenanceRecordsList = maintenanceRecords?.observeWithColumns([
-    'id',
-    'date',
-    'odometer',
-    'cost',
-    'next_due_odometer',
-  ]) ?? [];
+  const maintenanceRecordsList = useObservable(
+    maintenanceRecordsQuery?.observeWithColumns([
+      'id', 'date', 'odometer', 'cost', 'next_due_odometer'
+    ]) ?? []
+  );
 
   // Selected vehicle object
   const selectedVehicle = useMemo(
