@@ -16,12 +16,12 @@ export default function Vehicles() {
   const [name, setName] = useState('');
   const [plate, setPlate] = useState('');
   const [currentOdometer, setCurrentOdometer] = useState('');
-  const [fuelType, setFuelType] = useState<'Flex' | 'Gasolina' | 'Etanol' | 'Diesel'>('Flex');
+  const [fuelType, setFuelType] = useState<'Flex' | 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Elétrico'>('Flex');
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
 
-  const fuelTypes = ['Flex', 'Gasolina', 'Etanol', 'Diesel'] as const;
+  const fuelTypes = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'] as const;
 
   useEffect(() => {
     if (!user?.id) {

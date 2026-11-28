@@ -18,11 +18,14 @@ export default function Fuel() {
   const [fuelRecords, setFuelRecords] = useState<FuelRecord[]>([]);
 
   const [odometer, setOdometer] = useState('');
-  const [liters, setLiters] = useState('');
+  const [volume, setVolume] = useState('');
   const [totalAmount, setTotalAmount] = useState('');
   const [fullTank, setFullTank] = useState(true);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [selectedFuelType, setSelectedFuelType] = useState<'Flex' | 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Elétrico'>('Flex');
+
+  const fuelTypes = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'] as const;
 
   useEffect(() => {
     if (!user?.id) {
@@ -67,18 +70,37 @@ export default function Fuel() {
 
   const selectedVehicle = useMemo(() => vehicles.find(v => v.id === selectedVehicleId), [vehicles, selectedVehicleId]);
 
+  useEffect(() => {
+    if (selectedVehicle) {
+      setSelectedFuelType(selectedVehicle.fuelType as 'Flex' | 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Elétrico');
+    }
+  }, [selectedVehicle]);
+
   const parseNumber = (value: string) => {
     return Number(value.replace(',', '.'));
   };
 
-  const pricePerLiter = useMemo(() => {
-    const l = parseNumber(liters);
+  const pricePerUnit = useMemo(() => {
+    const v = parseNumber(volume);
     const t = parseNumber(totalAmount);
-    if (l > 0 && t > 0) {
-      return (t / l).toFixed(2);
+    if (v > 0 && t > 0) {
+      return (t / v).toFixed(2);
     }
     return null;
-  }, [liters, totalAmount]);
+  }, [volume, totalAmount]);
+
+  const getUnitConfig = (fuelType: string) => {
+    switch (fuelType) {
+      case 'GNV':
+        return { unit: 'm³', placeholder: 'Volume em m³ (ex: 15,0)', unitLabel: 'R$/m³', icon: 'cube' };
+      case 'Elétrico':
+        return { unit: 'kWh', placeholder: 'Energia em kWh (ex: 40,0)', unitLabel: 'R$/kWh', icon: 'flash' };
+      default:
+        return { unit: 'L', placeholder: 'Litros (ex: 35,5)', unitLabel: 'R$/L', icon: 'water' };
+    }
+  };
+
+  const unitConfig = getUnitConfig(selectedFuelType);
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
@@ -96,11 +118,11 @@ export default function Fuel() {
     if (!user?.id || !selectedVehicle) return;
 
     const odometerValue = parseNumber(odometer);
-    const litersValue = parseNumber(liters);
+    const volumeValue = parseNumber(volume);
     const totalAmountValue = parseNumber(totalAmount);
 
     if (isNaN(odometerValue) || odometerValue <= 0) return;
-    if (isNaN(litersValue) || litersValue <= 0) return;
+    if (isNaN(volumeValue) || volumeValue <= 0) return;
     if (isNaN(totalAmountValue) || totalAmountValue <= 0) return;
 
     setSaving(true);
@@ -111,10 +133,10 @@ export default function Fuel() {
           record.vehicleId = selectedVehicle.id;
           record.date = new Date();
           record.odometer = odometerValue;
-          record.liters = litersValue;
+          record.liters = volumeValue;
           record.totalCost = totalAmountValue;
-          record.pricePerLiter = totalAmountValue / litersValue;
-          record.fuelType = selectedVehicle.fuelType;
+          record.pricePerLiter = totalAmountValue / volumeValue;
+          record.fuelType = selectedFuelType;
           record.isFullTank = fullTank;
           record.stationName = '';
           record.notes = '';
@@ -128,7 +150,7 @@ export default function Fuel() {
       });
 
       setOdometer('');
-      setLiters('');
+      setVolume('');
       setTotalAmount('');
       setFullTank(true);
       void syncNow();
@@ -205,32 +227,50 @@ export default function Fuel() {
             maxLength={10}
           />
 
-          <View className="flex-row gap-3">
-            <TextInput
-              value={liters}
-              onChangeText={setLiters}
-              placeholder="Litros (ex: 35,5)"
-              className="flex-1 bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
-              keyboardType="decimal-pad"
-              maxLength={10}
-            />
-            <TextInput
-              value={totalAmount}
-              onChangeText={setTotalAmount}
-              placeholder="Valor Total R$ (ex: 210,00)"
-              className="flex-1 bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
-              keyboardType="decimal-pad"
-              maxLength={12}
-            />
+          <View>
+            <Text className="text-sm text-textSecondary mb-2">Combustível do abastecimento</Text>
+            <View className="flex-row flex-wrap gap-2 mb-3">
+              {fuelTypes.map((type) => (
+                <TouchableOpacity
+                  key={type}
+                  onPress={() => setSelectedFuelType(type)}
+                  className={`px-4 py-2 rounded-full border ${
+                    selectedFuelType === type
+                      ? 'bg-primary border-primary text-white'
+                      : 'bg-background border-border text-text'
+                  }`}
+                >
+                  <Text className="text-sm">{type}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
 
-          {pricePerLiter && (
+          <TextInput
+            value={volume}
+            onChangeText={setVolume}
+            placeholder={unitConfig.placeholder}
+            className="bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
+            keyboardType="decimal-pad"
+            maxLength={10}
+          />
+
+          <TextInput
+            value={totalAmount}
+            onChangeText={setTotalAmount}
+            placeholder="Valor Total R$ (ex: 210,00)"
+            className="bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
+            keyboardType="decimal-pad"
+            maxLength={12}
+          />
+
+          {pricePerUnit && (
             <View className="bg-primary/10 border border-primary rounded-lg p-3 flex-row items-center justify-between">
               <View className="flex-row items-center gap-2">
                 <Ionicons name="calculator" size={20} color="#1E3A8A" />
-                <Text className="text-textSecondary">Preço por litro</Text>
+                <Text className="text-textSecondary">Custo unitário</Text>
               </View>
-              <Text className="text-lg font-bold text-primary">R$ {pricePerLiter.replace('.', ',')}</Text>
+              <Text className="text-lg font-bold text-primary">R$ {pricePerUnit.replace('.', ',')}/{unitConfig.unit}</Text>
             </View>
           )}
 
@@ -297,57 +337,81 @@ export default function Fuel() {
     return null;
   };
 
-  const renderFuelRecord = (record: FuelRecord) => (
-    <View key={record.id} className="bg-surface rounded-xl p-4 border border-border mb-3">
-      <View className="flex-row justify-between items-start">
-        <View className="flex-1">
-          <View className="flex-row flex-wrap gap-3 mb-2">
-            <View className="flex-row items-center gap-1">
-              <Ionicons name="calendar" size={16} color="#64748B" />
-              <Text className="text-sm text-textSecondary">{formatDate(record.date)}</Text>
+  const getRecordUnitConfig = (fuelType: string) => {
+    switch (fuelType) {
+      case 'GNV':
+        return { unit: 'm³', icon: 'cube' };
+      case 'Elétrico':
+        return { unit: 'kWh', icon: 'flash' };
+      default:
+        return { unit: 'L', icon: 'water' };
+    }
+  };
+
+  const renderFuelRecord = (record: FuelRecord) => {
+    const recordUnitConfig = getRecordUnitConfig(record.fuelType);
+    const volumeDisplay = record.fuelType === 'GNV' 
+      ? record.liters.toFixed(1).replace('.', ',') 
+      : record.fuelType === 'Elétrico'
+        ? record.liters.toFixed(1).replace('.', ',')
+        : record.liters.toFixed(1).replace('.', ',');
+
+    return (
+      <View key={record.id} className="bg-surface rounded-xl p-4 border border-border mb-3">
+        <View className="flex-row justify-between items-start">
+          <View className="flex-1">
+            <View className="flex-row flex-wrap gap-3 mb-2">
+              <View className="flex-row items-center gap-1">
+                <Ionicons name="calendar" size={16} color="#64748B" />
+                <Text className="text-sm text-textSecondary">{formatDate(record.date)}</Text>
+              </View>
+              <View className="flex-row items-center gap-1">
+                <Ionicons name="speedometer" size={16} color="#64748B" />
+                <Text className="text-sm text-textSecondary">{formatOdometer(record.odometer)}</Text>
+              </View>
             </View>
-            <View className="flex-row items-center gap-1">
-              <Ionicons name="speedometer" size={16} color="#64748B" />
-              <Text className="text-sm text-textSecondary">{formatOdometer(record.odometer)}</Text>
+            <View className="flex-row flex-wrap gap-4">
+              <View className="flex-row items-center gap-1">
+                <Ionicons name={recordUnitConfig.icon} size={16} color="#1E3A8A" />
+                <Text className="text-sm text-text">{volumeDisplay} {recordUnitConfig.unit}</Text>
+              </View>
+              <View className="flex-row items-center gap-1">
+                <Ionicons name="cash" size={16} color="#1E3A8A" />
+                <Text className="text-sm text-text">{formatCurrency(record.totalCost)}</Text>
+              </View>
+              <View className="flex-row items-center gap-1">
+                <Ionicons name="calculator" size={16} color="#1E3A8A" />
+                <Text className="text-sm text-text">R$ {record.pricePerLiter.toFixed(2).replace('.', ',')}/{recordUnitConfig.unit}</Text>
+              </View>
+            </View>
+            {record.isFullTank && (
+              <View className="mt-2 flex-row items-center gap-1">
+                <Ionicons name="checkmark-circle" size={14} color="#16a34a" />
+                <Text className="text-xs text-green-700">Tanque Cheio</Text>
+              </View>
+            )}
+            <View className="mt-1 flex-row items-center gap-1">
+              <Ionicons name="fuel" size={12} color="#64748B" />
+              <Text className="text-xs text-textSecondary">{record.fuelType}</Text>
             </View>
           </View>
-          <View className="flex-row flex-wrap gap-4">
-            <View className="flex-row items-center gap-1">
-              <Ionicons name="water" size={16} color="#1E3A8A" />
-              <Text className="text-sm text-text">{record.liters.toFixed(1).replace('.', ',')} L</Text>
-            </View>
-            <View className="flex-row items-center gap-1">
-              <Ionicons name="cash" size={16} color="#1E3A8A" />
-              <Text className="text-sm text-text">{formatCurrency(record.totalCost)}</Text>
-            </View>
-            <View className="flex-row items-center gap-1">
-              <Ionicons name="calculator" size={16} color="#1E3A8A" />
-              <Text className="text-sm text-text">R$ {record.pricePerLiter.toFixed(2).replace('.', ',')}/L</Text>
-            </View>
-          </View>
-          {record.isFullTank && (
-            <View className="mt-2 flex-row items-center gap-1">
-              <Ionicons name="checkmark-circle" size={14} color="#16a34a" />
-              <Text className="text-xs text-green-700">Tanque Cheio</Text>
-            </View>
-          )}
+          <TouchableOpacity
+            onPress={() => handleDelete(record)}
+            className={`p-2 rounded-lg ${confirmDeleteId === record.id ? 'bg-red-100' : 'bg-red-50'}`}
+          >
+            <Ionicons
+              name={confirmDeleteId === record.id ? 'checkmark-circle' : 'trash-bin-outline'}
+              size={22}
+              color={confirmDeleteId === record.id ? '#dc2626' : '#ef4444'}
+            />
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity
-          onPress={() => handleDelete(record)}
-          className={`p-2 rounded-lg ${confirmDeleteId === record.id ? 'bg-red-100' : 'bg-red-50'}`}
-        >
-          <Ionicons
-            name={confirmDeleteId === record.id ? 'checkmark-circle' : 'trash-bin-outline'}
-            size={22}
-            color={confirmDeleteId === record.id ? '#dc2626' : '#ef4444'}
-          />
-        </TouchableOpacity>
+        {confirmDeleteId === record.id && (
+          <Text className="text-xs text-red-600 mt-2 text-center">Toque novamente para confirmar exclusão</Text>
+        )}
       </View>
-      {confirmDeleteId === record.id && (
-        <Text className="text-xs text-red-600 mt-2 text-center">Toque novamente para confirmar exclusão</Text>
-      )}
-    </View>
-  );
+    );
+  };
 
   return (
     <KeyboardAvoidingView
