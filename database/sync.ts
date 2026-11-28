@@ -1,4 +1,4 @@
-import { synchronize, RawRecord, Changes, PullChangesOptions, PushChangesOptions } from '@nozbe/watermelondb/sync';
+import { synchronize, RawRecord, Changes, SyncPullArgs, SyncPushArgs } from '@nozbe/watermelondb/sync';
 import { database } from './index';
 import { supabase } from '@/lib/supabase';
 
@@ -22,7 +22,7 @@ function toISOString(value: number | null | undefined): string | null {
   return new Date(value).toISOString();
 }
 
-async function pullChanges({ lastPulledAt }: PullChangesOptions): Promise<{ changes: Changes; timestamp: number }> {
+async function pullChanges({ lastPulledAt }: SyncPullArgs): Promise<{ changes: Changes; timestamp: number }> {
   const changes: Changes = {
     vehicles: { created: [], updated: [], deleted: [] },
     fuel_records: { created: [], updated: [], deleted: [] },
@@ -63,7 +63,7 @@ async function pullChanges({ lastPulledAt }: PullChangesOptions): Promise<{ chan
   return { changes, timestamp: Date.now() };
 }
 
-async function pushChanges({ changes }: PushChangesOptions): Promise<void> {
+async function pushChanges({ changes }: SyncPushArgs): Promise<void> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error('Usuário não autenticado');
 
