@@ -9,7 +9,8 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useDatabase, useObservable } from '@nozbe/watermelondb/react';
+import { useDatabase } from '@nozbe/watermelondb/react';
+import { useObservable } from '@nozbe/watermelondb/react/hooks';
 import { Q } from '@nozbe/watermelondb';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
@@ -126,7 +127,7 @@ export default function Dashboard() {
     const { start, end } = getCurrentMonthRange();
     const fuelThisMonth = fuelRecordsList
       .filter((r: FuelRecord) => isInCurrentMonth(r.date))
-      .reduce((sum: number, r: FuelRecord) => sum + r.total_cost, 0);
+      .reduce((sum: number, r: FuelRecord) => sum + r.totalCost, 0);
     const maintenanceThisMonth = maintenanceRecordsList
       .filter((r: MaintenanceRecord) => isInCurrentMonth(r.date))
       .reduce((sum: number, r: MaintenanceRecord) => sum + r.cost, 0);
@@ -144,7 +145,7 @@ export default function Dashboard() {
     // Total cost in this range (fuel + maintenance)
     const fuelInRange = fuelRecordsList
       .filter((r: FuelRecord) => r.odometer >= minOdo && r.odometer <= maxOdo)
-      .reduce((sum: number, r: FuelRecord) => sum + r.total_cost, 0);
+      .reduce((sum: number, r: FuelRecord) => sum + r.totalCost, 0);
     const maintenanceInRange = maintenanceRecordsList
       .filter((r: MaintenanceRecord) => r.odometer >= minOdo && r.odometer <= maxOdo)
       .reduce((sum: number, r: MaintenanceRecord) => sum + r.cost, 0);
@@ -169,13 +170,13 @@ export default function Dashboard() {
       const deltaKm = curr.odometer - prev.odometer;
       if (deltaKm <= 0) continue;
 
-      if (FUEL_TYPES_LIQUID.includes(prev.fuel_type) && prev.is_full_tank) {
+      if (FUEL_TYPES_LIQUID.includes(prev.fuelType) && prev.isFullTank) {
         liquidDeltas.push(deltaKm);
         liquidLiters.push(prev.liters);
-      } else if (FUEL_TYPES_GNV.includes(prev.fuel_type) && prev.is_full_tank) {
+      } else if (FUEL_TYPES_GNV.includes(prev.fuelType) && prev.isFullTank) {
         gnvDeltas.push(deltaKm);
         gnvLiters.push(prev.liters); // liters field stores m³ for GNV
-      } else if (FUEL_TYPES_ELECTRIC.includes(prev.fuel_type) && prev.is_full_tank) {
+      } else if (FUEL_TYPES_ELECTRIC.includes(prev.fuelType) && prev.isFullTank) {
         electricDeltas.push(deltaKm);
         electricKwh.push(prev.liters); // liters field stores kWh for Electric
       }
@@ -198,15 +199,15 @@ export default function Dashboard() {
   const nextMaintenance = useMemo(() => {
     if (!selectedVehicle) return null;
     const currentOdo = selectedVehicle.currentOdometer;
-    const withDue = maintenanceRecordsList.filter((r: MaintenanceRecord) => r.next_due_odometer && r.next_due_odometer > 0);
+    const withDue = maintenanceRecordsList.filter((r: MaintenanceRecord) => r.nextDueOdometer && r.nextDueOdometer > 0);
     if (withDue.length === 0) return null;
 
     // Find closest (smallest positive difference, or smallest negative if all overdue)
     let closest = withDue[0];
-    let minDiff = closest.next_due_odometer - currentOdo;
+    let minDiff = closest.nextDueOdometer - currentOdo;
 
     for (const m of withDue) {
-      const diff = m.next_due_odometer - currentOdo;
+      const diff = m.nextDueOdometer - currentOdo;
       if (diff >= 0) {
         if (minDiff < 0 || diff < minDiff) {
           minDiff = diff;
@@ -230,7 +231,7 @@ export default function Dashboard() {
     const { start, end } = getCurrentMonthRange();
     const fuel = fuelRecordsList
       .filter((r: FuelRecord) => r.date >= start && r.date <= end)
-      .reduce((sum: number, r: FuelRecord) => sum + r.total_cost, 0);
+      .reduce((sum: number, r: FuelRecord) => sum + r.totalCost, 0);
     const maintenance = maintenanceRecordsList
       .filter((r: MaintenanceRecord) => r.date >= start && r.date <= end)
       .reduce((sum: number, r: MaintenanceRecord) => sum + r.cost, 0);
