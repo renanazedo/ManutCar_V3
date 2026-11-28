@@ -23,6 +23,8 @@ function toISOString(value: number | null | undefined): string | null {
 }
 
 async function pullChanges({ lastPulledAt }: SyncPullArgs): Promise<{ changes: Changes; timestamp: number }> {
+  const effectiveLastPulledAt = lastPulledAt ?? 0;
+  
   const changes: Changes = {
     vehicles: { created: [], updated: [], deleted: [] },
     fuel_records: { created: [], updated: [], deleted: [] },
@@ -32,8 +34,8 @@ async function pullChanges({ lastPulledAt }: SyncPullArgs): Promise<{ changes: C
   for (const table of TABLES) {
     let query = supabase.from(table).select('*').eq('user_id', (await supabase.auth.getUser()).data.user?.id ?? '');
 
-    if (lastPulledAt && lastPulledAt > 0) {
-      query = query.gt('updated_at', new Date(lastPulledAt).toISOString());
+    if (effectiveLastPulledAt > 0) {
+      query = query.gt('updated_at', new Date(effectiveLastPulledAt).toISOString());
     }
 
     const { data, error } = await query;
@@ -52,7 +54,7 @@ async function pullChanges({ lastPulledAt }: SyncPullArgs): Promise<{ changes: C
 
       if (isDeleted) {
         changes[table].deleted.push(record.id as string);
-      } else if (!lastPulledAt || createdAt > lastPulledAt) {
+      } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
         changes[table].created.push(converted as RawRecord);
       } else {
         changes[table].updated.push(converted as RawRecord);
