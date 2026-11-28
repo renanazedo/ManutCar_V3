@@ -1,1 +1,0 @@
-supabase.from('vehicles').select('count', { count: 'exact', head: true })

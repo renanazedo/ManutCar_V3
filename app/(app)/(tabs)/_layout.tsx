@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useColorScheme } from 'react-native';
 
 export default function TabLayout() {
@@ -29,8 +29,12 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Dashboard',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home-outline" size={size} color={color} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons
+              name={focused ? 'home' : 'home-outline'}
+              size={size}
+              color={color}
+            />
           ),
         }}
       />
@@ -38,8 +42,12 @@ export default function TabLayout() {
         name="vehicles"
         options={{
           title: 'Veículos',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="car-outline" size={size} color={color} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons
+              name={focused ? 'car' : 'car-outline'}
+              size={size}
+              color={color}
+            />
           ),
         }}
       />
@@ -47,8 +55,12 @@ export default function TabLayout() {
         name="fuel"
         options={{
           title: 'Abastecimentos',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="fuel-outline" size={size} color={color} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <MaterialCommunityIcons
+              name={focused ? 'gas-station' : 'gas-station-outline'}
+              size={size}
+              color={color}
+            />
           ),
         }}
       />
@@ -56,8 +68,12 @@ export default function TabLayout() {
         name="maintenance"
         options={{
           title: 'Manutenções',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="build-outline" size={size} color={color} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons
+              name={focused ? 'build' : 'build-outline'}
+              size={size}
+              color={color}
+            />
           ),
         }}
       />
