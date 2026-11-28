@@ -71,6 +71,8 @@ async function pushChanges({ changes }: SyncPushArgs): Promise<void> {
 
   for (const table of TABLES) {
     const tableChanges = changes[table];
+    if (!tableChanges) continue;
+
     const allRecords = [...tableChanges.created, ...tableChanges.updated];
 
     if (allRecords.length > 0) {
