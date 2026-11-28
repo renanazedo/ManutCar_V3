@@ -3,10 +3,11 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
-import { useVehicles, useMaintenanceRecords } from '@/hooks/useCollections';
+import { Vehicle } from '@/database/models/Vehicle';
+import { MaintenanceRecord } from '@/database/models/MaintenanceRecord';
 
 const SERVICE_TYPES = ['Óleo', 'Pneu', 'Freio', 'Revisão', 'Outro'] as const;
 type ServiceType = typeof SERVICE_TYPES[number];
@@ -29,13 +30,11 @@ export default function Maintenance() {
   const { user } = useAuth();
   const { isOnline, isSyncing, syncNow } = useSync();
 
-  const vehicles = useVehicles(user?.id ?? '');
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [maintenanceRecords, setMaintenanceRecords] = useState<MaintenanceRecord[]>([]);
 
-  const maintenanceRecords = useMaintenanceRecords(selectedVehicleId ?? '');
-
-  const serviceType: ServiceType = 'Óleo';
   const [formData, setFormData] = useState({
     serviceType: 'Óleo' as ServiceType,
     description: '',
@@ -45,10 +44,42 @@ export default function Maintenance() {
   });
 
   useEffect(() => {
-    if (vehicles.length > 0 && !selectedVehicleId) {
-      setSelectedVehicleId(vehicles[0].id);
+    if (!user) return;
+
+    const vehiclesCollection = database.collections.get<Vehicle>('vehicles');
+    const subscription = vehiclesCollection
+      .query(Q.where('user_id', user.id), Q.where('deleted_at', null))
+      .observe()
+      .subscribe((v: Vehicle[]) => {
+        setVehicles(v);
+        if (v.length > 0 && !selectedVehicleId) {
+          setSelectedVehicleId(v[0].id);
+        }
+      });
+
+    return () => subscription.unsubscribe();
+  }, [user?.id, selectedVehicleId]);
+
+  useEffect(() => {
+    if (!selectedVehicleId) {
+      setMaintenanceRecords([]);
+      return;
     }
-  }, [vehicles, selectedVehicleId]);
+
+    const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
+    const subscription = maintenanceCollection
+      .query(
+        Q.where('vehicle_id', selectedVehicleId),
+        Q.where('deleted_at', null),
+        Q.sortBy('date', Q.desc)
+      )
+      .observe()
+      .subscribe((records: MaintenanceRecord[]) => {
+        setMaintenanceRecords(records);
+      });
+
+    return () => subscription.unsubscribe();
+  }, [selectedVehicleId]);
 
   const selectedVehicle = vehicles.find(v => v.id === selectedVehicleId);
 
@@ -100,7 +131,8 @@ export default function Maintenance() {
 
     try {
       await database.write(async () => {
-        await database.collections.get('maintenance_records').create((record: any) => {
+        const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
+        await maintenanceCollection.create((record: MaintenanceRecord) => {
           record.userId = user.id;
           record.vehicleId = selectedVehicle.id;
           record.date = new Date();
@@ -115,7 +147,7 @@ export default function Maintenance() {
         });
 
         if (odometer > selectedVehicle.currentOdometer) {
-          await selectedVehicle.update((v: any) => {
+          await selectedVehicle.update((v: Vehicle) => {
             v.currentOdometer = odometer;
           });
         }
@@ -136,7 +168,7 @@ export default function Maintenance() {
     }
   };
 
-  const handleDelete = async (record: any) => {
+  const handleDelete = async (record: MaintenanceRecord) => {
     Alert.alert(
       'Excluir manutenção',
       'Tem certeza que deseja excluir este registro?',
@@ -148,7 +180,7 @@ export default function Maintenance() {
           onPress: async () => {
             try {
               await database.write(async () => {
-                await record.update((r: any) => {
+                await record.update((r: MaintenanceRecord) => {
                   r.deletedAt = new Date();
                 });
               });
@@ -213,7 +245,7 @@ export default function Maintenance() {
             <View className="mb-4">
               <Text className="text-sm font-medium text-textSecondary mb-2">Veículo:</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} className="gap-2">
-                {vehicles.map(vehicle => (
+                {vehicles.map((vehicle: Vehicle) => (
                   <TouchableOpacity
                     key={vehicle.id}
                     onPress={() => handleVehicleSelect(vehicle.id)}
@@ -352,7 +384,7 @@ export default function Maintenance() {
               </View>
             ) : (
               <View className="space-y-3">
-                {maintenanceRecords.map(record => (
+                {maintenanceRecords.map((record: MaintenanceRecord) => (
                   <View key={record.id} className="bg-background rounded-lg p-3 border border-border">
                     <View className="flex-row justify-between items-start mb-2">
                       <View className="flex-row items-center gap-2">
