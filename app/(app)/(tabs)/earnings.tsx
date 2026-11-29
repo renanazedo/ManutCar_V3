@@ -85,17 +85,16 @@ export default function Earnings() {
   }, [vehiclesQuery, selectedVehicleId]);
 
   // Reactive earnings query for selected vehicle
-  const earningsQuery = useMemo(
-    () =>
-      selectedVehicleId
-        ? database.collections.get<DailyEarning>('daily_earnings').query(
-            Q.where('vehicle_id', selectedVehicleId),
-            Q.where('deleted_at', null),
-            Q.sortBy('date', Q.desc)
-          )
-        : null,
-    [database, selectedVehicleId]
-  );
+  const earningsQuery = useMemo(() => {
+    if (!selectedVehicleId) return null;
+    const collection = database.collections.get<DailyEarning>('daily_earnings');
+    if (!collection) return null;
+    return collection.query(
+      Q.where('vehicle_id', selectedVehicleId),
+      Q.where('deleted_at', null),
+      Q.sortBy('date', Q.desc)
+    );
+  }, [database, selectedVehicleId]);
 
   // Subscribe to earnings
   useEffect(() => {
@@ -177,8 +176,13 @@ export default function Earnings() {
           });
         });
       } else {
+        const earningsCollection = database.collections.get<DailyEarning>('daily_earnings');
+        if (!earningsCollection) {
+          Alert.alert('Erro', 'Tabela de ganhos não disponível. Reinicie o app.');
+          return;
+        }
         await database.write(async () => {
-          await database.collections.get<DailyEarning>('daily_earnings').create((record) => {
+          await earningsCollection.create((record) => {
             record.userId = user!.id;
             record.vehicleId = selectedVehicleId!;
             record.platform = platform;

@@ -92,17 +92,16 @@ export default function Dashboard() {
   }, [vehiclesList, selectedVehicleId]);
 
   // Reactive fuel records for selected vehicle
-  const fuelRecordsQuery = useMemo(
-    () =>
-      selectedVehicleId
-        ? database.collections.get<FuelRecord>('fuel_records').query(
-            Q.where('vehicle_id', selectedVehicleId),
-            Q.where('deleted_at', null),
-            Q.sortBy('odometer', Q.asc)
-          )
-        : null,
-    [database, selectedVehicleId]
-  );
+  const fuelRecordsQuery = useMemo(() => {
+    if (!selectedVehicleId) return null;
+    const collection = database.collections.get<FuelRecord>('fuel_records');
+    if (!collection) return null;
+    return collection.query(
+      Q.where('vehicle_id', selectedVehicleId),
+      Q.where('deleted_at', null),
+      Q.sortBy('odometer', Q.asc)
+    );
+  }, [database, selectedVehicleId]);
 
   // Subscribe to fuel records
   useEffect(() => {
@@ -117,17 +116,16 @@ export default function Dashboard() {
   }, [fuelRecordsQuery]);
 
   // Reactive maintenance records for selected vehicle
-  const maintenanceRecordsQuery = useMemo(
-    () =>
-      selectedVehicleId
-        ? database.collections.get<MaintenanceRecord>('maintenance_records').query(
-            Q.where('vehicle_id', selectedVehicleId),
-            Q.where('deleted_at', null),
-            Q.sortBy('date', Q.desc)
-          )
-        : null,
-    [database, selectedVehicleId]
-  );
+  const maintenanceRecordsQuery = useMemo(() => {
+    if (!selectedVehicleId) return null;
+    const collection = database.collections.get<MaintenanceRecord>('maintenance_records');
+    if (!collection) return null;
+    return collection.query(
+      Q.where('vehicle_id', selectedVehicleId),
+      Q.where('deleted_at', null),
+      Q.sortBy('date', Q.desc)
+    );
+  }, [database, selectedVehicleId]);
 
   // Subscribe to maintenance records
   useEffect(() => {
@@ -142,17 +140,16 @@ export default function Dashboard() {
   }, [maintenanceRecordsQuery]);
 
   // Reactive earnings records for selected vehicle
-  const earningsQuery = useMemo(
-    () =>
-      selectedVehicleId
-        ? database.collections.get<DailyEarning>('daily_earnings').query(
-            Q.where('vehicle_id', selectedVehicleId),
-            Q.where('deleted_at', null),
-            Q.sortBy('date', Q.desc)
-          )
-        : null,
-    [database, selectedVehicleId]
-  );
+  const earningsQuery = useMemo(() => {
+    if (!selectedVehicleId) return null;
+    const collection = database.collections.get<DailyEarning>('daily_earnings');
+    if (!collection) return null;
+    return collection.query(
+      Q.where('vehicle_id', selectedVehicleId),
+      Q.where('deleted_at', null),
+      Q.sortBy('date', Q.desc)
+    );
+  }, [database, selectedVehicleId]);
 
   // Subscribe to earnings
   useEffect(() => {

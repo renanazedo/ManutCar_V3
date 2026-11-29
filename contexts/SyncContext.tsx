@@ -45,7 +45,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Erro desconhecido na sincronização';
       // Ignore errors for missing tables (daily_earnings might not exist in Supabase yet)
-      if (message.includes('daily_earnings') || message.includes('PGRST205') || message.includes('404') || message.includes('relation') && message.includes('does not exist')) {
+      if (message.includes('daily_earnings') || message.includes('PGRST205') || message.includes('404') || (message.includes('relation') && message.includes('does not exist'))) {
         console.warn('Sync warning (non-blocking):', message);
         // Still consider sync successful for other tables
         setLastSyncedAt(new Date());
