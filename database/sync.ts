@@ -89,6 +89,66 @@ async function withRetry<T>(
   throw lastError;
 }
 
+function mapFuelRecordToSupabase(record: Record<string, unknown>): Record<string, unknown> {
+  const { total_cost, is_full_tank, ...rest } = record;
+  return {
+    ...rest,
+    total_value: total_cost,
+    full_tank: is_full_tank,
+  };
+}
+
+function mapMaintenanceRecordToSupabase(record: Record<string, unknown>): Record<string, unknown> {
+  const { cost, next_due_odometer, ...rest } = record;
+  return {
+    ...rest,
+    total_value: cost,
+    next_change_km: next_due_odometer,
+  };
+}
+
+function mapVehicleToSupabase(record: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...record,
+    current_odometer: record.current_odometer != null ? Math.round(Number(record.current_odometer)) : 0,
+    plate: record.plate ?? '',
+    brand: record.brand ?? '',
+    model: record.model ?? '',
+  };
+}
+
+function mapFuelRecordFromSupabase(record: Record<string, unknown>): Record<string, unknown> {
+  const { total_value, full_tank, ...rest } = record;
+  return {
+    ...rest,
+    total_cost: total_value,
+    is_full_tank: full_tank,
+    station_name: record.station_name ?? null,
+    notes: record.notes ?? null,
+  };
+}
+
+function mapMaintenanceRecordFromSupabase(record: Record<string, unknown>): Record<string, unknown> {
+  const { total_value, next_change_km, ...rest } = record;
+  return {
+    ...rest,
+    cost: total_value,
+    next_due_odometer: next_change_km,
+    description: record.description ?? null,
+    next_due_date: record.next_due_date ?? null,
+  };
+}
+
+function mapVehicleFromSupabase(record: Record<string, unknown>): Record<string, unknown> {
+  const brand = record.brand ?? '';
+  const model = record.model ?? '';
+  const fallbackName = [brand, model].filter(Boolean).join(' ') || 'Veiculo';
+  return {
+    ...record,
+    name: record.name ?? fallbackName,
+  };
+}
+
 async function pullChanges(
   { lastPulledAt }: SyncPullArgs,
   callbacks: SyncCallbacks
@@ -147,9 +207,17 @@ async function pullChanges(
       let deletedCount = 0;
 
       for (const record of records) {
-        const converted = { ...record };
+        let converted = { ...record };
         for (const field of DATE_FIELDS[table]) {
           converted[field] = toTimestamp(record[field] as string | null);
+        }
+
+        if (table === 'fuel_records') {
+          converted = mapFuelRecordFromSupabase(converted);
+        } else if (table === 'maintenance_records') {
+          converted = mapMaintenanceRecordFromSupabase(converted);
+        } else if (table === 'vehicles') {
+          converted = mapVehicleFromSupabase(converted);
         }
 
         const isDeleted = converted.deleted_at !== null && converted.deleted_at !== undefined;
@@ -206,13 +274,21 @@ async function pushChanges(
       if (allRecords.length > 0) {
         let recordsToUpsert = allRecords.map((record) => {
           const { _status, _changed, ...cleanRecord } = record as Record<string, unknown>;
-          const converted = { ...cleanRecord, user_id: user.id } as Record<string, unknown>;
+          let converted = { ...cleanRecord, user_id: user.id } as Record<string, unknown>;
           
           if (converted.id) {
             converted.id = toValidUuid(String(converted.id));
           }
           if (converted.vehicle_id) {
             converted.vehicle_id = toValidUuid(String(converted.vehicle_id));
+          }
+          
+          if (table === 'fuel_records') {
+            converted = mapFuelRecordToSupabase(converted);
+          } else if (table === 'maintenance_records') {
+            converted = mapMaintenanceRecordToSupabase(converted);
+          } else if (table === 'vehicles') {
+            converted = mapVehicleToSupabase(converted);
           }
           
           for (const field of DATE_FIELDS[table]) {
