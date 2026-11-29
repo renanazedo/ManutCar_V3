@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -16,7 +16,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
 import Vehicle from '@/database/models/Vehicle';
 import DailyEarning from '@/database/models/DailyEarning';
-import { database } from '@/database';
+import { database, ensureDatabaseReady } from '@/database';
 
 const PLATFORMS = ['Uber', '99', 'InDrive', 'Particular'] as const;
 type PlatformType = typeof PLATFORMS[number];
@@ -60,6 +60,7 @@ export default function Earnings() {
   const [earningsList, setEarningsList] = useState<DailyEarning[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
+  const [dbReady, setDbReady] = useState(false);
 
   // Reactive vehicles query
   const vehiclesQuery = useMemo(
@@ -85,9 +86,34 @@ export default function Earnings() {
     return () => subscription.unsubscribe();
   }, [vehiclesQuery, selectedVehicleId]);
 
+  // Aguarda database pronto e depois subscreve earnings
+  useEffect(() => {
+    let mounted = true;
+
+    const initializeEarnings = async () => {
+      try {
+        await ensureDatabaseReady();
+        if (!mounted) return;
+        setDbReady(true);
+      } catch (error) {
+        console.error('[Earnings] Falha ao inicializar database:', error);
+        if (mounted) {
+          setErrorMsg('Erro ao preparar banco de dados. Reinicie o app.');
+          setLoading(false);
+        }
+      }
+    };
+
+    initializeEarnings();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   // Reactive earnings query for selected vehicle
   const earningsQuery = useMemo(() => {
-    if (!selectedVehicleId) return null;
+    if (!selectedVehicleId || !dbReady) return null;
     const collection = database.collections.get<DailyEarning>('daily_earnings');
     if (!collection) return null;
     return collection.query(
@@ -95,7 +121,7 @@ export default function Earnings() {
       Q.where('deleted_at', null),
       Q.sortBy('date', Q.desc)
     );
-  }, [database, selectedVehicleId]);
+  }, [database, selectedVehicleId, dbReady]);
 
   // Subscribe to earnings
   useEffect(() => {
@@ -106,10 +132,17 @@ export default function Earnings() {
     }
     const subscription = earningsQuery.observeWithColumns([
       'id', 'platform', 'amount', 'km_driven', 'date', 'notes'
-    ]).subscribe((earnings) => {
-      setEarningsList(earnings);
-      setLoading(false);
-    });
+    ]).subscribe(
+      (earnings) => {
+        setEarningsList(earnings);
+        setLoading(false);
+      },
+      (error) => {
+        console.error('[Earnings] Erro na subscription de earnings:', error);
+        setErrorMsg(`Erro ao carregar ganhos: ${error instanceof Error ? error.message : String(error)}`);
+        setLoading(false);
+      }
+    );
     return () => subscription.unsubscribe();
   }, [earningsQuery]);
 
@@ -165,7 +198,7 @@ export default function Earnings() {
     return true;
   };
 
-  const handleSave = async () => {
+  const handleSave = useCallback(async () => {
     if (!validateForm()) return;
 
     const amountValue = parseFloat(amount.replace(',', '.'));
@@ -186,7 +219,9 @@ export default function Earnings() {
       } else {
         const earningsCollection = database.collections.get<DailyEarning>('daily_earnings');
         if (!earningsCollection) {
-          setErrorMsg('Tabela de ganhos não disponível. Reinicie o app.');
+          const msg = 'Tabela de ganhos não disponível. Aguarde a inicialização do banco.';
+          setErrorMsg(msg);
+          Alert.alert('Erro', msg);
           return;
         }
         await database.write(async () => {
@@ -205,10 +240,13 @@ export default function Earnings() {
       }
       resetForm();
     } catch (error) {
-      console.error('Erro ao salvar ganho:', error);
-      setErrorMsg('Não foi possível salvar. Tente novamente.');
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      console.error('[Earnings] Erro ao salvar ganho:', error);
+      const userMsg = `Não foi possível salvar: ${errorMessage}`;
+      setErrorMsg(userMsg);
+      Alert.alert('Erro ao Salvar', userMsg, [{ text: 'OK' }]);
     }
-  };
+  }, [amount, kmDriven, notes, platform, editingRecord, selectedVehicleId, user?.id, database]);
 
   const handleDelete = async (record: DailyEarning) => {
     Alert.alert(
@@ -228,8 +266,9 @@ export default function Earnings() {
                 });
               });
             } catch (error) {
-              console.error('Erro ao excluir ganho:', error);
-              Alert.alert('Erro', 'Não foi possível excluir. Tente novamente.');
+              const errorMessage = error instanceof Error ? error.message : String(error);
+              console.error('[Earnings] Erro ao excluir ganho:', error);
+              Alert.alert('Erro ao Excluir', `Não foi possível excluir: ${errorMessage}`, [{ text: 'OK' }]);
             }
           },
         },
@@ -480,6 +519,11 @@ export default function Earnings() {
           <View className="items-center py-8">
             <Ionicons name="refresh-circle" size={32} color="#9CA3AF" />
             <Text className="text-textSecondary mt-2">Carregando ganhos...</Text>
+          </View>
+        ) : !dbReady ? (
+          <View className="items-center py-8">
+            <Ionicons name="refresh-circle" size={32} color="#9CA3AF" />
+            <Text className="text-textSecondary mt-2">Preparando banco de dados...</Text>
           </View>
         ) : earningsList.length === 0 ? (
           <View className="items-center py-12">
