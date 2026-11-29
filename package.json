@@ -9,8 +9,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --ext .ts,.tsx",
-    "build": "expo export -p web",
-    "postinstall": "patch-package"
+    "build": "expo export -p web"
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.2.3",
