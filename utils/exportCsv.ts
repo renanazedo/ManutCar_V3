@@ -37,6 +37,7 @@ function generateCsvContent(data: ExportData): string {
     category: string;
     type: string;
     description: string;
+    workshop: string;
     odometer: number;
     quantity: number;
     totalCost: number;
@@ -49,6 +50,7 @@ function generateCsvContent(data: ExportData): string {
       category: 'Abastecimento',
       type: record.fuelType,
       description: record.stationName || '-',
+      workshop: '',
       odometer: record.odometer,
       quantity: record.liters,
       totalCost: record.totalCost,
@@ -61,7 +63,8 @@ function generateCsvContent(data: ExportData): string {
       date: record.date,
       category: 'Manutenção',
       type: record.serviceType,
-      description: record.description || record.workshopName || '-',
+      description: record.description || '-',
+      workshop: record.workshopName || '',
       odometer: record.odometer,
       quantity: 0,
       totalCost: record.cost,
@@ -78,6 +81,7 @@ function generateCsvContent(data: ExportData): string {
     'Categoria',
     'Tipo/Combustivel',
     'Descricao',
+    'Oficina/Local',
     'Hodometro (km)',
     'Quantidade',
     'Valor Total (R$)',
@@ -89,6 +93,7 @@ function generateCsvContent(data: ExportData): string {
     item.category,
     item.type,
     escapeCsvField(item.description),
+    escapeCsvField(item.workshop),
     item.odometer.toString(),
     item.quantity > 0 ? formatNumberForCsv(item.quantity) : '-',
     formatNumberForCsv(item.totalCost),

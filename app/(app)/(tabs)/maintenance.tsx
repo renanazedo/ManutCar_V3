@@ -42,6 +42,7 @@ export default function Maintenance() {
     odometer: '',
     totalAmount: '',
     nextDueOdometer: '',
+    workshopName: '',
   });
 
   useEffect(() => {
@@ -90,6 +91,7 @@ export default function Maintenance() {
         odometer: String(editingRecord.odometer),
         totalAmount: editingRecord.cost.toFixed(2).replace('.', ','),
         nextDueOdometer: editingRecord.nextDueOdometer > 0 ? String(editingRecord.nextDueOdometer) : '',
+        workshopName: editingRecord.workshopName || '',
       });
       setShowForm(true);
     }
@@ -125,6 +127,7 @@ export default function Maintenance() {
       odometer: '',
       totalAmount: '',
       nextDueOdometer: '',
+      workshopName: '',
     });
     setShowForm(false);
     setEditingRecord(null);
@@ -163,6 +166,7 @@ export default function Maintenance() {
             record.description = formData.description.trim();
             record.odometer = odometer;
             record.cost = totalAmount;
+            record.workshopName = formData.workshopName.trim();
             record.nextDueOdometer = nextDueOdometer;
             record.nextDueDate = nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0);
           });
@@ -176,7 +180,7 @@ export default function Maintenance() {
             record.description = formData.description.trim();
             record.odometer = odometer;
             record.cost = totalAmount;
-            record.workshopName = '';
+            record.workshopName = formData.workshopName.trim();
             record.nextDueOdometer = nextDueOdometer;
             record.nextDueDate = nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0);
             record.notes = '';
@@ -354,6 +358,19 @@ export default function Maintenance() {
               </View>
 
               <View className="mb-3">
+                <Text className="text-sm font-medium text-textSecondary mb-1">Oficina / Local (opcional)</Text>
+                <TextInput
+                  value={formData.workshopName}
+                  onChangeText={value => handleInputChange('workshopName', value)}
+                  placeholder="Ex: Auto Center Silva"
+                  className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                  maxLength={100}
+                  placeholderTextColor="#64748B"
+                  style={{ color: '#0F172A' }}
+                />
+              </View>
+
+              <View className="mb-3">
                 <Text className="text-sm font-medium text-textSecondary mb-1">
                   Quilometragem * (Atual: {formatNumber(selectedVehicle.currentOdometer)} km)
                 </Text>
@@ -471,6 +488,13 @@ export default function Maintenance() {
                     </View>
 
                     <Text className="text-textSecondary text-sm mb-1">{record.description}</Text>
+
+                    {record.workshopName && (
+                      <View className="flex-row items-center gap-1 text-xs text-primary mb-1">
+                        <Ionicons name="storefront-outline" size={14} />
+                        <Text>{record.workshopName}</Text>
+                      </View>
+                    )}
 
                     <View className="flex-row flex-wrap gap-4 text-xs text-textSecondary">
                       <View className="flex-row items-center gap-1">
