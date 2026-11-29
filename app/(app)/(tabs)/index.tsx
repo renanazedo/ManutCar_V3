@@ -6,6 +6,7 @@ import {
   ScrollView,
   FlatList,
   StyleSheet,
+  Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,6 +18,7 @@ import Vehicle from '@/database/models/Vehicle';
 import FuelRecord from '@/database/models/FuelRecord';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import { findVehicleTco } from '@/constants/vehicleCatalog';
+import { exportToCsv } from '@/utils/exportCsv';
 
 const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
 const FUEL_TYPES_GNV = ['GNV'];
@@ -57,6 +59,7 @@ export default function Dashboard() {
   const [fuelRecordsList, setFuelRecordsList] = useState<FuelRecord[]>([]);
   const [maintenanceRecordsList, setMaintenanceRecordsList] = useState<MaintenanceRecord[]>([]);
   const [profitMargin, setProfitMargin] = useState(80); // Default 80%
+  const [exporting, setExporting] = useState(false);
 
   // Reactive vehicles query
   const vehiclesQuery = useMemo(
@@ -299,6 +302,34 @@ export default function Dashboard() {
     router.push('/(app)/(tabs)/vehicles');
   };
 
+  const handleExportCsv = async () => {
+    if (!selectedVehicle) return;
+    
+    const hasData = fuelRecordsList.length > 0 || maintenanceRecordsList.length > 0;
+    if (!hasData) {
+      Alert.alert(
+        'Nenhum dado para exportar',
+        'Este veículo não possui abastecimentos nem manutenções cadastrados.',
+        [{ text: 'OK' }]
+      );
+      return;
+    }
+
+    setExporting(true);
+    try {
+      await exportToCsv({
+        vehicle: selectedVehicle,
+        fuelRecords: fuelRecordsList,
+        maintenanceRecords: maintenanceRecordsList,
+      });
+    } catch (error) {
+      console.error('Erro ao exportar CSV:', error);
+      Alert.alert('Erro', 'Não foi possível exportar a planilha. Tente novamente.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const profitMarginOptions = [50, 80, 100];
 
   if (!user) {
@@ -537,6 +568,40 @@ export default function Dashboard() {
                     </View>
                   )}
                 </View>
+              </View>
+
+              {/* Export CSV Button */}
+              <View className="px-4 pb-6">
+                <TouchableOpacity
+                  onPress={handleExportCsv}
+                  disabled={exporting || (fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0)}
+                  className={`w-full py-3 rounded-xl border border-border flex-row items-center justify-center gap-2 ${
+                    exporting || (fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0)
+                      ? 'bg-surface opacity-60'
+                      : 'bg-surface'
+                  }`}
+                >
+                  <Ionicons
+                    name={exporting ? 'cloud-download-outline' : 'document-outline'}
+                    size={22}
+                    color={exporting || (fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0) ? '#9CA3AF' : '#1E3A8A'}
+                    spin={exporting}
+                  />
+                  <Text
+                    className={`font-medium ${
+                      exporting || (fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0)
+                        ? 'text-textSecondary'
+                        : 'text-primary'
+                    }`}
+                  >
+                    {exporting ? 'Exportando...' : 'Exportar Planilha (CSV)'}
+                  </Text>
+                </TouchableOpacity>
+                {(fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0) && (
+                  <Text className="text-xs text-textSecondary text-center mt-2">
+                    Nenhum lançamento para exportar. Cadastre abastecimentos ou manutenções.
+                  </Text>
+                )}
               </View>
             </>
           )}
