@@ -234,8 +234,6 @@ export default function Earnings() {
             record.kmDriven = kmValue;
             record.date = now;
             record.notes = notes.trim() || '';
-            record.createdAt = now;
-            record.updatedAt = now;
           });
         });
       }
