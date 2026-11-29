@@ -130,7 +130,7 @@ export default function Earnings() {
     setPlatform(record.platform as PlatformType);
     setAmount(record.amount.toString());
     setKmDriven(record.kmDriven != null ? record.kmDriven.toString() : '');
-    setNotes(record.notes ?? '');
+    setNotes((record.notes ?? '') as string);
     setShowForm(true);
   };
 
