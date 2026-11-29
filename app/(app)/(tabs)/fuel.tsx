@@ -4,7 +4,7 @@ import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import Vehicle from '@/database/models/Vehicle';
 import FuelRecord from '@/database/models/FuelRecord';
 
@@ -39,6 +39,7 @@ export default function Fuel() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [selectedFuelType, setSelectedFuelType] = useState<FuelType>('Flex');
   const [editingRecord, setEditingRecord] = useState<FuelRecord | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
 
   const fuelTypes: readonly FuelType[] = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'];
 
@@ -98,6 +99,7 @@ export default function Fuel() {
       setTotalAmount(editingRecord.totalCost.toFixed(2).replace('.', ','));
       setFullTank(editingRecord.isFullTank);
       setSelectedFuelType(editingRecord.fuelType as FuelType);
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
     }
   }, [editingRecord]);
 
@@ -244,11 +246,13 @@ export default function Fuel() {
               onPress={() => setSelectedVehicleId(v.id)}
               className={`px-4 py-2 rounded-full border ${
                 selectedVehicleId === v.id
-                  ? 'bg-primary border-primary text-white'
-                  : 'bg-white border-slate-300 text-slate-800'
+                  ? 'bg-primary border-primary'
+                  : 'bg-white border-slate-300'
               }`}
             >
-              <Text className="text-sm font-medium">{v.name}</Text>
+              <Text className={`text-sm font-medium ${selectedVehicleId === v.id ? 'text-white' : 'text-slate-800'}`}>
+                {v.name}
+              </Text>
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -288,11 +292,13 @@ export default function Fuel() {
                   onPress={() => setSelectedFuelType(type)}
                   className={`px-4 py-2 rounded-full border ${
                     selectedFuelType === type
-                      ? 'bg-primary border-primary text-white'
-                      : 'bg-white border-slate-300 text-slate-800'
+                      ? 'bg-primary border-primary'
+                      : 'bg-white border-slate-300'
                   }`}
                 >
-                  <Text className="text-sm">{type}</Text>
+                  <Text className={`text-sm ${selectedFuelType === type ? 'text-white' : 'text-slate-800'}`}>
+                    {type}
+                  </Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -461,9 +467,9 @@ export default function Fuel() {
           <View className="flex-row items-center gap-2">
             <TouchableOpacity
               onPress={() => handleEdit(record)}
-              className="p-2 rounded-lg bg-blue-50"
+              className="bg-slate-200 px-3 py-1.5 rounded-lg border border-slate-300"
             >
-              <Ionicons name="create-outline" size={22} color="#1E3A8A" />
+              <Text className="text-slate-900 font-semibold text-sm">Editar</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => handleDelete(record)}
@@ -490,7 +496,11 @@ export default function Fuel() {
       className="flex-1 bg-background"
       keyboardVerticalOffset={90}
     >
-      <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 100 }}>
+      <ScrollView
+        ref={scrollRef}
+        className="flex-1"
+        contentContainerStyle={{ paddingBottom: 100 }}
+      >
         <View className="p-4">
           <View className="flex-row justify-between items-center mb-4">
             <View className="flex-row items-center gap-3">

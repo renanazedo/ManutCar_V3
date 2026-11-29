@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
 import Vehicle from '@/database/models/Vehicle';
@@ -35,6 +35,7 @@ export default function Maintenance() {
   const [showForm, setShowForm] = useState(false);
   const [maintenanceRecords, setMaintenanceRecords] = useState<MaintenanceRecord[]>([]);
   const [editingRecord, setEditingRecord] = useState<MaintenanceRecord | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
 
   const [formData, setFormData] = useState({
     serviceType: 'Óleo' as ServiceType,
@@ -94,6 +95,7 @@ export default function Maintenance() {
         workshopName: editingRecord.workshopName || '',
       });
       setShowForm(true);
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
     }
   }, [editingRecord]);
 
@@ -271,7 +273,11 @@ export default function Maintenance() {
       className="flex-1 bg-background"
       keyboardVerticalOffset={0}
     >
-      <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 100 }}>
+      <ScrollView
+        ref={scrollRef}
+        className="flex-1"
+        contentContainerStyle={{ paddingBottom: 100 }}
+      >
         <View className="p-4">
           <View className="flex-row justify-between items-center mb-4">
             <Text className="text-2xl font-bold text-text">Manutenções</Text>
@@ -293,11 +299,13 @@ export default function Maintenance() {
                     onPress={() => handleVehicleSelect(vehicle.id)}
                     className={`px-4 py-2 rounded-full border ${
                       selectedVehicleId === vehicle.id
-                        ? 'bg-primary border-primary text-white'
-                        : 'bg-white border-slate-300 text-slate-800'
+                        ? 'bg-primary border-primary'
+                        : 'bg-white border-slate-300'
                     }`}
                   >
-                    <Text className="font-medium">{vehicle.name} - {vehicle.plate}</Text>
+                    <Text className={`font-medium ${selectedVehicleId === vehicle.id ? 'text-white' : 'text-slate-800'}`}>
+                      {vehicle.name} - {vehicle.plate}
+                    </Text>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
@@ -333,11 +341,13 @@ export default function Maintenance() {
                       onPress={() => handleInputChange('serviceType', type)}
                       className={`px-3 py-1.5 rounded-full border ${
                         formData.serviceType === type
-                          ? 'bg-primary border-primary text-white'
-                          : 'bg-white border-slate-300 text-slate-800'
+                          ? 'bg-primary border-primary'
+                          : 'bg-white border-slate-300'
                       }`}
                     >
-                      <Text className="text-sm font-medium">{type}</Text>
+                      <Text className={`text-sm font-medium ${formData.serviceType === type ? 'text-white' : 'text-slate-800'}`}>
+                        {type}
+                      </Text>
                     </TouchableOpacity>
                   ))}
                 </View>
@@ -474,9 +484,9 @@ export default function Maintenance() {
                       <View className="flex-row items-center gap-2">
                         <TouchableOpacity
                           onPress={() => handleEdit(record)}
-                          className="p-1 rounded"
+                          className="bg-slate-200 px-3 py-1.5 rounded-lg border border-slate-300"
                         >
-                          <Ionicons name="create-outline" size={20} color="#1E3A8A" />
+                          <Text className="text-slate-900 font-semibold text-sm">Editar</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
                           onPress={() => handleDelete(record)}
