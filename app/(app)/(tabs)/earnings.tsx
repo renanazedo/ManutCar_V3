@@ -4,7 +4,6 @@ import {
   Text,
   TouchableOpacity,
   ScrollView,
-  FlatList,
   TextInput,
   Alert,
   Keyboard,
@@ -20,6 +19,13 @@ import { database } from '@/database';
 
 const PLATFORMS = ['Uber', '99', 'InDrive', 'Particular'] as const;
 type PlatformType = typeof PLATFORMS[number];
+
+const PLATFORM_STYLES: Record<PlatformType, string> = {
+  Uber: 'bg-slate-900 border-slate-900',
+  '99': 'bg-red-600 border-red-600',
+  InDrive: 'bg-orange-500 border-orange-500',
+  Particular: 'bg-emerald-600 border-emerald-600',
+};
 
 function formatCurrency(value: number): string {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -165,7 +171,7 @@ export default function Earnings() {
             record.platform = platform;
             record.amount = amountValue;
             record.kmDriven = kmValue;
-            record.notes = notes.trim() || null;
+            record.notes = notes.trim() || '';
             record.updatedAt = now;
           });
         });
@@ -178,7 +184,7 @@ export default function Earnings() {
             record.amount = amountValue;
             record.kmDriven = kmValue;
             record.date = now;
-            record.notes = notes.trim() || null;
+            record.notes = notes.trim() || '';
             record.createdAt = now;
             record.updatedAt = now;
           });
@@ -270,7 +276,6 @@ export default function Earnings() {
               name={isSyncing ? 'refresh-circle' : 'sync-outline'}
               size={24}
               color={isOnline ? '#1E3A8A' : '#9CA3AF'}
-              spin={isSyncing}
             />
           </TouchableOpacity>
         </View>
@@ -348,7 +353,7 @@ export default function Earnings() {
                   onPress={() => setPlatform(p)}
                   className={`px-4 py-2 rounded-lg border-2 items-center justify-center ${
                     platform === p
-                      ? `border-${p === 'Uber' ? 'slate-900' : p === '99' ? 'red-500' : p === 'InDrive' ? 'orange-500' : 'emerald-600'} bg-${p === 'Uber' ? 'slate-900' : p === '99' ? 'red-500' : p === 'InDrive' ? 'orange-500' : 'emerald-600'}`
+                      ? PLATFORM_STYLES[p]
                       : 'border-slate-300 bg-white'
                   }`}
                 >
@@ -453,7 +458,7 @@ export default function Earnings() {
       <View className="px-4">
         {loading ? (
           <View className="items-center py-8">
-            <Ionicons name="refresh-circle" size={32} color="#9CA3AF" spin />
+            <Ionicons name="refresh-circle" size={32} color="#9CA3AF" />
             <Text className="text-textSecondary mt-2">Carregando ganhos...</Text>
           </View>
         ) : earningsList.length === 0 ? (
@@ -467,65 +472,61 @@ export default function Earnings() {
             </Text>
           </View>
         ) : (
-          <FlatList
-            data={earningsList}
-            keyExtractor={(item) => item.id}
-            renderItem={({ item }) => (
-              <View className="bg-white rounded-xl border border-slate-200 p-4 mb-3 shadow-sm">
-                <View className="flex-row justify-between items-start mb-3">
-                  <View className="flex-row items-center gap-2">
-                    <View
-                      className="w-8 h-8 rounded-lg flex-row items-center justify-center"
-                      style={{ backgroundColor: getPlatformColor(item.platform) }}
-                    >
-                      <Text className="text-xs font-bold" style={{ color: getPlatformTextColor(item.platform) }}>
-                        {item.platform === 'Uber' ? 'UB' : item.platform === '99' ? '99' : item.platform === 'InDrive' ? 'ID' : 'PR'}
-                      </Text>
-                    </View>
-                    <View>
-                      <Text className="font-semibold text-text">{item.platform}</Text>
-                      <Text className="text-xs text-textSecondary">{formatDate(item.date)}</Text>
-                    </View>
+          earningsList.map((item) => (
+            <View key={item.id} className="bg-white rounded-xl border border-slate-200 p-4 mb-3 shadow-sm">
+              <View className="flex-row justify-between items-start mb-3">
+                <View className="flex-row items-center gap-2">
+                  <View
+                    className="w-8 h-8 rounded-lg flex-row items-center justify-center"
+                    style={{ backgroundColor: getPlatformColor(item.platform) }}
+                  >
+                    <Text className="text-xs font-bold" style={{ color: getPlatformTextColor(item.platform) }}>
+                      {item.platform === 'Uber' ? 'UB' : item.platform === '99' ? '99' : item.platform === 'InDrive' ? 'ID' : 'PR'}
+                    </Text>
                   </View>
-                  <View className="flex-row items-center gap-2">
-                    <TouchableOpacity
-                      onPress={() => populateFormForEdit(item)}
-                      className="bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200"
-                    >
-                      <Text className="text-slate-700 font-semibold text-sm">Editar</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => handleDelete(item)}
-                      className="bg-red-50 px-3 py-1.5 rounded-lg border border-red-200"
-                    >
-                      <Text className="text-red-600 font-semibold text-sm">Excluir</Text>
-                    </TouchableOpacity>
+                  <View>
+                    <Text className="font-semibold text-text">{item.platform}</Text>
+                    <Text className="text-xs text-textSecondary">{formatDate(item.date)}</Text>
                   </View>
                 </View>
-
-                <View className="flex-row items-center justify-between">
-                  <View className="flex-row items-center gap-4">
-                    <View className="flex-row items-center gap-1">
-                      <Ionicons name="cash-outline" size={18} color="#059669" />
-                      <Text className="text-xl font-bold text-emerald-700">{formatCurrency(item.amount)}</Text>
-                    </View>
-                    {item.kmDriven && item.kmDriven > 0 && (
-                      <View className="flex-row items-center gap-1 border-l border-slate-200 pl-4">
-                        <Ionicons name="speedometer-outline" size={18} color="#64748B" />
-                        <Text className="text-slate-700 font-medium">{formatNumber(item.kmDriven)} km</Text>
-                      </View>
-                    )}
-                  </View>
+                <View className="flex-row items-center gap-2">
+                  <TouchableOpacity
+                    onPress={() => populateFormForEdit(item)}
+                    className="bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200"
+                  >
+                    <Text className="text-slate-700 font-semibold text-sm">Editar</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => handleDelete(item)}
+                    className="bg-red-50 px-3 py-1.5 rounded-lg border border-red-200"
+                  >
+                    <Text className="text-red-600 font-semibold text-sm">Excluir</Text>
+                  </TouchableOpacity>
                 </View>
-
-                {item.notes && (
-                  <View className="mt-3 pt-3 border-t border-slate-100">
-                    <Text className="text-sm text-textSecondary">{item.notes}</Text>
-                  </View>
-                )}
               </View>
-            )}
-          />
+
+              <View className="flex-row items-center justify-between">
+                <View className="flex-row items-center gap-4">
+                  <View className="flex-row items-center gap-1">
+                    <Ionicons name="cash-outline" size={18} color="#059669" />
+                    <Text className="text-xl font-bold text-emerald-700">{formatCurrency(item.amount)}</Text>
+                  </View>
+                  {item.kmDriven && item.kmDriven > 0 && (
+                    <View className="flex-row items-center gap-1 border-l border-slate-200 pl-4">
+                      <Ionicons name="speedometer-outline" size={18} color="#64748B" />
+                      <Text className="text-slate-700 font-medium">{formatNumber(item.kmDriven)} km</Text>
+                    </View>
+                  )}
+                </View>
+              </View>
+
+              {item.notes && (
+                <View className="mt-3 pt-3 border-t border-slate-100">
+                  <Text className="text-sm text-textSecondary">{item.notes}</Text>
+                </View>
+              )}
+            </View>
+          ))
         )}
       </View>
     </ScrollView>
