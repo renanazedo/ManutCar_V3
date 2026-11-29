@@ -47,9 +47,9 @@ function toValidUuid(id: string): string {
 
   const part1 = hex.slice(0, 8);
   const part2 = hex.slice(8, 12);
-  const part3 = '4' + hex.slice(13, 15);
-  const part4 = '8' + hex.slice(16, 19);
-  const part5 = hex.slice(19, 32);
+  const part3 = '4' + hex.slice(13, 16);
+  const part4 = '8' + hex.slice(17, 20);
+  const part5 = hex.slice(20, 32);
 
   return `${part1}-${part2}-${part3}-${part4}-${part5}`;
 }
@@ -242,7 +242,7 @@ async function pullChanges(
     } catch (error) {
       const duration = Date.now() - tableStartTime;
       const message = error instanceof Error ? error.message : 'Erro desconhecido';
-      console.error(`[Sync] Pull ${table} failed after ${duration}ms:`, message);
+      console.error(`[Sync] Pull ${table} failed after ${duration}ms:`, JSON.stringify(error));
       callbacks.onTableError(table, message);
       throw error;
     }
@@ -375,7 +375,7 @@ async function pushChanges(
     } catch (error) {
       const duration = Date.now() - tableStartTime;
       const message = error instanceof Error ? error.message : 'Erro desconhecido';
-      console.error('[Sync] Erro Supabase:', table, JSON.stringify(error));
+      console.error('[Sync] Erro Supabase:', table, JSON.stringify(error, Object.getOwnPropertyNames(error)));
       console.error(`[Sync] Push ${table} failed after ${duration}ms:`, message);
       callbacks.onTableError(table, message);
       throw error;
