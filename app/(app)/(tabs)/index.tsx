@@ -399,12 +399,12 @@ export default function Dashboard() {
                   className={`px-4 py-2 rounded-full border border-border ${
                     item.id === selectedVehicleId
                       ? 'bg-primary border-primary'
-                      : 'bg-surface'
+                      : 'bg-white border-slate-300'
                   }`}
                 >
                   <Text
                     className={`text-sm font-medium ${
-                      item.id === selectedVehicleId ? 'text-white' : 'text-text'
+                      item.id === selectedVehicleId ? 'text-white' : 'text-slate-800'
                     }`}
                   >
                     {item.name} - {item.plate}
@@ -423,13 +423,13 @@ export default function Dashboard() {
                     <Text className="text-lg font-semibold text-text">Meta de Corrida (TCO + Margem)</Text>
                   </View>
                   <View className="grid grid-cols-2 gap-3 mb-4">
-                    <View className="bg-background p-3 rounded-lg border border-border">
+                    <View className="bg-white p-3 rounded-lg border border-slate-200">
                       <Text className="text-xs text-textSecondary mb-1">Custo Total Estimado (TCO)</Text>
                       <Text className="text-xl font-bold text-text">
                         R$ {tcoData.tcoEstimado.toFixed(2).replace('.', ',')} / km
                       </Text>
                     </View>
-                    <View className="bg-background p-3 rounded-lg border border-border">
+                    <View className="bg-white p-3 rounded-lg border border-slate-200">
                       <Text className="text-xs text-textSecondary mb-1">Aceite corridas acima de</Text>
                       <Text className="text-xl font-bold text-primary">
                         R$ {tcoData.minRatePerKm.toFixed(2).replace('.', ',')} / km
@@ -446,7 +446,7 @@ export default function Dashboard() {
                           className={`flex-1 py-2 rounded-lg border text-center font-medium ${
                             profitMargin === margin
                               ? 'bg-primary border-primary text-white'
-                              : 'bg-surface border-border text-text'
+                              : 'bg-white border-slate-300 text-slate-800'
                           }`}
                         >
                           <Text>{margin}%</Text>
@@ -542,7 +542,7 @@ export default function Dashboard() {
                             {formatCurrency(chartData.fuel)} ({chartData.fuelPct.toFixed(0)}%)
                           </Text>
                         </View>
-                        <View className="h-6 bg-gray-200 rounded-full overflow-hidden">
+                        <View className="h-6 bg-slate-200 rounded-full overflow-hidden">
                           <View
                             className="h-full bg-primary rounded-full"
                             style={{ width: `${chartData.fuelPct}%` }}
@@ -558,7 +558,7 @@ export default function Dashboard() {
                             {formatCurrency(chartData.maintenance)} ({chartData.maintenancePct.toFixed(0)}%)
                           </Text>
                         </View>
-                        <View className="h-6 bg-gray-200 rounded-full overflow-hidden">
+                        <View className="h-6 bg-slate-200 rounded-full overflow-hidden">
                           <View
                             className="h-full bg-orange-500 rounded-full"
                             style={{ width: `${chartData.maintenancePct}%` }}

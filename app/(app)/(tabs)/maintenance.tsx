@@ -252,7 +252,7 @@ export default function Maintenance() {
                     className={`px-4 py-2 rounded-full border ${
                       selectedVehicleId === vehicle.id
                         ? 'bg-primary border-primary text-white'
-                        : 'bg-surface border-border text-text'
+                        : 'bg-white border-slate-300 text-slate-800'
                     }`}
                   >
                     <Text className="font-medium">{vehicle.name} - {vehicle.plate}</Text>
@@ -278,7 +278,7 @@ export default function Maintenance() {
               <View className="flex-row justify-between items-center mb-4">
                 <Text className="text-lg font-bold text-text">Nova Manutenção</Text>
                 <TouchableOpacity onPress={() => setShowForm(false)}>
-                  <Ionicons name="close" size={24} color="#666" />
+                  <Ionicons name="close" size={24} color="#64748B" />
                 </TouchableOpacity>
               </View>
 
@@ -292,7 +292,7 @@ export default function Maintenance() {
                       className={`px-3 py-1.5 rounded-full border ${
                         formData.serviceType === type
                           ? 'bg-primary border-primary text-white'
-                          : 'bg-background border-border text-text'
+                          : 'bg-white border-slate-300 text-slate-800'
                       }`}
                     >
                       <Text className="text-sm font-medium">{type}</Text>
@@ -307,9 +307,11 @@ export default function Maintenance() {
                   value={formData.description}
                   onChangeText={value => handleInputChange('description', value)}
                   placeholder="Ex: Troca de óleo 5W30 + filtro"
-                  className="bg-background border border-border rounded-lg px-3 py-2 text-text"
+                  className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                   multiline
                   maxLength={200}
+                  placeholderTextColor="#64748B"
+                  style={{ color: '#0F172A' }}
                 />
               </View>
 
@@ -321,8 +323,10 @@ export default function Maintenance() {
                   value={formData.odometer}
                   onChangeText={value => handleInputChange('odometer', value)}
                   placeholder="Ex: 45000"
-                  className="bg-background border border-border rounded-lg px-3 py-2 text-text"
+                  className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                   keyboardType="numeric"
+                  placeholderTextColor="#64748B"
+                  style={{ color: '#0F172A' }}
                 />
               </View>
 
@@ -332,8 +336,10 @@ export default function Maintenance() {
                   value={formData.totalAmount}
                   onChangeText={value => handleInputChange('totalAmount', value)}
                   placeholder="Ex: 280,00"
-                  className="bg-background border border-border rounded-lg px-3 py-2 text-text"
+                  className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                   keyboardType="decimal-pad"
+                  placeholderTextColor="#64748B"
+                  style={{ color: '#0F172A' }}
                 />
               </View>
 
@@ -343,8 +349,10 @@ export default function Maintenance() {
                   value={formData.nextDueOdometer}
                   onChangeText={value => handleInputChange('nextDueOdometer', value)}
                   placeholder="Ex: 55000"
-                  className="bg-background border border-border rounded-lg px-3 py-2 text-text"
+                  className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                   keyboardType="numeric"
+                  placeholderTextColor="#64748B"
+                  style={{ color: '#0F172A' }}
                 />
               </View>
 
@@ -385,7 +393,7 @@ export default function Maintenance() {
             ) : (
               <View className="space-y-3">
                 {maintenanceRecords.map((record: MaintenanceRecord) => (
-                  <View key={record.id} className="bg-background rounded-lg p-3 border border-border">
+                  <View key={record.id} className="bg-white rounded-lg p-3 border border-slate-200">
                     <View className="flex-row justify-between items-start mb-2">
                       <View className="flex-row items-center gap-2">
                         <View className={`w-2 h-2 rounded-full ${
@@ -423,7 +431,7 @@ export default function Maintenance() {
                     </View>
 
                     {record.nextDueOdometer > 0 && (
-                      <View className="mt-2 pt-2 border-t border-border">
+                      <View className="mt-2 pt-2 border-t border-slate-200">
                         <View className="flex-row items-center gap-1 text-xs text-primary">
                           <Ionicons name="alert-circle-outline" size={14} />
                           <Text>Próxima troca: {formatNumber(record.nextDueOdometer)} km</Text>

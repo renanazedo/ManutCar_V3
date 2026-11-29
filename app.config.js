@@ -27,14 +27,16 @@ module.exports = ({ config }) => ({
   ],
   ios: {
     bundleIdentifier: "com.seudominio.manutcar",
-    supportsTablet: true
+    supportsTablet: true,
+    userInterfaceStyle: "light"
   },
   android: {
     package: "com.seudominio.manutcar",
     adaptiveIcon: {
       "foregroundImage": "./assets/adaptive-icon.png",
       "backgroundColor": "#0B1220"
-    }
+    },
+    userInterfaceStyle: "light"
   },
   web: {
     bundler: "metro",

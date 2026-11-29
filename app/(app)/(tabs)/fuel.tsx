@@ -209,7 +209,7 @@ export default function Fuel() {
               className={`px-4 py-2 rounded-full border ${
                 selectedVehicleId === v.id
                   ? 'bg-primary border-primary text-white'
-                  : 'bg-background border-border text-text'
+                  : 'bg-white border-slate-300 text-slate-800'
               }`}
             >
               <Text className="text-sm font-medium">{v.name}</Text>
@@ -236,9 +236,11 @@ export default function Fuel() {
             value={odometer}
             onChangeText={setOdometer}
             placeholder={currentOdometerHint}
-            className="bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
             keyboardType="numeric"
             maxLength={10}
+            placeholderTextColor="#64748B"
+            style={{ color: '#0F172A' }}
           />
 
           <View>
@@ -251,7 +253,7 @@ export default function Fuel() {
                   className={`px-4 py-2 rounded-full border ${
                     selectedFuelType === type
                       ? 'bg-primary border-primary text-white'
-                      : 'bg-background border-border text-text'
+                      : 'bg-white border-slate-300 text-slate-800'
                   }`}
                 >
                   <Text className="text-sm">{type}</Text>
@@ -264,18 +266,22 @@ export default function Fuel() {
             value={volume}
             onChangeText={setVolume}
             placeholder={unitConfig.placeholder}
-            className="bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
             keyboardType="decimal-pad"
             maxLength={10}
+            placeholderTextColor="#64748B"
+            style={{ color: '#0F172A' }}
           />
 
           <TextInput
             value={totalAmount}
             onChangeText={setTotalAmount}
             placeholder="Valor Total R$ (ex: 210,00)"
-            className="bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
             keyboardType="decimal-pad"
             maxLength={12}
+            placeholderTextColor="#64748B"
+            style={{ color: '#0F172A' }}
           />
 
           {pricePerUnit && (
@@ -291,7 +297,7 @@ export default function Fuel() {
           <TouchableOpacity
             onPress={() => setFullTank(!fullTank)}
             className={`flex-row items-center justify-center gap-2 py-2 rounded-lg border ${
-              fullTank ? 'bg-primary border-primary' : 'bg-background border-border'
+              fullTank ? 'bg-primary border-primary' : 'bg-white border-slate-300'
             }`}
           >
             <Ionicons

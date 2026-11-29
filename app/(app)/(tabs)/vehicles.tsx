@@ -184,7 +184,7 @@ export default function Vehicles() {
             className={`px-4 py-2 rounded-full border ${
               (selectedBrand === brand || customBrand === brand) && brand !== 'Outro'
                 ? 'bg-primary border-primary text-white'
-                : 'bg-background border-border text-text'
+                : 'bg-white border-slate-300 text-slate-800'
             }`}
           >
             <Text>{brand}</Text>
@@ -196,9 +196,11 @@ export default function Vehicles() {
           value={customBrand}
           onChangeText={setCustomBrand}
           placeholder="Digite a marca"
-          className="bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
+          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
           autoCapitalize="words"
           maxLength={30}
+          placeholderTextColor="#64748B"
+          style={{ color: '#0F172A' }}
         />
       )}
     </View>
@@ -218,7 +220,7 @@ export default function Vehicles() {
               className={`px-4 py-2 rounded-full border ${
                 (selectedModel === model || customModel === model) && model !== 'Outro'
                   ? 'bg-primary border-primary text-white'
-                  : 'bg-background border-border text-text'
+                  : 'bg-white border-slate-300 text-slate-800'
               }`}
             >
               <Text>{model}</Text>
@@ -230,9 +232,11 @@ export default function Vehicles() {
             value={customModel}
             onChangeText={setCustomModel}
             placeholder="Digite o modelo"
-            className="bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
             autoCapitalize="words"
             maxLength={30}
+            placeholderTextColor="#64748B"
+            style={{ color: '#0F172A' }}
           />
         )}
       </View>
@@ -253,27 +257,33 @@ export default function Vehicles() {
           value={name}
           onChangeText={setName}
           placeholder="Ex: Onix 1.0"
-          className="bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
+          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
           autoCapitalize="words"
           maxLength={50}
+          placeholderTextColor="#64748B"
+          style={{ color: '#0F172A' }}
         />
 
         <TextInput
           value={plate}
           onChangeText={setPlate}
           placeholder="Ex: ABC1D23"
-          className="bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
+          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
           autoCapitalize="characters"
           maxLength={8}
+          placeholderTextColor="#64748B"
+          style={{ color: '#0F172A' }}
         />
 
         <TextInput
           value={currentOdometer}
           onChangeText={setCurrentOdometer}
           placeholder="Km atual (ex: 45000)"
-          className="bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
+          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
           keyboardType="numeric"
           maxLength={10}
+          placeholderTextColor="#64748B"
+          style={{ color: '#0F172A' }}
         />
 
         {renderBrandChips()}
@@ -289,7 +299,7 @@ export default function Vehicles() {
                 className={`px-4 py-2 rounded-full border ${
                   fuelType === type
                     ? 'bg-primary border-primary text-white'
-                    : 'bg-background border-border text-text'
+                    : 'bg-white border-slate-300 text-slate-800'
                 }`}
               >
                 <Text>{type}</Text>

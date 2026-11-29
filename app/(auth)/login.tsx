@@ -78,10 +78,12 @@ export default function LoginScreen() {
                   value={value}
                   onChangeText={onChange}
                   onBlur={onBlur}
-                  className="w-full bg-background border border-border rounded-lg px-4 py-3 text-text placeholder:text-textSecondary focus:border-primary"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
                   placeholder="seu@email.com"
                   keyboardType="email-address"
                   autoCapitalize="none"
+                  placeholderTextColor="#64748B"
+                  style={{ color: '#0F172A' }}
                 />
               )}
             />
@@ -101,8 +103,10 @@ export default function LoginScreen() {
                   onChangeText={onChange}
                   onBlur={onBlur}
                   secureTextEntry
-                  className="w-full bg-background border border-border rounded-lg px-4 py-3 text-text placeholder:text-textSecondary focus:border-primary"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
                   placeholder="••••••••"
+                  placeholderTextColor="#64748B"
+                  style={{ color: '#0F172A' }}
                 />
               )}
             />
