@@ -13,6 +13,14 @@ const DATE_FIELDS: Record<TableName, string[]> = {
   daily_earnings: ['created_at', 'updated_at', 'deleted_at', 'date'],
 };
 
+interface SyncCallbacks {
+  onTableStart: (table: string) => void;
+  onTableComplete: (table: string, recordsCount: number, duration: number) => void;
+  onTableError: (table: string, error: string) => void;
+  onTableSkipped: (table: string, reason: string) => void;
+  signal: AbortSignal;
+}
+
 function toTimestamp(value: string | null | undefined): number | null {
   if (!value) return null;
   const date = new Date(value);
@@ -25,7 +33,46 @@ function toISOString(value: Date | number | null | undefined): string | null {
   return isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-async function pullChanges({ lastPulledAt }: SyncPullArgs): Promise<{ changes: SyncDatabaseChangeSet; timestamp: number }> {
+async function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function withRetry<T>(
+  operation: () => Promise<T>,
+  table: string,
+  operationName: string,
+  maxAttempts: number = 3,
+  baseDelay: number = 1000
+): Promise<T> {
+  let lastError: Error | null = null;
+  
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      const msg = lastError.message;
+      
+      // Don't retry on certain errors
+      if (msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
+        throw lastError;
+      }
+      
+      if (attempt < maxAttempts) {
+        const delay = baseDelay * Math.pow(2, attempt - 1); // Exponential backoff
+        console.warn(`[Sync] ${operationName} ${table} attempt ${attempt} failed, retrying in ${delay}ms:`, msg);
+        await sleep(delay);
+      }
+    }
+  }
+  
+  throw lastError;
+}
+
+async function pullChanges(
+  { lastPulledAt }: SyncPullArgs,
+  callbacks: SyncCallbacks
+): Promise<{ changes: SyncDatabaseChangeSet; timestamp: number }> {
   const localVehiclesCount = await database.collections.get('vehicles').query().fetchCount();
   const effectiveLastPulledAt = localVehiclesCount === 0 ? 0 : (lastPulledAt ?? 0);
 
@@ -43,149 +90,206 @@ async function pullChanges({ lastPulledAt }: SyncPullArgs): Promise<{ changes: S
   const typedChanges = changes as Record<TableName, { created: RawRecord[]; updated: RawRecord[]; deleted: string[] }>;
 
   for (const table of TABLES) {
-    let query = supabase.from(table).select('*').eq('user_id', userId);
-    if (effectiveLastPulledAt > 0) {
-      query = query.gt('updated_at', new Date(effectiveLastPulledAt).toISOString());
+    if (callbacks.signal.aborted) {
+      throw new Error('Sync aborted');
     }
-
-    const { data, error } = await query;
-
-    if (error) {
-      const msg = `${error.code ?? ''} ${error.message ?? ''}`;
-      if (msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
-        console.warn(`[Sync] Tabela ${table} ausente no Supabase, pulando pull.`);
-        continue;
+    
+    callbacks.onTableStart(table);
+    const tableStartTime = Date.now();
+    
+    try {
+      let query = supabase.from(table).select('*').eq('user_id', userId);
+      if (effectiveLastPulledAt > 0) {
+        query = query.gt('updated_at', new Date(effectiveLastPulledAt).toISOString());
       }
+
+      const { data, error } = await withRetry(
+        () => query,
+        table,
+        'pull query',
+        3,
+        500
+      );
+
+      if (error) {
+        const msg = `${error.code ?? ''} ${error.message ?? ''}`;
+        if (msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
+          console.warn(`[Sync] Tabela ${table} ausente no Supabase, pulando pull.`);
+          callbacks.onTableSkipped(table, 'Tabela não existe no servidor');
+          continue;
+        }
+        throw error;
+      }
+
+      const records = data ?? [];
+      let createdCount = 0;
+      let updatedCount = 0;
+      let deletedCount = 0;
+
+      for (const record of records) {
+        const converted = { ...record };
+        for (const field of DATE_FIELDS[table]) {
+          converted[field] = toTimestamp(record[field] as string | null);
+        }
+
+        const isDeleted = converted.deleted_at !== null && converted.deleted_at !== undefined;
+        const createdAt = converted.created_at as number;
+
+        if (isDeleted) {
+          typedChanges[table].deleted.push(record.id as string);
+          deletedCount++;
+        } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
+          typedChanges[table].created.push(converted as RawRecord);
+          createdCount++;
+        } else {
+          typedChanges[table].updated.push(converted as RawRecord);
+          updatedCount++;
+        }
+      }
+
+      const duration = Date.now() - tableStartTime;
+      const totalRecords = createdCount + updatedCount + deletedCount;
+      console.log(`[Sync] Pull ${table}: ${createdCount} criados, ${updatedCount} atualizados, ${deletedCount} deletados (${duration}ms)`);
+      callbacks.onTableComplete(table, totalRecords, duration);
+    } catch (error) {
+      const duration = Date.now() - tableStartTime;
+      const message = error instanceof Error ? error.message : 'Erro desconhecido';
+      console.error(`[Sync] Pull ${table} failed after ${duration}ms:`, message);
+      callbacks.onTableError(table, message);
       throw error;
     }
-
-    const records = data ?? [];
-    let createdCount = 0;
-    let updatedCount = 0;
-    let deletedCount = 0;
-
-    for (const record of records) {
-      const converted = { ...record };
-      for (const field of DATE_FIELDS[table]) {
-        converted[field] = toTimestamp(record[field] as string | null);
-      }
-
-      const isDeleted = converted.deleted_at !== null && converted.deleted_at !== undefined;
-      const createdAt = converted.created_at as number;
-
-      if (isDeleted) {
-        typedChanges[table].deleted.push(record.id as string);
-        deletedCount++;
-      } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
-        typedChanges[table].created.push(converted as RawRecord);
-        createdCount++;
-      } else {
-        typedChanges[table].updated.push(converted as RawRecord);
-        updatedCount++;
-      }
-    }
-
-    console.log(`[Sync] Pull ${table}: ${createdCount} criados, ${updatedCount} atualizados, ${deletedCount} deletados`);
   }
 
   return { changes, timestamp: Date.now() };
 }
 
-async function pushChanges({ changes }: SyncPushArgs): Promise<void> {
+async function pushChanges(
+  { changes }: SyncPushArgs,
+  callbacks: SyncCallbacks
+): Promise<void> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error('Usuario nao autenticado');
 
   for (const table of TABLES) {
+    if (callbacks.signal.aborted) {
+      throw new Error('Sync aborted');
+    }
+    
     const tableChanges = (changes as Record<string, { created: RawRecord[]; updated: RawRecord[]; deleted: string[] }>)[table];
     if (!tableChanges) continue;
 
     const allRecords = [...tableChanges.created, ...tableChanges.updated];
+    const tableStartTime = Date.now();
+    callbacks.onTableStart(table);
 
-    if (allRecords.length > 0) {
-      let recordsToUpsert = allRecords.map((record) => {
-        const { _status, _changed, ...cleanRecord } = record as Record<string, unknown>;
-        const converted = { ...cleanRecord, user_id: user.id } as Record<string, unknown>;
-        for (const field of DATE_FIELDS[table]) {
-          converted[field] = toISOString(converted[field] as Date | number | null | undefined);
-        }
-        return converted;
-      });
+    try {
+      if (allRecords.length > 0) {
+        let recordsToUpsert = allRecords.map((record) => {
+          const { _status, _changed, ...cleanRecord } = record as Record<string, unknown>;
+          const converted = { ...cleanRecord, user_id: user.id } as Record<string, unknown>;
+          for (const field of DATE_FIELDS[table]) {
+            converted[field] = toISOString(converted[field] as Date | number | null | undefined);
+          }
+          return converted;
+        });
 
-      let attempt = 0;
-      const maxAttempts = 3;
-      let success = false;
-
-      while (attempt < maxAttempts && !success) {
-        attempt++;
-        const { error } = await supabase.from(table).upsert(recordsToUpsert);
-        
-        if (error) {
-          const msg = `${error.code ?? ''} ${error.message ?? ''}`;
-          console.error(`[Sync] Push ${table} tentativa ${attempt} falhou:`, msg);
-          
-          // Check for column not found error (PGRST204)
-          if (error.code === 'PGRST204' || msg.includes('Could not find the') || msg.includes('column') && msg.includes('does not exist')) {
-            // Extract column name from error message
-            const columnMatch = msg.match(/column\s+["']?(\w+)["']?/i) || msg.match(/["'](\w+)["']\s+does not exist/i);
-            if (columnMatch && columnMatch[1]) {
-              const problematicColumn = columnMatch[1];
-              console.warn(`[Sync] Coluna "${problematicColumn}" não existe no Supabase. Removendo e tentando novamente...`);
+        await withRetry(
+          async () => {
+            const { error } = await supabase.from(table).upsert(recordsToUpsert);
+            
+            if (error) {
+              const msg = `${error.code ?? ''} ${error.message ?? ''}`;
               
-              // Remove the problematic column from all records
-              recordsToUpsert = recordsToUpsert.map(record => {
-                const { [problematicColumn]: _, ...rest } = record;
-                return rest;
-              });
+              // Check for column not found error (PGRST204)
+              if (error.code === 'PGRST204' || msg.includes('Could not find the') || (msg.includes('column') && msg.includes('does not exist'))) {
+                // Extract column name from error message
+                const columnMatch = msg.match(/column\s+["']?(\w+)["']?/i) || msg.match(/["'](\w+)["']\s+does not exist/i);
+                if (columnMatch && columnMatch[1]) {
+                  const problematicColumn = columnMatch[1];
+                  console.warn(`[Sync] Coluna "${problematicColumn}" não existe no Supabase. Removendo e tentando novamente...`);
+                  
+                  // Remove the problematic column from all records
+                  recordsToUpsert = recordsToUpsert.map(record => {
+                    const { [problematicColumn]: _, ...rest } = record;
+                    return rest;
+                  });
+                  
+                  // Retry immediately with cleaned records
+                  const { error: retryError } = await supabase.from(table).upsert(recordsToUpsert);
+                  if (retryError) {
+                    throw retryError;
+                  }
+                  return;
+                }
+              }
               
-              continue; // Retry with cleaned records
+              // Check for missing table errors (non-blocking)
+              if (msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
+                console.warn(`[Sync] Tabela ${table} ausente no Supabase, pulando push.`);
+                callbacks.onTableSkipped(table, 'Tabela não existe no servidor');
+                return;
+              }
+              
+              throw error;
             }
-          }
-          
-          // Check for missing table errors (non-blocking)
-          if (msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
-            console.warn(`[Sync] Tabela ${table} ausente no Supabase, pulando push.`);
-            success = true; // Consider this table as "handled"
-            break;
-          }
-          
-          throw error;
-        } else {
-          success = true;
-        }
+          },
+          table,
+          'push upsert',
+          3,
+          1000
+        );
+
+        const duration = Date.now() - tableStartTime;
+        console.log(`[Sync] Push ${table}: ${tableChanges.created.length} criados, ${tableChanges.updated.length} atualizados (${duration}ms)`);
+        callbacks.onTableComplete(table, allRecords.length, duration);
       }
 
-      if (!success) {
-        throw new Error(`Falha ao fazer push na tabela ${table} após ${maxAttempts} tentativas`);
-      }
+      if (tableChanges.deleted.length > 0) {
+        await withRetry(
+          async () => {
+            const { error } = await supabase
+              .from(table)
+              .delete()
+              .in('id', tableChanges.deleted);
+            if (error) {
+              const msg = `${error.code ?? ''} ${error.message ?? ''}`;
+              if (msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
+                console.warn(`[Sync] Tabela ${table} ausente no Supabase, pulando delete.`);
+                callbacks.onTableSkipped(table, 'Tabela não existe no servidor');
+                return;
+              }
+              throw error;
+            }
+          },
+          table,
+          'push delete',
+          3,
+          1000
+        );
 
-      console.log(`[Sync] Push ${table}: ${tableChanges.created.length} criados, ${tableChanges.updated.length} atualizados`);
-    }
-
-    if (tableChanges.deleted.length > 0) {
-      const { error } = await supabase
-        .from(table)
-        .delete()
-        .in('id', tableChanges.deleted);
-      if (error) {
-        const msg = `${error.code ?? ''} ${error.message ?? ''}`;
-        if (msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
-          console.warn(`[Sync] Tabela ${table} ausente no Supabase, pulando delete.`);
-        } else {
-          throw error;
-        }
-      } else {
-        console.log(`[Sync] Push ${table}: ${tableChanges.deleted.length} deletados`);
+        const duration = Date.now() - tableStartTime;
+        console.log(`[Sync] Push ${table}: ${tableChanges.deleted.length} deletados (${duration}ms)`);
+        callbacks.onTableComplete(table, tableChanges.deleted.length, duration);
       }
+    } catch (error) {
+      const duration = Date.now() - tableStartTime;
+      const message = error instanceof Error ? error.message : 'Erro desconhecido';
+      console.error(`[Sync] Push ${table} failed after ${duration}ms:`, message);
+      callbacks.onTableError(table, message);
+      throw error;
     }
   }
 }
 
-export async function syncDatabase(userId: string): Promise<void> {
+export async function syncDatabase(
+  userId: string,
+  callbacks: SyncCallbacks
+): Promise<void> {
   console.log('[Sync] Iniciando sincronização para usuário:', userId);
   await synchronize({
     database,
-    pullChanges,
-    pushChanges,
+    pullChanges: (args) => pullChanges(args, callbacks),
+    pushChanges: (args) => pushChanges(args, callbacks),
     migrationsEnabledAtVersion: 1,
   });
   console.log('[Sync] Sincronização concluída');
