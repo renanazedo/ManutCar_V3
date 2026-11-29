@@ -423,37 +423,37 @@ export default function Dashboard() {
                     <Text className="text-lg font-semibold text-text">Meta de Corrida (TCO + Margem)</Text>
                   </View>
                   <View className="grid grid-cols-2 gap-3 mb-4">
-                    <View className="bg-white p-3 rounded-lg border border-slate-200">
-                      <Text className="text-xs text-textSecondary mb-1">Custo Total Estimado (TCO)</Text>
-                      <Text className="text-xl font-bold text-text">
+                    <View className="bg-white p-3 rounded-lg border border-slate-200 items-center">
+                      <Text className="text-xs text-textSecondary mb-1 text-center">Custo Total Estimado (TCO)</Text>
+                      <Text className="text-xl font-bold text-slate-900 text-center">
                         R$ {tcoData.tcoEstimado.toFixed(2).replace('.', ',')} / km
                       </Text>
                     </View>
-                    <View className="bg-white p-3 rounded-lg border border-slate-200">
-                      <Text className="text-xs text-textSecondary mb-1">Aceite corridas acima de</Text>
-                      <Text className="text-xl font-bold text-primary">
+                    <View className="bg-white p-3 rounded-lg border border-slate-200 items-center">
+                      <Text className="text-xs text-textSecondary mb-1 text-center">Aceite corridas acima de</Text>
+                      <Text className="text-2xl font-bold text-primary text-center">
                         R$ {tcoData.minRatePerKm.toFixed(2).replace('.', ',')} / km
                       </Text>
                     </View>
                   </View>
-                  <View className="space-y-2">
-                    <Text className="text-sm text-textSecondary">Margem de lucro desejada</Text>
+                  <View className="space-y-2 items-center">
+                    <Text className="text-base font-medium text-text text-center">Margem de lucro desejada</Text>
                     <View className="flex-row gap-2">
                       {profitMarginOptions.map((margin) => (
                         <TouchableOpacity
                           key={margin}
                           onPress={() => setProfitMargin(margin)}
-                          className={`flex-1 py-2 rounded-lg border text-center font-medium ${
+                          className={`flex-1 py-2 rounded-lg border text-center font-semibold ${
                             profitMargin === margin
                               ? 'bg-primary border-primary text-white'
                               : 'bg-white border-slate-300 text-slate-800'
                           }`}
                         >
-                          <Text>{margin}%</Text>
+                          <Text className="text-lg">{margin}%</Text>
                         </TouchableOpacity>
                       ))}
                     </View>
-                    <View className="flex-row items-center justify-between text-xs text-textSecondary">
+                    <View className="flex-row items-center justify-between text-xs text-textSecondary w-full px-2">
                       <Text>TCO Catálogo: R$ {tcoData.catalogTco.toFixed(2).replace('.', ',')}/km</Text>
                       <Text>
                         {tcoData.realTco !== null
