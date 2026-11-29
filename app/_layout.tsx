@@ -32,6 +32,18 @@ function RootLayoutNav() {
     } else if (session && (inAuthGroup || segments.length === 0)) {
       router.replace('/(app)/(tabs)');
     }
+
+    // Carregar Eruda para debug mobile quando debug=1 na URL
+    if (typeof window !== 'undefined' && window.location.search.includes('debug=1')) {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/eruda';
+      script.onload = () => {
+        if (window.eruda) {
+          window.eruda.init();
+        }
+      };
+      document.body.appendChild(script);
+    }
   }, [session, loading, segments]);
 
   return (
