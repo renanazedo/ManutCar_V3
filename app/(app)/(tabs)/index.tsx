@@ -593,8 +593,8 @@ export default function Dashboard() {
               {/* TCO + Margem Card */}
               {tcoData && (
                 <View className="m-4 p-4 bg-surface rounded-xl border border-border">
-                  <View className="flex-row justify-between items-center mb-3">
-                    <Text className="text-lg font-semibold text-text text-center">Meta de Corrida (TCO + Margem)</Text>
+                  <View className="flex-row justify-center items-center w-full mb-3">
+                    <Text className="text-lg font-semibold text-text text-center w-full" style={{ textAlign: 'center' }}>Meta de Corrida (TCO + Margem)</Text>
                   </View>
                   <View className="grid grid-cols-2 gap-3 mb-4">
                     <View className="bg-white p-3 rounded-lg border border-slate-200 items-center">
