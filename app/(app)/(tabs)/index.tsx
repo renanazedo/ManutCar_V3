@@ -438,24 +438,24 @@ export default function Dashboard() {
                   </View>
                   <View className="space-y-2 items-center">
                     <Text className="text-base font-medium text-text text-center">Margem de lucro desejada</Text>
-                    <View className="flex-row gap-2">
+                    <View className="w-full flex-row gap-3">
                       {profitMarginOptions.map((margin) => (
                         <TouchableOpacity
                           key={margin}
                           onPress={() => setProfitMargin(margin)}
-                          className={`flex-1 py-2 rounded-lg border text-center font-semibold ${
+                          className={`flex-1 py-3 px-2 rounded-lg border items-center justify-center font-semibold ${
                             profitMargin === margin
                               ? 'bg-primary border-primary text-white'
                               : 'bg-white border-slate-300 text-slate-800'
                           }`}
                         >
-                          <Text className="text-lg">{margin}%</Text>
+                          <Text className="text-lg" numberOfLines={1}>{margin}%</Text>
                         </TouchableOpacity>
                       ))}
                     </View>
-                    <View className="flex-row items-center justify-between text-xs text-textSecondary w-full px-2">
-                      <Text>TCO Catálogo: R$ {tcoData.catalogTco.toFixed(2).replace('.', ',')}/km</Text>
-                      <Text>
+                    <View className="flex-row items-center justify-between text-xs w-full px-2">
+                      <Text className="text-slate-300">TCO Catálogo: R$ {tcoData.catalogTco.toFixed(2).replace('.', ',')}/km</Text>
+                      <Text className="text-slate-300">
                         {tcoData.realTco !== null
                           ? `TCO Real: R$ ${tcoData.realTco.toFixed(2).replace('.', ',')}/km`
                           : 'TCO Real: --'}
