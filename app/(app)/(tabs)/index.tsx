@@ -521,7 +521,7 @@ export default function Dashboard() {
                 
                 {/* Mês Atual */}
                 <View className="mb-4 p-3 bg-white rounded-lg border border-emerald-100">
-                  <Text className="text-xs font-medium text-emerald-700 uppercase tracking-wider mb-2">Mês Atual</Text>
+                  <Text className="text-xs font-medium text-emerald-700 uppercase tracking-wider mb-2 text-center">Mês Atual</Text>
                   <View className="flex-row items-stretch justify-between">
                     <View className="flex-1 items-center justify-center px-1 border-r border-slate-200">
                       <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Ganhos</Text>
@@ -556,7 +556,7 @@ export default function Dashboard() {
 
                 {/* Total */}
                 <View className="p-3 bg-white rounded-lg border border-teal-100">
-                  <Text className="text-xs font-medium text-teal-700 uppercase tracking-wider mb-2">Total (Todo Período)</Text>
+                  <Text className="text-xs font-medium text-teal-700 uppercase tracking-wider mb-2 text-center">Total (Todo Período)</Text>
                   <View className="flex-row items-stretch justify-between">
                     <View className="flex-1 items-center justify-center px-1 border-r border-slate-200">
                       <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Ganhos</Text>
@@ -594,7 +594,7 @@ export default function Dashboard() {
               {tcoData && (
                 <View className="m-4 p-4 bg-surface rounded-xl border border-border">
                   <View className="flex-row justify-between items-center mb-3">
-                    <Text className="text-lg font-semibold text-text">Meta de Corrida (TCO + Margem)</Text>
+                    <Text className="text-lg font-semibold text-text text-center">Meta de Corrida (TCO + Margem)</Text>
                   </View>
                   <View className="grid grid-cols-2 gap-3 mb-4">
                     <View className="bg-white p-3 rounded-lg border border-slate-200 items-center">
@@ -699,7 +699,7 @@ export default function Dashboard() {
 
               {/* Chart Section */}
               <View className="px-4 pb-6">
-                <Text className="text-lg font-semibold text-text mb-3">Comparativo de Gastos (Mês Atual)</Text>
+                <Text className="text-lg font-semibold text-text mb-3 text-center">Comparativo de Gastos (Mês Atual)</Text>
                 <View className="bg-surface p-4 rounded-xl border border-border">
                   {chartData.fuel + chartData.maintenance === 0 ? (
                     <View className="items-center py-8">
