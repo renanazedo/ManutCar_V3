@@ -33,6 +33,27 @@ function toISOString(value: Date | number | null | undefined): string | null {
   return isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+function toValidUuid(id: string): string {
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (uuidRegex.test(id)) {
+    return id.toLowerCase();
+  }
+
+  let hex = '';
+  for (let i = 0; i < id.length; i++) {
+    hex += id.charCodeAt(i).toString(16).padStart(2, '0');
+  }
+  hex = hex.padEnd(32, '0').slice(0, 32);
+
+  const part1 = hex.slice(0, 8);
+  const part2 = hex.slice(8, 12);
+  const part3 = '4' + hex.slice(13, 15);
+  const part4 = '8' + hex.slice(16, 19);
+  const part5 = hex.slice(19, 32);
+
+  return `${part1}-${part2}-${part3}-${part4}-${part5}`;
+}
+
 async function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -53,13 +74,12 @@ async function withRetry<T>(
       lastError = error instanceof Error ? error : new Error(String(error));
       const msg = lastError.message;
       
-      // Don't retry on certain errors
       if (msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
         throw lastError;
       }
       
       if (attempt < maxAttempts) {
-        const delay = baseDelay * Math.pow(2, attempt - 1); // Exponential backoff
+        const delay = baseDelay * Math.pow(2, attempt - 1);
         console.warn(`[Sync] ${operationName} ${table} attempt ${attempt} failed, retrying in ${delay}ms:`, msg);
         await sleep(delay);
       }
@@ -187,6 +207,14 @@ async function pushChanges(
         let recordsToUpsert = allRecords.map((record) => {
           const { _status, _changed, ...cleanRecord } = record as Record<string, unknown>;
           const converted = { ...cleanRecord, user_id: user.id } as Record<string, unknown>;
+          
+          if (converted.id) {
+            converted.id = toValidUuid(String(converted.id));
+          }
+          if (converted.vehicle_id) {
+            converted.vehicle_id = toValidUuid(String(converted.vehicle_id));
+          }
+          
           for (const field of DATE_FIELDS[table]) {
             converted[field] = toISOString(converted[field] as Date | number | null | undefined);
           }
@@ -200,21 +228,17 @@ async function pushChanges(
             if (error) {
               const msg = `${error.code ?? ''} ${error.message ?? ''}`;
               
-              // Check for column not found error (PGRST204)
-              if (error.code === 'PGRST204' || msg.includes('Could not find the') || (msg.includes('column') && msg.includes('does not exist'))) {
-                // Extract column name from error message
-                const columnMatch = msg.match(/column\s+["']?(\w+)["']?/i) || msg.match(/["'](\w+)["']\s+does not exist/i);
+              if (error.code === 'PGRST204' || /Could not find the '([^']+)' column/.test(msg)) {
+                const columnMatch = msg.match(/Could not find the '([^']+)' column/);
                 if (columnMatch && columnMatch[1]) {
                   const problematicColumn = columnMatch[1];
                   console.warn(`[Sync] Coluna "${problematicColumn}" não existe no Supabase. Removendo e tentando novamente...`);
                   
-                  // Remove the problematic column from all records
                   recordsToUpsert = recordsToUpsert.map(record => {
                     const { [problematicColumn]: _, ...rest } = record;
                     return rest;
                   });
                   
-                  // Retry immediately with cleaned records
                   const { error: retryError } = await supabase.from(table).upsert(recordsToUpsert);
                   if (retryError) {
                     throw retryError;
@@ -223,7 +247,6 @@ async function pushChanges(
                 }
               }
               
-              // Check for missing table errors (non-blocking)
               if (msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
                 console.warn(`[Sync] Tabela ${table} ausente no Supabase, pulando push.`);
                 callbacks.onTableSkipped(table, 'Tabela não existe no servidor');
@@ -245,12 +268,14 @@ async function pushChanges(
       }
 
       if (tableChanges.deleted.length > 0) {
+        const deletedIds = tableChanges.deleted.map(id => toValidUuid(id));
+        
         await withRetry(
           async () => {
             const { error } = await supabase
               .from(table)
               .delete()
-              .in('id', tableChanges.deleted);
+              .in('id', deletedIds);
             if (error) {
               const msg = `${error.code ?? ''} ${error.message ?? ''}`;
               if (msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
@@ -274,6 +299,7 @@ async function pushChanges(
     } catch (error) {
       const duration = Date.now() - tableStartTime;
       const message = error instanceof Error ? error.message : 'Erro desconhecido';
+      console.error('[Sync] Erro Supabase:', table, JSON.stringify(error));
       console.error(`[Sync] Push ${table} failed after ${duration}ms:`, message);
       callbacks.onTableError(table, message);
       throw error;
