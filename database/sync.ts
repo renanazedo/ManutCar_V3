@@ -275,12 +275,12 @@ async function pullChanges(
       if (table !== 'vehicles') {
         for (const changeType of ['created', 'updated'] as const) {
           for (const record of typedChanges[table][changeType]) {
-            const vehicleId = record.vehicle_id as string;
+            const vehicleId = (record as Record<string, unknown>).vehicle_id as string | undefined;
             if (vehicleId) {
               const normalizedVehicleId = toValidUuid(vehicleId);
               const localVehicleId = localVehicleMap.get(normalizedVehicleId);
               if (localVehicleId) {
-                record.vehicle_id = localVehicleId;
+                (record as Record<string, unknown>).vehicle_id = localVehicleId;
               }
             }
           }
