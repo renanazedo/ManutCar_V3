@@ -7,6 +7,7 @@ import {
   TextInput,
   Alert,
   Keyboard,
+  FlatList,
 } from 'react-native';
 import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
@@ -284,13 +285,13 @@ export default function Earnings() {
       {/* Vehicle Selector */}
       {vehiclesList.length > 1 && (
         <View className="px-4 py-2">
-          <FlatList
+          <FlatList<Vehicle>
             data={vehiclesList}
             keyExtractor={(item) => item.id}
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ paddingHorizontal: 4, gap: 8 }}
-            renderItem={({ item }) => (
+            renderItem={({ item }: { item: Vehicle }) => (
               <TouchableOpacity
                 onPress={() => {
                   setSelectedVehicleId(item.id);
