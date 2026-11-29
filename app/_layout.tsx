@@ -15,6 +15,15 @@ import { DatabaseProvider } from '@nozbe/watermelondb/DatabaseProvider';
 import { database } from '@/database';
 import './global.css';
 
+// Declaração de tipo para Eruda (debug mobile)
+declare global {
+  interface Window {
+    eruda?: {
+      init: () => void;
+    };
+  }
+}
+
 SplashScreen?.preventAutoHideAsync?.();
 
 function RootLayoutNav() {
