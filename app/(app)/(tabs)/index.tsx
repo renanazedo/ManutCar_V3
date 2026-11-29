@@ -642,57 +642,57 @@ export default function Dashboard() {
               {/* Main Indicators Grid 2x2 */}
               <View className="px-4 pb-4 grid grid-cols-2 gap-3">
                 {/* Gasto no Mês Atual */}
-                <View className="bg-surface p-4 rounded-xl border border-border">
-                  <Text className="text-sm text-textSecondary mb-1">Gasto no Mês Atual</Text>
-                  <Text className="text-2xl font-bold text-text">{formatCurrency(currentMonthSpending)}</Text>
+                <View className="bg-surface p-4 rounded-xl border border-border items-center">
+                  <Text className="text-sm text-textSecondary mb-1 text-center">Gasto no Mês Atual</Text>
+                  <Text className="text-2xl font-bold text-text text-center">{formatCurrency(currentMonthSpending)}</Text>
                 </View>
 
                 {/* Custo por Km */}
-                <View className="bg-surface p-4 rounded-xl border border-border">
-                  <Text className="text-sm text-textSecondary mb-1">Custo por Km</Text>
-                  <Text className="text-2xl font-bold text-text">
+                <View className="bg-surface p-4 rounded-xl border border-border items-center">
+                  <Text className="text-sm text-textSecondary mb-1 text-center">Custo por Km</Text>
+                  <Text className="text-2xl font-bold text-text text-center">
                     {costPerKm !== null ? `R$ ${costPerKm.toFixed(2).replace('.', ',')}` : '--'}
                   </Text>
                 </View>
 
                 {/* Consumo Médio */}
-                <View className="bg-surface p-4 rounded-xl border border-border">
-                  <Text className="text-sm text-textSecondary mb-1">Consumo Médio</Text>
-                  <View className="space-y-1">
+                <View className="bg-surface p-4 rounded-xl border border-border items-center">
+                  <Text className="text-sm text-textSecondary mb-1 text-center">Consumo Médio</Text>
+                  <View className="space-y-1 items-center">
                     {consumptionByType.liquid !== null && (
-                      <Text className="text-lg font-semibold text-text">
+                      <Text className="text-lg font-semibold text-text text-center">
                         {formatConsumption(consumptionByType.liquid)} km/L
                       </Text>
                     )}
                     {consumptionByType.gnv !== null && (
-                      <Text className="text-lg font-semibold text-text">
+                      <Text className="text-lg font-semibold text-text text-center">
                         {formatConsumption(consumptionByType.gnv)} km/m³
                       </Text>
                     )}
                     {consumptionByType.electric !== null && (
-                      <Text className="text-lg font-semibold text-text">
+                      <Text className="text-lg font-semibold text-text text-center">
                         {formatConsumption(consumptionByType.electric)} km/kWh
                       </Text>
                     )}
                     {consumptionByType.liquid === null &&
                       consumptionByType.gnv === null &&
                       consumptionByType.electric === null && (
-                        <Text className="text-lg font-semibold text-textSecondary">--</Text>
+                        <Text className="text-lg font-semibold text-textSecondary text-center">--</Text>
                       )}
                   </View>
                 </View>
 
                 {/* Próxima Manutenção */}
-                <View className="bg-surface p-4 rounded-xl border border-border">
-                  <Text className="text-sm text-textSecondary mb-1">Próxima Manutenção</Text>
+                <View className="bg-surface p-4 rounded-xl border border-border items-center">
+                  <Text className="text-sm text-textSecondary mb-1 text-center">Próxima Manutenção</Text>
                   {nextMaintenance ? (
-                    <Text className="text-lg font-semibold text-text">
+                    <Text className="text-lg font-semibold text-text text-center">
                       {nextMaintenance.kmDiff >= 0
                         ? `Faltam ${formatNumber(nextMaintenance.kmDiff)} km`
                         : `Vencida há ${formatNumber(Math.abs(nextMaintenance.kmDiff))} km`}
                     </Text>
                   ) : (
-                    <Text className="text-lg font-semibold text-textSecondary">--</Text>
+                    <Text className="text-lg font-semibold text-textSecondary text-center">--</Text>
                   )}
                 </View>
               </View>
