@@ -1,7 +1,10 @@
 import { Database } from '@nozbe/watermelondb';
 import SQLiteAdapter from '@nozbe/watermelondb/adapters/sqlite';
 import { schema } from './schema';
-import { modelClasses } from './models';
+import Vehicle from './models/Vehicle';
+import FuelRecord from './models/FuelRecord';
+import MaintenanceRecord from './models/MaintenanceRecord';
+import DailyEarning from './models/DailyEarning';
 
 const adapter = new SQLiteAdapter({
   schema,
@@ -12,5 +15,5 @@ const adapter = new SQLiteAdapter({
 
 export const database = new Database({
   adapter,
-  modelClasses,
+  modelClasses: [Vehicle, FuelRecord, MaintenanceRecord, DailyEarning],
 });

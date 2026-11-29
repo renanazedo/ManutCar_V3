@@ -1,7 +1,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export const schema = appSchema({
-  version: 1,
+  version: 2,
   tables: [
     tableSchema({
       name: 'vehicles',
@@ -51,6 +51,21 @@ export const schema = appSchema({
         { name: 'workshop_name', type: 'string', isOptional: true },
         { name: 'next_due_odometer', type: 'number', isOptional: true },
         { name: 'next_due_date', type: 'number', isOptional: true },
+        { name: 'notes', type: 'string', isOptional: true },
+        { name: 'created_at', type: 'number' },
+        { name: 'updated_at', type: 'number' },
+        { name: 'deleted_at', type: 'number', isOptional: true },
+      ],
+    }),
+    tableSchema({
+      name: 'daily_earnings',
+      columns: [
+        { name: 'user_id', type: 'string', isIndexed: true },
+        { name: 'vehicle_id', type: 'string', isIndexed: true },
+        { name: 'platform', type: 'string' },
+        { name: 'amount', type: 'number' },
+        { name: 'km_driven', type: 'number', isOptional: true },
+        { name: 'date', type: 'number' },
         { name: 'notes', type: 'string', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },

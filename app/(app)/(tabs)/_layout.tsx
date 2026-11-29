@@ -77,6 +77,19 @@ export default function TabLayout() {
           ),
         }}
       />
+      <Tabs.Screen
+        name="earnings"
+        options={{
+          title: 'Ganhos',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons
+              name={focused ? 'cash' : 'cash-outline'}
+              size={size}
+              color={color}
+            />
+          ),
+        }}
+      />
     </Tabs>
   );
 }

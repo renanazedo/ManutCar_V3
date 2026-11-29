@@ -1,0 +1,534 @@
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  FlatList,
+  TextInput,
+  Alert,
+  Keyboard,
+  Platform,
+} from 'react-native';
+import { useDatabase } from '@nozbe/watermelondb/react';
+import { Q } from '@nozbe/watermelondb';
+import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '@/contexts/AuthContext';
+import { useSync } from '@/contexts/SyncContext';
+import Vehicle from '@/database/models/Vehicle';
+import DailyEarning from '@/database/models/DailyEarning';
+import { database } from '@/database';
+
+const PLATFORMS = ['Uber', '99', 'InDrive', 'Particular'] as const;
+type Platform = typeof PLATFORMS[number];
+
+function formatCurrency(value: number): string {
+  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function formatNumber(value: number): string {
+  return value.toLocaleString('pt-BR');
+}
+
+function formatDate(date: Date): string {
+  return new Date(date).toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+}
+
+export default function Earnings() {
+  const database = useDatabase();
+  const { user } = useAuth();
+  const { isOnline, isSyncing, syncNow } = useSync();
+
+  const [showForm, setShowForm] = useState(false);
+  const [editingRecord, setEditingRecord] = useState<DailyEarning | null>(null);
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
+  const [platform, setPlatform] = useState<Platform>('Uber');
+  const [amount, setAmount] = useState('');
+  const [kmDriven, setKmDriven] = useState('');
+  const [notes, setNotes] = useState('');
+  const [vehiclesList, setVehiclesList] = useState<Vehicle[]>([]);
+  const [earningsList, setEarningsList] = useState<DailyEarning[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Reactive vehicles query
+  const vehiclesQuery = useMemo(
+    () =>
+      database.collections.get<Vehicle>('vehicles').query(
+        Q.where('user_id', user?.id ?? ''),
+        Q.where('deleted_at', null),
+        Q.sortBy('created_at', Q.desc)
+      ),
+    [database, user?.id]
+  );
+
+  // Subscribe to vehicles
+  useEffect(() => {
+    const subscription = vehiclesQuery.observeWithColumns([
+      'id', 'name', 'plate'
+    ]).subscribe((vehicles) => {
+      setVehiclesList(vehicles);
+      if (vehicles.length > 0 && !selectedVehicleId) {
+        setSelectedVehicleId(vehicles[0].id);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, [vehiclesQuery, selectedVehicleId]);
+
+  // Reactive earnings query for selected vehicle
+  const earningsQuery = useMemo(
+    () =>
+      selectedVehicleId
+        ? database.collections.get<DailyEarning>('daily_earnings').query(
+            Q.where('vehicle_id', selectedVehicleId),
+            Q.where('deleted_at', null),
+            Q.sortBy('date', Q.desc)
+          )
+        : null,
+    [database, selectedVehicleId]
+  );
+
+  // Subscribe to earnings
+  useEffect(() => {
+    if (!earningsQuery) {
+      setEarningsList([]);
+      setLoading(false);
+      return;
+    }
+    const subscription = earningsQuery.observeWithColumns([
+      'id', 'platform', 'amount', 'km_driven', 'date', 'notes'
+    ]).subscribe((earnings) => {
+      setEarningsList(earnings);
+      setLoading(false);
+    });
+    return () => subscription.unsubscribe();
+  }, [earningsQuery]);
+
+  const selectedVehicle = useMemo(
+    () => vehiclesList.find((v: Vehicle) => v.id === selectedVehicleId) ?? null,
+    [vehiclesList, selectedVehicleId]
+  );
+
+  const handleSync = async () => {
+    await syncNow();
+  };
+
+  const resetForm = () => {
+    setEditingRecord(null);
+    setPlatform('Uber');
+    setAmount('');
+    setKmDriven('');
+    setNotes('');
+    setShowForm(false);
+    Keyboard.dismiss();
+  };
+
+  const populateFormForEdit = (record: DailyEarning) => {
+    setEditingRecord(record);
+    setPlatform(record.platform as Platform);
+    setAmount(record.amount.toString());
+    setKmDriven(record.kmDriven?.toString() ?? '');
+    setNotes(record.notes ?? '');
+    setShowForm(true);
+  };
+
+  const validateForm = (): boolean => {
+    if (!selectedVehicleId) {
+      Alert.alert('Erro', 'Selecione um veículo');
+      return false;
+    }
+    if (!amount.trim()) {
+      Alert.alert('Erro', 'Informe o ganho líquido do turno');
+      return false;
+    }
+    const amountValue = parseFloat(amount.replace(',', '.'));
+    if (isNaN(amountValue) || amountValue <= 0) {
+      Alert.alert('Erro', 'Ganho deve ser um valor positivo');
+      return false;
+    }
+    return true;
+  };
+
+  const handleSave = async () => {
+    if (!validateForm()) return;
+
+    const amountValue = parseFloat(amount.replace(',', '.'));
+    const kmValue = kmDriven.trim() ? parseFloat(kmDriven.replace(',', '.')) : 0;
+    const now = new Date();
+
+    try {
+      if (editingRecord) {
+        await database.write(async () => {
+          await editingRecord.update((record) => {
+            record.platform = platform;
+            record.amount = amountValue;
+            record.kmDriven = kmValue;
+            record.notes = notes.trim() || null;
+            record.updatedAt = now;
+          });
+        });
+      } else {
+        await database.write(async () => {
+          await database.collections.get<DailyEarning>('daily_earnings').create((record) => {
+            record.userId = user!.id;
+            record.vehicleId = selectedVehicleId!;
+            record.platform = platform;
+            record.amount = amountValue;
+            record.kmDriven = kmValue;
+            record.date = now;
+            record.notes = notes.trim() || null;
+            record.createdAt = now;
+            record.updatedAt = now;
+          });
+        });
+      }
+      resetForm();
+    } catch (error) {
+      console.error('Erro ao salvar ganho:', error);
+      Alert.alert('Erro', 'Não foi possível salvar. Tente novamente.');
+    }
+  };
+
+  const handleDelete = async (record: DailyEarning) => {
+    Alert.alert(
+      'Excluir ganho',
+      'Tem certeza que deseja excluir este lançamento?',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Excluir',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await database.write(async () => {
+                await record.update((r) => {
+                  r.deletedAt = new Date();
+                  r.updatedAt = new Date();
+                });
+              });
+            } catch (error) {
+              console.error('Erro ao excluir ganho:', error);
+              Alert.alert('Erro', 'Não foi possível excluir. Tente novamente.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const getPlatformColor = (platform: string): string => {
+    switch (platform) {
+      case 'Uber': return '#000000';
+      case '99': return '#EA1D2C';
+      case 'InDrive': return '#FF6B00';
+      case 'Particular': return '#059669';
+      default: return '#64748B';
+    }
+  };
+
+  const getPlatformTextColor = (platform: string): string => {
+    switch (platform) {
+      case 'Uber': return '#FFFFFF';
+      case '99': return '#FFFFFF';
+      case 'InDrive': return '#FFFFFF';
+      case 'Particular': return '#FFFFFF';
+      default: return '#FFFFFF';
+    }
+  };
+
+  if (!user) {
+    return (
+      <View className="flex-1 bg-background items-center justify-center">
+        <Text className="text-textSecondary">Carregando...</Text>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView className="flex-1 bg-background" contentContainerStyle={{ paddingBottom: 100 }}>
+      {/* Header */}
+      <View className="flex-row items-center justify-between p-4 border-b border-border">
+        <View className="flex-1">
+          <Text className="text-2xl font-bold text-text">Ganhos Diários</Text>
+          <Text className="text-sm text-textSecondary">{selectedVehicle?.name} - {selectedVehicle?.plate}</Text>
+        </View>
+        <View className="flex-row items-center gap-2">
+          <View className="flex-row items-center gap-1">
+            <View
+              className={`w-2 h-2 rounded-full ${
+                isSyncing ? 'bg-yellow-500' : isOnline ? 'bg-green-500' : 'bg-red-500'
+              }`}
+            />
+            <Text className="text-xs text-textSecondary">
+              {isSyncing ? 'Sincronizando' : isOnline ? 'Online' : 'Offline'}
+            </Text>
+          </View>
+          <TouchableOpacity onPress={handleSync} disabled={isSyncing || !isOnline} className="p-2">
+            <Ionicons
+              name={isSyncing ? 'refresh-circle' : 'sync-outline'}
+              size={24}
+              color={isOnline ? '#1E3A8A' : '#9CA3AF'}
+              spin={isSyncing}
+            />
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Vehicle Selector */}
+      {vehiclesList.length > 1 && (
+        <View className="px-4 py-2">
+          <FlatList
+            data={vehiclesList}
+            keyExtractor={(item) => item.id}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 4, gap: 8 }}
+            renderItem={({ item }) => (
+              <TouchableOpacity
+                onPress={() => {
+                  setSelectedVehicleId(item.id);
+                  setEditingRecord(null);
+                  setShowForm(false);
+                }}
+                className={`px-4 py-2 rounded-full border border-border ${
+                  item.id === selectedVehicleId
+                    ? 'bg-primary border-primary'
+                    : 'bg-white border-slate-300'
+                }`}
+              >
+                <Text
+                  className={`text-sm font-medium ${
+                    item.id === selectedVehicleId ? 'text-white' : 'text-slate-800'
+                  }`}
+                >
+                  {item.name} - {item.plate}
+                </Text>
+              </TouchableOpacity>
+            )}
+          />
+        </View>
+      )}
+
+      {/* Quick Form */}
+      <TouchableOpacity
+        onPress={() => {
+          if (!editingRecord) {
+            resetForm();
+            setShowForm(true);
+          }
+        }}
+        className={`m-4 p-4 rounded-xl border-2 border-dashed flex-row items-center justify-center gap-2 ${
+          showForm || editingRecord ? 'hidden' : ''
+        }`}
+      >
+        <Ionicons name="add-circle-outline" size={24} color="#1E3A8A" />
+        <Text className="text-primary font-semibold">Lançar Ganho do Turno</Text>
+      </TouchableOpacity>
+
+      {showForm && (
+        <View className="m-4 p-4 bg-surface rounded-xl border border-border">
+          <View className="flex-row justify-between items-center mb-4">
+            <Text className="text-lg font-semibold text-text">
+              {editingRecord ? 'Editar Ganho' : 'Novo Ganho do Turno'}
+            </Text>
+            <TouchableOpacity onPress={resetForm}>
+              <Ionicons name="close-outline" size={24} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Platform Chips */}
+          <View className="mb-4">
+            <Text className="text-sm font-medium text-text mb-2">Plataforma</Text>
+            <View className="flex-row gap-2 flex-wrap">
+              {PLATFORMS.map((p) => (
+                <TouchableOpacity
+                  key={p}
+                  onPress={() => setPlatform(p)}
+                  className={`px-4 py-2 rounded-lg border-2 items-center justify-center ${
+                    platform === p
+                      ? `border-${p === 'Uber' ? 'slate-900' : p === '99' ? 'red-500' : p === 'InDrive' ? 'orange-500' : 'emerald-600'} bg-${p === 'Uber' ? 'slate-900' : p === '99' ? 'red-500' : p === 'InDrive' ? 'orange-500' : 'emerald-600'}`
+                      : 'border-slate-300 bg-white'
+                  }`}
+                >
+                  <Text
+                    className={`font-semibold text-sm ${
+                      platform === p ? 'text-white' : 'text-slate-800'
+                    }`}
+                  >
+                    {p}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+
+          {/* Vehicle Selector in Form (if multiple) */}
+          {vehiclesList.length > 1 && (
+            <View className="mb-4">
+              <Text className="text-sm font-medium text-text mb-2">Veículo</Text>
+              <View className="flex-row gap-2 flex-wrap">
+                {vehiclesList.map((v) => (
+                  <TouchableOpacity
+                    key={v.id}
+                    onPress={() => setSelectedVehicleId(v.id)}
+                    className={`px-4 py-2 rounded-lg border-2 items-center justify-center ${
+                      v.id === selectedVehicleId
+                        ? 'border-primary bg-primary/10'
+                        : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    <Text
+                      className={`font-medium text-sm ${
+                        v.id === selectedVehicleId ? 'text-primary' : 'text-slate-800'
+                      }`}
+                    >
+                      {v.name}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          )}
+
+          {/* Amount Input */}
+          <View className="mb-4">
+            <Text className="text-sm font-medium text-text mb-2">Ganho Líquido do Turno (R$) *</Text>
+            <TextInput
+              value={amount}
+              onChangeText={setAmount}
+              placeholder="Ex: 150,00"
+              placeholderTextColor="#64748B"
+              style={{ color: '#0F172A' }}
+              className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-lg font-medium"
+              keyboardType="decimal-pad"
+              autoFocus
+            />
+          </View>
+
+          {/* Km Driven Input */}
+          <View className="mb-4">
+            <Text className="text-sm font-medium text-text mb-2">Km Rodados no Turno (opcional)</Text>
+            <TextInput
+              value={kmDriven}
+              onChangeText={setKmDriven}
+              placeholder="Ex: 85"
+              placeholderTextColor="#64748B"
+              style={{ color: '#0F172A' }}
+              className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-lg font-medium"
+              keyboardType="decimal-pad"
+            />
+          </View>
+
+          {/* Notes Input */}
+          <View className="mb-4">
+            <Text className="text-sm font-medium text-text mb-2">Observações (opcional)</Text>
+            <TextInput
+              value={notes}
+              onChangeText={setNotes}
+              placeholder="Ex: Turno noite, chuva forte..."
+              placeholderTextColor="#64748B"
+              style={{ color: '#0F172A' }}
+              className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base"
+              multiline
+              numberOfLines={3}
+            />
+          </View>
+
+          {/* Save Button */}
+          <TouchableOpacity
+            onPress={handleSave}
+            className="w-full bg-primary py-3 rounded-lg flex-row items-center justify-center gap-2"
+          >
+            <Ionicons name={editingRecord ? 'save-outline' : 'cash-outline'} size={20} color="white" />
+            <Text className="text-white font-semibold text-lg">
+              {editingRecord ? 'Atualizar' : 'Salvar Ganho'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Earnings List */}
+      <View className="px-4">
+        {loading ? (
+          <View className="items-center py-8">
+            <Ionicons name="refresh-circle" size={32} color="#9CA3AF" spin />
+            <Text className="text-textSecondary mt-2">Carregando ganhos...</Text>
+          </View>
+        ) : earningsList.length === 0 ? (
+          <View className="items-center py-12">
+            <Ionicons name="cash-outline" size={48} color="#9CA3AF" className="mb-3" />
+            <Text className="text-lg font-medium text-textSecondary text-center">
+              Nenhum ganho lançado
+            </Text>
+            <Text className="text-textSecondary text-center mt-1">
+              Toque em "Lançar Ganho do Turno" para começar
+            </Text>
+          </View>
+        ) : (
+          <FlatList
+            data={earningsList}
+            keyExtractor={(item) => item.id}
+            renderItem={({ item }) => (
+              <View className="bg-white rounded-xl border border-slate-200 p-4 mb-3 shadow-sm">
+                <View className="flex-row justify-between items-start mb-3">
+                  <View className="flex-row items-center gap-2">
+                    <View
+                      className="w-8 h-8 rounded-lg flex-row items-center justify-center"
+                      style={{ backgroundColor: getPlatformColor(item.platform) }}
+                    >
+                      <Text className="text-xs font-bold" style={{ color: getPlatformTextColor(item.platform) }}>
+                        {item.platform === 'Uber' ? 'UB' : item.platform === '99' ? '99' : item.platform === 'InDrive' ? 'ID' : 'PR'}
+                      </Text>
+                    </View>
+                    <View>
+                      <Text className="font-semibold text-text">{item.platform}</Text>
+                      <Text className="text-xs text-textSecondary">{formatDate(item.date)}</Text>
+                    </View>
+                  </View>
+                  <View className="flex-row items-center gap-2">
+                    <TouchableOpacity
+                      onPress={() => populateFormForEdit(item)}
+                      className="bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200"
+                    >
+                      <Text className="text-slate-700 font-semibold text-sm">Editar</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => handleDelete(item)}
+                      className="bg-red-50 px-3 py-1.5 rounded-lg border border-red-200"
+                    >
+                      <Text className="text-red-600 font-semibold text-sm">Excluir</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <View className="flex-row items-center justify-between">
+                  <View className="flex-row items-center gap-4">
+                    <View className="flex-row items-center gap-1">
+                      <Ionicons name="cash-outline" size={18} color="#059669" />
+                      <Text className="text-xl font-bold text-emerald-700">{formatCurrency(item.amount)}</Text>
+                    </View>
+                    {item.kmDriven && item.kmDriven > 0 && (
+                      <View className="flex-row items-center gap-1 border-l border-slate-200 pl-4">
+                        <Ionicons name="speedometer-outline" size={18} color="#64748B" />
+                        <Text className="text-slate-700 font-medium">{formatNumber(item.kmDriven)} km</Text>
+                      </View>
+                    )}
+                  </View>
+                </View>
+
+                {item.notes && (
+                  <View className="mt-3 pt-3 border-t border-slate-100">
+                    <Text className="text-sm text-textSecondary">{item.notes}</Text>
+                  </View>
+                )}
+              </View>
+            )}
+          />
+        )}
+      </View>
+    </ScrollView>
+  );
+}
