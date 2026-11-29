@@ -1,6 +1,4 @@
 import { Platform, Share } from 'react-native';
-import * as FileSystem from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
 import Vehicle from '@/database/models/Vehicle';
 import FuelRecord from '@/database/models/FuelRecord';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
@@ -121,32 +119,12 @@ async function exportOnWeb(csvContent: string, fileName: string): Promise<void> 
   URL.revokeObjectURL(url);
 }
 
-async function exportOnMobile(csvContent: string, fileName: string): Promise<void> {
-  const cacheDir = FileSystem.cacheDirectory;
-  if (!cacheDir) {
-    throw new Error('Diretório de cache não disponível');
-  }
-
-  const filePath = `${cacheDir}${fileName}`;
-
-  await FileSystem.writeAsStringAsync(filePath, csvContent, {
-    encoding: FileSystem.EncodingType.UTF8,
+async function exportOnMobile(csvContent: string, _fileName: string): Promise<void> {
+  // Fallback seguro: React Native Share (expo-file-system e expo-sharing não estão instalados)
+  await Share.share({
+    message: csvContent,
+    title: 'Exportar Planilha CSV',
   });
-
-  const isAvailable = await Sharing.isAvailableAsync();
-  if (isAvailable) {
-    await Sharing.shareAsync(filePath, {
-      mimeType: 'text/csv',
-      dialogTitle: 'Exportar Planilha CSV',
-      UTI: 'public.comma-separated-values-text',
-    });
-  } else {
-    // Fallback to React Native Share
-    await Share.share({
-      message: csvContent,
-      title: 'Exportar Planilha CSV',
-    });
-  }
 }
 
 export async function exportToCsv(data: ExportData): Promise<void> {
