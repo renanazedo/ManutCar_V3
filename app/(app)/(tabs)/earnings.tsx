@@ -8,7 +8,6 @@ import {
   TextInput,
   Alert,
   Keyboard,
-  Platform,
 } from 'react-native';
 import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
@@ -20,7 +19,7 @@ import DailyEarning from '@/database/models/DailyEarning';
 import { database } from '@/database';
 
 const PLATFORMS = ['Uber', '99', 'InDrive', 'Particular'] as const;
-type Platform = typeof PLATFORMS[number];
+type PlatformType = typeof PLATFORMS[number];
 
 function formatCurrency(value: number): string {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -46,7 +45,7 @@ export default function Earnings() {
   const [showForm, setShowForm] = useState(false);
   const [editingRecord, setEditingRecord] = useState<DailyEarning | null>(null);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
-  const [platform, setPlatform] = useState<Platform>('Uber');
+  const [platform, setPlatform] = useState<PlatformType>('Uber');
   const [amount, setAmount] = useState('');
   const [kmDriven, setKmDriven] = useState('');
   const [notes, setNotes] = useState('');
@@ -128,7 +127,7 @@ export default function Earnings() {
 
   const populateFormForEdit = (record: DailyEarning) => {
     setEditingRecord(record);
-    setPlatform(record.platform as Platform);
+    setPlatform(record.platform as PlatformType);
     setAmount(record.amount.toString());
     setKmDriven(record.kmDriven?.toString() ?? '');
     setNotes(record.notes ?? '');
