@@ -13,11 +13,10 @@ const adapter = new LokiJSAdapter({
   useWebWorker: false,
   useIncrementalIndexedDB: true,
   dbName: 'manutcar_v3_db',
-  onQuotaExceededError: (error: unknown) => console.error('Quota exceeded:', error),
   onSetUpError: (error: unknown) => console.error('Setup error:', error),
   extraIncrementalIDBOptions: {
     onDidOverwrite: () => console.warn('Database overwritten'),
-    onversionchange: () => {
+    onVersionChange: () => {
       if (typeof window !== 'undefined') window.location.reload();
     },
   },
