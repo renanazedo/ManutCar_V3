@@ -1,12 +1,12 @@
-import { View, Text, TouchableOpacity, TextInput, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator, FlatList } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Vehicle from '@/database/models/Vehicle';
-import { VEHICLE_CATALOG } from '@/constants/vehicleCatalog';
+import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
 
 export default function Vehicles() {
   const database = useDatabase();
@@ -27,6 +27,9 @@ export default function Vehicles() {
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
   const [customBrand, setCustomBrand] = useState('');
   const [customModel, setCustomModel] = useState('');
+  const [vehicleYear, setVehicleYear] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showSearchResults, setShowSearchResults] = useState(false);
 
   const fuelTypes = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'] as const;
   const brands = VEHICLE_CATALOG.map((b) => b.brand);
@@ -50,6 +53,8 @@ export default function Vehicles() {
     }
     setSelectedModel(null);
     setCustomModel('');
+    setVehicleYear('');
+    setShowSearchResults(false);
   };
 
   const handleModelSelect = (model: string) => {
@@ -60,11 +65,34 @@ export default function Vehicles() {
       setSelectedModel(model);
       setCustomModel(model);
     }
+    setShowSearchResults(false);
+  };
+
+  const handleSearchSelect = (item: { brand: string; model: VehicleModel }) => {
+    setSelectedBrand(item.brand);
+    setCustomBrand(item.brand);
+    setSelectedModel(item.model.name);
+    setCustomModel(item.model.name);
+    setShowSearchResults(false);
+    setSearchQuery('');
   };
 
   const formatOdometer = (value: number) => {
     return new Intl.NumberFormat('pt-BR').format(value) + ' km';
   };
+
+  const formatCurrency = (value: number): string => {
+    return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  };
+
+  const getSelectedVehicleInfo = useMemo(() => {
+    if (!customBrand || !customModel) return null;
+    const modelData = VEHICLE_CATALOG.find(b => b.brand === customBrand)?.models.find(m => m.name === customModel);
+    const year = vehicleYear ? parseInt(vehicleYear, 10) : null;
+    const tco = findVehicleTco(customBrand, customModel, fuelType);
+    const uberLabel = year ? getUberEligibilityLabel(modelData, year) : 'Informe o ano para ver elegibilidade Uber';
+    return { tco, uberLabel, modelData };
+  }, [customBrand, customModel, vehicleYear, fuelType]);
 
   const handleSave = async () => {
     if (!user?.id) return;
@@ -72,6 +100,7 @@ export default function Vehicles() {
     const odometer = Number(currentOdometer);
     const finalBrand = customBrand.trim() || selectedBrand || '';
     const finalModel = customModel.trim() || selectedModel || '';
+    const year = vehicleYear ? parseInt(vehicleYear, 10) : new Date().getFullYear();
 
     if (!trimmedName) return;
     if (isNaN(odometer) || odometer < 0) return;
@@ -89,7 +118,7 @@ export default function Vehicles() {
           vehicle.plate = plate.trim().toUpperCase() || '';
           vehicle.currentOdometer = odometer;
           vehicle.fuelType = fuelType;
-          vehicle.year = new Date().getFullYear();
+          vehicle.year = year;
         });
       });
       setName('');
@@ -100,6 +129,9 @@ export default function Vehicles() {
       setSelectedModel(null);
       setCustomBrand('');
       setCustomModel('');
+      setVehicleYear('');
+      setSearchQuery('');
+      setShowSearchResults(false);
       setShowForm(false);
       void syncNow();
     } catch (error) {
@@ -129,49 +161,66 @@ export default function Vehicles() {
     }
   };
 
-  const renderVehicleCard = (vehicle: Vehicle) => (
-    <View key={vehicle.id} className="bg-surface rounded-xl p-4 border border-border mb-3">
-      <View className="flex-row justify-between items-start">
-        <View className="flex-1">
-          <Text className="text-lg font-bold text-text">{vehicle.name}</Text>
-          {vehicle.plate && (
-            <Text className="text-textSecondary mt-1">Placa: {vehicle.plate}</Text>
-          )}
-          <View className="flex-row flex-wrap gap-3 mt-2">
-            <View className="flex-row items-center gap-1">
-              <Ionicons name="flash" size={16} color="#1E3A8A" />
-              <Text className="text-sm text-textSecondary">{vehicle.fuelType}</Text>
-            </View>
-            <View className="flex-row items-center gap-1">
-              <Ionicons name="speedometer" size={16} color="#1E3A8A" />
-              <Text className="text-sm text-textSecondary">{formatOdometer(vehicle.currentOdometer)}</Text>
-            </View>
-            {(vehicle.brand || vehicle.model) && (
-              <View className="flex-row items-center gap-1">
-                <Ionicons name="car-outline" size={16} color="#1E3A8A" />
-                <Text className="text-sm text-textSecondary">
-                  {vehicle.brand} {vehicle.model}
-                </Text>
-              </View>
+  const renderVehicleCard = (vehicle: Vehicle) => {
+    const tco = findVehicleTco(vehicle.brand, vehicle.model, vehicle.fuelType);
+    const uberLabel = getUberEligibilityLabel(
+      VEHICLE_CATALOG.find(b => b.brand === vehicle.brand)?.models.find(m => m.name === vehicle.model),
+      vehicle.year
+    );
+
+    return (
+      <View key={vehicle.id} className="bg-surface rounded-xl p-4 border border-border mb-3">
+        <View className="flex-row justify-between items-start">
+          <View className="flex-1">
+            <Text className="text-lg font-bold text-text">{vehicle.name}</Text>
+            {vehicle.plate && (
+              <Text className="text-textSecondary mt-1">Placa: {vehicle.plate}</Text>
             )}
+            <View className="flex-row flex-wrap gap-3 mt-2">
+              <View className="flex-row items-center gap-1">
+                <Ionicons name="flash" size={16} color="#1E3A8A" />
+                <Text className="text-sm text-textSecondary">{vehicle.fuelType}</Text>
+              </View>
+              <View className="flex-row items-center gap-1">
+                <Ionicons name="speedometer" size={16} color="#1E3A8A" />
+                <Text className="text-sm text-textSecondary">{formatOdometer(vehicle.currentOdometer)}</Text>
+              </View>
+              {(vehicle.brand || vehicle.model) && (
+                <View className="flex-row items-center gap-1">
+                  <Ionicons name="car-outline" size={16} color="#1E3A8A" />
+                  <Text className="text-sm text-textSecondary">
+                    {vehicle.brand} {vehicle.model}
+                  </Text>
+                </View>
+              )}
+            </View>
+            <View className="mt-2 flex-row items-center gap-2">
+              <Ionicons name="cash-outline" size={16} color="#059669" />
+              <Text className="text-sm font-medium text-textSecondary">
+                TCO base: {formatCurrency(tco)} / km
+              </Text>
+              <View className="w-px-1 h-4 bg-border mx-1" />
+              <Ionicons name="car-sport-outline" size={16} color="#1E3A8A" />
+              <Text className="text-sm font-medium text-textSecondary">{uberLabel}</Text>
+            </View>
           </View>
+          <TouchableOpacity
+            onPress={() => handleDelete(vehicle)}
+            className={`p-2 rounded-lg ${confirmDeleteId === vehicle.id ? 'bg-red-100' : 'bg-red-50'}`}
+          >
+            <Ionicons
+              name={confirmDeleteId === vehicle.id ? 'checkmark-circle' : 'trash-bin-outline'}
+              size={22}
+              color={confirmDeleteId === vehicle.id ? '#dc2626' : '#ef4444'}
+            />
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity
-          onPress={() => handleDelete(vehicle)}
-          className={`p-2 rounded-lg ${confirmDeleteId === vehicle.id ? 'bg-red-100' : 'bg-red-50'}`}
-        >
-          <Ionicons
-            name={confirmDeleteId === vehicle.id ? 'checkmark-circle' : 'trash-bin-outline'}
-            size={22}
-            color={confirmDeleteId === vehicle.id ? '#dc2626' : '#ef4444'}
-          />
-        </TouchableOpacity>
+        {confirmDeleteId === vehicle.id && (
+          <Text className="text-xs text-red-600 mt-2 text-center">Toque novamente para confirmar exclusão</Text>
+        )}
       </View>
-      {confirmDeleteId === vehicle.id && (
-        <Text className="text-xs text-red-600 mt-2 text-center">Toque novamente para confirmar exclusão</Text>
-      )}
-    </View>
-  );
+    );
+  };
 
   const renderBrandChips = () => (
     <View className="space-y-3">
@@ -243,6 +292,32 @@ export default function Vehicles() {
     );
   };
 
+  const renderSearchResults = () => {
+    if (!showSearchResults || !searchQuery.trim()) return null;
+    const results = searchVehicles(searchQuery);
+    if (results.length === 0) return null;
+
+    return (
+      <View className="bg-white border border-slate-300 rounded-lg mt-2 max-h-60 overflow-hidden">
+        <FlatList
+          data={results}
+          keyExtractor={(item) => `${item.brand}-${item.model.name}`}
+          renderItem={({ item }) => (
+            <TouchableOpacity
+              onPress={() => handleSearchSelect(item)}
+              className="px-4 py-3 border-b border-slate-200 last:border-b-0"
+            >
+              <Text className="font-medium text-text">{item.brand} {item.model.name}</Text>
+              <Text className="text-sm text-textSecondary">
+                {item.model.category} • {item.model.uberTier}
+              </Text>
+            </TouchableOpacity>
+          )}
+        />
+      </View>
+    );
+  };
+
   const renderForm = () => (
     <View className="bg-surface rounded-xl p-4 border border-border mb-4 animate-fade-in">
       <View className="flex-row justify-between items-center mb-4">
@@ -286,8 +361,37 @@ export default function Vehicles() {
           style={{ color: '#0F172A' }}
         />
 
+        <TextInput
+          value={searchQuery}
+          onChangeText={(text) => {
+            setSearchQuery(text);
+            setShowSearchResults(text.length > 0);
+          }}
+          placeholder="Buscar carro (ex: Sandero 1.6, Onix, Civic)..."
+          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+          autoCapitalize="words"
+          maxLength={50}
+          placeholderTextColor="#64748B"
+          style={{ color: '#0F172A' }}
+        />
+        {renderSearchResults()}
+
         {renderBrandChips()}
         {renderModelChips()}
+
+        <View className="space-y-2">
+          <Text className="text-sm text-textSecondary mb-2">Ano do Veículo</Text>
+          <TextInput
+            value={vehicleYear}
+            onChangeText={(text) => setVehicleYear(text.replace(/\D/g, '').slice(0, 4))}
+            placeholder="Ex: 2022"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+            keyboardType="numeric"
+            maxLength={4}
+            placeholderTextColor="#64748B"
+            style={{ color: '#0F172A' }}
+          />
+        </View>
 
         <View>
           <Text className="text-sm text-textSecondary mb-2">Combustível</Text>
@@ -307,6 +411,21 @@ export default function Vehicles() {
             ))}
           </View>
         </View>
+
+        {getSelectedVehicleInfo() && (
+          <View className="bg-primary/5 border border-primary/20 rounded-lg p-3 mt-2">
+            <View className="flex-row items-center gap-2 mb-1">
+              <Ionicons name="cash-outline" size={18} color="#059669" />
+              <Text className="text-sm font-medium text-text">
+                TCO base: {formatCurrency(getSelectedVehicleInfo().tco)} / km
+              </Text>
+            </View>
+            <View className="flex-row items-center gap-2">
+              <Ionicons name="car-sport-outline" size={18} color="#1E3A8A" />
+              <Text className="text-sm font-medium text-text">{getSelectedVehicleInfo().uberLabel}</Text>
+            </View>
+          </View>
+        )}
 
         <TouchableOpacity
           onPress={handleSave}
