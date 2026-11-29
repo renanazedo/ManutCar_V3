@@ -104,7 +104,7 @@ async function pullChanges(
       }
 
       const { data, error } = await withRetry(
-        () => query,
+        async () => await query,
         table,
         'pull query',
         3,
