@@ -522,24 +522,24 @@ export default function Dashboard() {
                 {/* Mês Atual */}
                 <View className="mb-4 p-3 bg-white rounded-lg border border-emerald-100">
                   <Text className="text-xs font-medium text-emerald-700 uppercase tracking-wider mb-2">Mês Atual</Text>
-                  <View className="grid grid-cols-3 gap-2 mb-3">
-                    <View className="text-center">
-                      <Text className="text-xs text-slate-500">Ganhos Brutos</Text>
-                      <Text className="text-lg font-bold text-emerald-700">{formatCurrency(currentMonthProfit.earnings)}</Text>
+                  <View className="flex-row items-stretch justify-between">
+                    <View className="flex-1 items-center justify-center px-1 border-r border-slate-200">
+                      <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Ganhos</Text>
+                      <Text className="text-base font-bold text-emerald-700 text-center mt-1">{formatCurrency(currentMonthProfit.earnings)}</Text>
                     </View>
-                    <View className="text-center border-x border-slate-200">
-                      <Text className="text-xs text-slate-500">Gastos (Comb. + Manut.)</Text>
-                      <Text className="text-lg font-bold text-red-600">{formatCurrency(currentMonthProfit.spending)}</Text>
+                    <View className="flex-1 items-center justify-center px-1 border-r border-slate-200">
+                      <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Gastos</Text>
+                      <Text className="text-base font-bold text-red-600 text-center mt-1">{formatCurrency(currentMonthProfit.spending)}</Text>
                     </View>
-                    <View className="text-center">
-                      <Text className="text-xs text-slate-500">Lucro Líquido</Text>
-                      <Text className={`text-lg font-bold ${currentMonthProfit.netProfit >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                    <View className="flex-1 items-center justify-center px-1">
+                      <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Lucro Líquido</Text>
+                      <Text className={`text-base font-bold text-center mt-1 ${currentMonthProfit.netProfit >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>
                         {currentMonthProfit.netProfit >= 0 ? '+' : ''}{formatCurrency(currentMonthProfit.netProfit)}
                       </Text>
                     </View>
                   </View>
                   {currentMonthProfit.kmDriven > 0 && currentMonthProfit.suggestedReserve > 0 && (
-                    <View className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 flex-row items-center justify-between">
+                    <View className="mt-3 bg-emerald-50 border border-emerald-200 rounded-lg p-3 flex-row items-center justify-between">
                       <View className="flex-row items-center gap-2">
                         <Ionicons name="car-outline" size={20} color="#059669" />
                         <View>
@@ -557,24 +557,24 @@ export default function Dashboard() {
                 {/* Total */}
                 <View className="p-3 bg-white rounded-lg border border-teal-100">
                   <Text className="text-xs font-medium text-teal-700 uppercase tracking-wider mb-2">Total (Todo Período)</Text>
-                  <View className="grid grid-cols-3 gap-2 mb-3">
-                    <View className="text-center">
-                      <Text className="text-xs text-slate-500">Ganhos Brutos</Text>
-                      <Text className="text-lg font-bold text-teal-700">{formatCurrency(totalProfit.earnings)}</Text>
+                  <View className="flex-row items-stretch justify-between">
+                    <View className="flex-1 items-center justify-center px-1 border-r border-slate-200">
+                      <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Ganhos</Text>
+                      <Text className="text-base font-bold text-teal-700 text-center mt-1">{formatCurrency(totalProfit.earnings)}</Text>
                     </View>
-                    <View className="text-center border-x border-slate-200">
-                      <Text className="text-xs text-slate-500">Gastos (Comb. + Manut.)</Text>
-                      <Text className="text-lg font-bold text-red-600">{formatCurrency(totalProfit.spending)}</Text>
+                    <View className="flex-1 items-center justify-center px-1 border-r border-slate-200">
+                      <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Gastos</Text>
+                      <Text className="text-base font-bold text-red-600 text-center mt-1">{formatCurrency(totalProfit.spending)}</Text>
                     </View>
-                    <View className="text-center">
-                      <Text className="text-xs text-slate-500">Lucro Líquido</Text>
-                      <Text className={`text-lg font-bold ${totalProfit.netProfit >= 0 ? 'text-teal-700' : 'text-red-600'}`}>
+                    <View className="flex-1 items-center justify-center px-1">
+                      <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Lucro Líquido</Text>
+                      <Text className={`text-base font-bold text-center mt-1 ${totalProfit.netProfit >= 0 ? 'text-teal-700' : 'text-red-600'}`}>
                         {totalProfit.netProfit >= 0 ? '+' : ''}{formatCurrency(totalProfit.netProfit)}
                       </Text>
                     </View>
                   </View>
                   {totalProfit.kmDriven > 0 && totalProfit.suggestedReserve > 0 && (
-                    <View className="bg-teal-50 border border-teal-200 rounded-lg p-3 flex-row items-center justify-between">
+                    <View className="mt-3 bg-teal-50 border border-teal-200 rounded-lg p-3 flex-row items-center justify-between">
                       <View className="flex-row items-center gap-2">
                         <Ionicons name="car-outline" size={20} color="#0D9488" />
                         <View>

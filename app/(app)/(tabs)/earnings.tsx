@@ -59,6 +59,7 @@ export default function Earnings() {
   const [vehiclesList, setVehiclesList] = useState<Vehicle[]>([]);
   const [earningsList, setEarningsList] = useState<DailyEarning[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
 
   // Reactive vehicles query
   const vehiclesQuery = useMemo(
@@ -128,6 +129,7 @@ export default function Earnings() {
     setKmDriven('');
     setNotes('');
     setShowForm(false);
+    setErrorMsg('');
     Keyboard.dismiss();
   };
 
@@ -138,22 +140,28 @@ export default function Earnings() {
     setKmDriven(record.kmDriven != null ? record.kmDriven.toString() : '');
     setNotes((record.notes ?? '') as string);
     setShowForm(true);
+    setErrorMsg('');
   };
 
   const validateForm = (): boolean => {
+    if (!user?.id) {
+      setErrorMsg('Usuário não autenticado. Faça login novamente.');
+      return false;
+    }
     if (!selectedVehicleId) {
-      Alert.alert('Erro', 'Selecione um veículo');
+      setErrorMsg('Nenhum veículo selecionado. Cadastre um veículo na aba Garagem.');
       return false;
     }
     if (!amount.trim()) {
-      Alert.alert('Erro', 'Informe o ganho líquido do turno');
+      setErrorMsg('Informe o ganho líquido do turno.');
       return false;
     }
     const amountValue = parseFloat(amount.replace(',', '.'));
     if (isNaN(amountValue) || amountValue <= 0) {
-      Alert.alert('Erro', 'Ganho deve ser um valor positivo');
+      setErrorMsg('Ganho deve ser um valor positivo.');
       return false;
     }
+    setErrorMsg('');
     return true;
   };
 
@@ -178,7 +186,7 @@ export default function Earnings() {
       } else {
         const earningsCollection = database.collections.get<DailyEarning>('daily_earnings');
         if (!earningsCollection) {
-          Alert.alert('Erro', 'Tabela de ganhos não disponível. Reinicie o app.');
+          setErrorMsg('Tabela de ganhos não disponível. Reinicie o app.');
           return;
         }
         await database.write(async () => {
@@ -198,7 +206,7 @@ export default function Earnings() {
       resetForm();
     } catch (error) {
       console.error('Erro ao salvar ganho:', error);
-      Alert.alert('Erro', 'Não foi possível salvar. Tente novamente.');
+      setErrorMsg('Não foi possível salvar. Tente novamente.');
     }
   };
 
@@ -445,6 +453,13 @@ export default function Earnings() {
               numberOfLines={3}
             />
           </View>
+
+          {/* Error Message */}
+          {errorMsg && (
+            <View className="mb-3 p-3 bg-red-50 border border-red-200 rounded-lg">
+              <Text className="text-sm text-red-700 text-center">{errorMsg}</Text>
+            </View>
+          )}
 
           {/* Save Button */}
           <TouchableOpacity
