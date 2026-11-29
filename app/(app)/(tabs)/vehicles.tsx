@@ -81,18 +81,18 @@ export default function Vehicles() {
   };
 
   const formatOdometer = (value: number) => {
-    return new Intl.NumberFormat('pt-BR').format(value) + ' km';
+    return new Intl.NumberFormat('pt-BR').format(value || 0) + ' km';
   };
 
   const formatCurrency = (value: number): string => {
-    return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    return (value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   };
 
   const selectedVehicleInfo = useMemo(() => {
     if (!customBrand || !customModel) return null;
     const modelData = VEHICLE_CATALOG.find(b => b.brand === customBrand)?.models.find(m => m.name === customModel);
     const year = vehicleYear ? parseInt(vehicleYear, 10) : null;
-    const tco = findVehicleTco(customBrand, customModel, fuelType);
+    const tco = findVehicleTco(customBrand, customModel, fuelType) || 0;
     const uberLabel = year ? getUberEligibilityLabel(modelData, year) : 'Informe o ano para ver elegibilidade Uber';
     return { tco, uberLabel, modelData };
   }, [customBrand, customModel, vehicleYear, fuelType]);
@@ -116,13 +116,13 @@ export default function Vehicles() {
     setEditingVehicle(vehicle);
     setName(vehicle.name);
     setPlate(vehicle.plate || '');
-    setCurrentOdometer(String(vehicle.currentOdometer));
-    setFuelType(vehicle.fuelType as 'Flex' | 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Elétrico');
-    setCustomBrand(vehicle.brand);
-    setCustomModel(vehicle.model);
-    setSelectedBrand(vehicle.brand);
-    setSelectedModel(vehicle.model);
-    setVehicleYear(String(vehicle.year));
+    setCurrentOdometer(String(vehicle.currentOdometer || 0));
+    setFuelType((vehicle.fuelType as 'Flex' | 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Elétrico') || 'Flex');
+    setCustomBrand(vehicle.brand || '');
+    setCustomModel(vehicle.model || '');
+    setSelectedBrand(vehicle.brand || null);
+    setSelectedModel(vehicle.model || null);
+    setVehicleYear(String(vehicle.year || ''));
     setShowForm(true);
     setShowSearchResults(false);
     scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -198,7 +198,7 @@ export default function Vehicles() {
   };
 
   const renderVehicleCard = (vehicle: Vehicle) => {
-    const tco = findVehicleTco(vehicle.brand, vehicle.model, vehicle.fuelType);
+    const tco = findVehicleTco(vehicle.brand, vehicle.model, vehicle.fuelType) || 0;
     const uberLabel = getUberEligibilityLabel(
       VEHICLE_CATALOG.find(b => b.brand === vehicle.brand)?.models.find(m => m.name === vehicle.model),
       vehicle.year
@@ -214,7 +214,7 @@ export default function Vehicles() {
           <View className="flex-row flex-wrap gap-3 mt-2">
             <View className="flex-row items-center gap-1">
               <Ionicons name="flash" size={16} color="#1E3A8A" />
-              <Text className="text-sm text-textSecondary">{vehicle.fuelType}</Text>
+              <Text className="text-sm text-textSecondary">{vehicle.fuelType || 'Não informado'}</Text>
             </View>
             <View className="flex-row items-center gap-1">
               <Ionicons name="speedometer" size={16} color="#1E3A8A" />
@@ -224,7 +224,7 @@ export default function Vehicles() {
               <View className="flex-row items-center gap-1">
                 <Ionicons name="car-outline" size={16} color="#1E3A8A" />
                 <Text className="text-sm text-textSecondary">
-                  {vehicle.brand} {vehicle.model}
+                  {vehicle.brand || ''} {vehicle.model || ''}
                 </Text>
               </View>
             )}

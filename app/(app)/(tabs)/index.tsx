@@ -26,15 +26,15 @@ const FUEL_TYPES_GNV = ['GNV'];
 const FUEL_TYPES_ELECTRIC = ['Elétrico'];
 
 function formatCurrency(value: number): string {
-  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  return (value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
 function formatNumber(value: number): string {
-  return value.toLocaleString('pt-BR');
+  return (value || 0).toLocaleString('pt-BR');
 }
 
 function formatConsumption(value: number): string {
-  return value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return (value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
 function getCurrentMonthRange(): { start: Date; end: Date } {
@@ -174,37 +174,38 @@ export default function Dashboard() {
 
   // Calculations
   const currentMonthSpending = useMemo(() => {
-    const { start, end } = getCurrentMonthRange();
-    const fuelThisMonth = fuelRecordsList
+    const fuelThisMonth = (fuelRecordsList || [])
       .filter((r: FuelRecord) => isInCurrentMonth(r.date))
-      .reduce((sum: number, r: FuelRecord) => sum + r.totalCost, 0);
-    const maintenanceThisMonth = maintenanceRecordsList
+      .reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
+    const maintenanceThisMonth = (maintenanceRecordsList || [])
       .filter((r: MaintenanceRecord) => isInCurrentMonth(r.date))
-      .reduce((sum: number, r: MaintenanceRecord) => sum + r.cost, 0);
+      .reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
     return fuelThisMonth + maintenanceThisMonth;
   }, [fuelRecordsList, maintenanceRecordsList]);
 
   const costPerKm = useMemo(() => {
-    if (fuelRecordsList.length < 2) return null;
-    const odometers = fuelRecordsList.map((r: FuelRecord) => r.odometer);
+    const records = fuelRecordsList || [];
+    if (records.length < 2) return null;
+    const odometers = records.map((r: FuelRecord) => r.odometer || 0);
     const minOdo = Math.min(...odometers);
     const maxOdo = Math.max(...odometers);
     const distance = maxOdo - minOdo;
     if (distance <= 0) return null;
 
-    const fuelInRange = fuelRecordsList
-      .filter((r: FuelRecord) => r.odometer >= minOdo && r.odometer <= maxOdo)
-      .reduce((sum: number, r: FuelRecord) => sum + r.totalCost, 0);
-    const maintenanceInRange = maintenanceRecordsList
-      .filter((r: MaintenanceRecord) => r.odometer >= minOdo && r.odometer <= maxOdo)
-      .reduce((sum: number, r: MaintenanceRecord) => sum + r.cost, 0);
+    const fuelInRange = records
+      .filter((r: FuelRecord) => (r.odometer || 0) >= minOdo && (r.odometer || 0) <= maxOdo)
+      .reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
+    const maintenanceInRange = (maintenanceRecordsList || [])
+      .filter((r: MaintenanceRecord) => (r.odometer || 0) >= minOdo && (r.odometer || 0) <= maxOdo)
+      .reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
     const totalCost = fuelInRange + maintenanceInRange;
 
     return totalCost / distance;
   }, [fuelRecordsList, maintenanceRecordsList]);
 
   const consumptionByType = useMemo(() => {
-    if (fuelRecordsList.length < 2) return { liquid: null, gnv: null, electric: null };
+    const records = fuelRecordsList || [];
+    if (records.length < 2) return { liquid: null, gnv: null, electric: null };
 
     const liquidDeltas: number[] = [];
     const liquidLiters: number[] = [];
@@ -213,21 +214,21 @@ export default function Dashboard() {
     const electricDeltas: number[] = [];
     const electricKwh: number[] = [];
 
-    for (let i = 1; i < fuelRecordsList.length; i++) {
-      const prev = fuelRecordsList[i - 1];
-      const curr = fuelRecordsList[i];
-      const deltaKm = curr.odometer - prev.odometer;
+    for (let i = 1; i < records.length; i++) {
+      const prev = records[i - 1];
+      const curr = records[i];
+      const deltaKm = (curr.odometer || 0) - (prev.odometer || 0);
       if (deltaKm <= 0) continue;
 
       if (FUEL_TYPES_LIQUID.includes(prev.fuelType) && prev.isFullTank) {
         liquidDeltas.push(deltaKm);
-        liquidLiters.push(prev.liters);
+        liquidLiters.push(prev.liters || 0);
       } else if (FUEL_TYPES_GNV.includes(prev.fuelType) && prev.isFullTank) {
         gnvDeltas.push(deltaKm);
-        gnvLiters.push(prev.liters);
+        gnvLiters.push(prev.liters || 0);
       } else if (FUEL_TYPES_ELECTRIC.includes(prev.fuelType) && prev.isFullTank) {
         electricDeltas.push(deltaKm);
-        electricKwh.push(prev.liters);
+        electricKwh.push(prev.liters || 0);
       }
     }
 
@@ -247,15 +248,15 @@ export default function Dashboard() {
 
   const nextMaintenance = useMemo(() => {
     if (!selectedVehicle) return null;
-    const currentOdo = selectedVehicle.currentOdometer;
-    const withDue = maintenanceRecordsList.filter((r: MaintenanceRecord) => r.nextDueOdometer && r.nextDueOdometer > 0);
+    const currentOdo = selectedVehicle.currentOdometer || 0;
+    const withDue = (maintenanceRecordsList || []).filter((r: MaintenanceRecord) => r.nextDueOdometer && r.nextDueOdometer > 0);
     if (withDue.length === 0) return null;
 
     let closest = withDue[0];
-    let minDiff = closest.nextDueOdometer - currentOdo;
+    let minDiff = (closest.nextDueOdometer || 0) - currentOdo;
 
     for (const m of withDue) {
-      const diff = m.nextDueOdometer - currentOdo;
+      const diff = (m.nextDueOdometer || 0) - currentOdo;
       if (diff >= 0) {
         if (minDiff < 0 || diff < minDiff) {
           minDiff = diff;
@@ -275,13 +276,12 @@ export default function Dashboard() {
 
   // Chart data
   const chartData = useMemo(() => {
-    const { start, end } = getCurrentMonthRange();
-    const fuel = fuelRecordsList
-      .filter((r: FuelRecord) => r.date >= start && r.date <= end)
-      .reduce((sum: number, r: FuelRecord) => sum + r.totalCost, 0);
-    const maintenance = maintenanceRecordsList
-      .filter((r: MaintenanceRecord) => r.date >= start && r.date <= end)
-      .reduce((sum: number, r: MaintenanceRecord) => sum + r.cost, 0);
+    const fuel = (fuelRecordsList || [])
+      .filter((r: FuelRecord) => isInCurrentMonth(r.date))
+      .reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
+    const maintenance = (maintenanceRecordsList || [])
+      .filter((r: MaintenanceRecord) => isInCurrentMonth(r.date))
+      .reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
     const total = fuel + maintenance;
     if (total === 0) return { fuel: 0, maintenance: 0, fuelPct: 0, maintenancePct: 0 };
     return {
@@ -300,7 +300,7 @@ export default function Dashboard() {
       selectedVehicle.brand || undefined,
       selectedVehicle.model || undefined,
       selectedVehicle.fuelType || undefined
-    );
+    ) || 0;
 
     const realTco = costPerKm;
     const tcoEstimado = realTco !== null ? Math.max(realTco, catalogTco) : catalogTco;
@@ -316,35 +316,26 @@ export default function Dashboard() {
 
   // Lucro Líquido Real - Mês Atual
   const currentMonthProfit = useMemo(() => {
-    const { start, end } = getCurrentMonthRange();
-    
-    // Ganhos do mês
-    const earningsThisMonth = earningsList
+    const earningsThisMonth = (earningsList || [])
       .filter((r: DailyEarning) => isInCurrentMonth(r.date))
-      .reduce((sum: number, r: DailyEarning) => sum + r.amount, 0);
+      .reduce((sum: number, r: DailyEarning) => sum + (r.amount || 0), 0);
     
-    // Km rodados no mês (dos ganhos)
-    const kmDrivenThisMonth = earningsList
+    const kmDrivenThisMonth = (earningsList || [])
       .filter((r: DailyEarning) => isInCurrentMonth(r.date))
       .reduce((sum: number, r: DailyEarning) => sum + (r.kmDriven || 0), 0);
     
-    // Gastos do mês (combustível + manutenção)
     const spendingThisMonth = currentMonthSpending;
-    
-    // Lucro líquido
     const netProfit = earningsThisMonth - spendingThisMonth;
     
-    // Reserva sugerida baseada no TCO
     let suggestedReserve = 0;
     let reservePerKm = 0;
     if (tcoData && kmDrivenThisMonth > 0) {
       reservePerKm = tcoData.tcoEstimado;
       suggestedReserve = kmDrivenThisMonth * reservePerKm;
-    } else if (tcoData && fuelRecordsList.length >= 2) {
-      // Fallback: usar km rodados dos abastecimentos
-      const odometers = fuelRecordsList
+    } else if (tcoData && (fuelRecordsList || []).length >= 2) {
+      const odometers = (fuelRecordsList || [])
         .filter((r: FuelRecord) => isInCurrentMonth(r.date))
-        .map((r: FuelRecord) => r.odometer);
+        .map((r: FuelRecord) => r.odometer || 0);
       if (odometers.length >= 2) {
         const kmInMonth = Math.max(...odometers) - Math.min(...odometers);
         if (kmInMonth > 0) {
@@ -366,12 +357,11 @@ export default function Dashboard() {
 
   // Lucro Líquido Real - Total (todo o período)
   const totalProfit = useMemo(() => {
-    const totalEarnings = earningsList.reduce((sum: number, r: DailyEarning) => sum + r.amount, 0);
-    const totalKmDriven = earningsList.reduce((sum: number, r: DailyEarning) => sum + (r.kmDriven || 0), 0);
+    const totalEarnings = (earningsList || []).reduce((sum: number, r: DailyEarning) => sum + (r.amount || 0), 0);
+    const totalKmDriven = (earningsList || []).reduce((sum: number, r: DailyEarning) => sum + (r.kmDriven || 0), 0);
     
-    // Total spending (all time)
-    const totalFuel = fuelRecordsList.reduce((sum: number, r: FuelRecord) => sum + r.totalCost, 0);
-    const totalMaintenance = maintenanceRecordsList.reduce((sum: number, r: MaintenanceRecord) => sum + r.cost, 0);
+    const totalFuel = (fuelRecordsList || []).reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
+    const totalMaintenance = (maintenanceRecordsList || []).reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
     const totalSpending = totalFuel + totalMaintenance;
     
     const netProfit = totalEarnings - totalSpending;
@@ -381,8 +371,8 @@ export default function Dashboard() {
     if (tcoData && totalKmDriven > 0) {
       reservePerKm = tcoData.tcoEstimado;
       suggestedReserve = totalKmDriven * reservePerKm;
-    } else if (tcoData && fuelRecordsList.length >= 2) {
-      const odometers = fuelRecordsList.map((r: FuelRecord) => r.odometer);
+    } else if (tcoData && (fuelRecordsList || []).length >= 2) {
+      const odometers = (fuelRecordsList || []).map((r: FuelRecord) => r.odometer || 0);
       const totalKm = Math.max(...odometers) - Math.min(...odometers);
       if (totalKm > 0) {
         reservePerKm = tcoData.tcoEstimado;
@@ -415,7 +405,7 @@ export default function Dashboard() {
   const handleExportCsv = async () => {
     if (!selectedVehicle) return;
     
-    const hasData = fuelRecordsList.length > 0 || maintenanceRecordsList.length > 0 || earningsList.length > 0;
+    const hasData = (fuelRecordsList?.length || 0) > 0 || (maintenanceRecordsList?.length || 0) > 0 || (earningsList?.length || 0) > 0;
     if (!hasData) {
       Alert.alert(
         'Nenhum dado para exportar',
@@ -429,8 +419,8 @@ export default function Dashboard() {
     try {
       await exportToCsv({
         vehicle: selectedVehicle,
-        fuelRecords: fuelRecordsList,
-        maintenanceRecords: maintenanceRecordsList,
+        fuelRecords: fuelRecordsList || [],
+        maintenanceRecords: maintenanceRecordsList || [],
       });
     } catch (error) {
       console.error('Erro ao exportar CSV:', error);
