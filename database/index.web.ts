@@ -16,7 +16,7 @@ const adapter = new LokiJSAdapter({
   onSetUpError: (error: unknown) => console.error('Setup error:', error),
   extraIncrementalIDBOptions: {
     onDidOverwrite: () => console.warn('Database overwritten'),
-    onVersionChange: () => {
+    onversionchange: () => {
       if (typeof window !== 'undefined') window.location.reload();
     },
   },
