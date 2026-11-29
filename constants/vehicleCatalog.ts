@@ -52,6 +52,7 @@ export const VEHICLE_CATALOG: VehicleBrand[] = [
       { name: 'Polo', category: 'Hatch', baseTcoPerKm: 0.66, uberTier: 'UberX' },
       { name: 'Virtus', category: 'Sedan', baseTcoPerKm: 0.70, uberTier: 'Comfort' },
       { name: 'Gol', category: 'Hatch', baseTcoPerKm: 0.62, uberTier: 'UberX' },
+      { name: 'Up! TSI', category: 'Hatch', baseTcoPerKm: 0.61, uberTier: 'UberX' },
       { name: 'Voyage', category: 'Sedan', baseTcoPerKm: 0.65, uberTier: 'Comfort' },
       { name: 'T-Cross', category: 'SUV', baseTcoPerKm: 0.86, uberTier: 'Comfort' },
       { name: 'Nivus', category: 'SUV', baseTcoPerKm: 0.84, uberTier: 'Comfort' },
