@@ -108,7 +108,7 @@ export function findVehicleTco(
   );
 
   if (!brandData) {
-    return DEFAULT_TCO_PERKm;
+    return DEFAULT_TCO_PER_KM;
   }
 
   const modelData = brandData.models.find(
