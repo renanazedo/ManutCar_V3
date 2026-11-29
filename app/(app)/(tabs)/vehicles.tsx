@@ -85,7 +85,7 @@ export default function Vehicles() {
     return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   };
 
-  const getSelectedVehicleInfo = useMemo(() => {
+  const selectedVehicleInfo = useMemo(() => {
     if (!customBrand || !customModel) return null;
     const modelData = VEHICLE_CATALOG.find(b => b.brand === customBrand)?.models.find(m => m.name === customModel);
     const year = vehicleYear ? parseInt(vehicleYear, 10) : null;
@@ -412,17 +412,17 @@ export default function Vehicles() {
           </View>
         </View>
 
-        {getSelectedVehicleInfo() && (
+        {selectedVehicleInfo && (
           <View className="bg-primary/5 border border-primary/20 rounded-lg p-3 mt-2">
             <View className="flex-row items-center gap-2 mb-1">
               <Ionicons name="cash-outline" size={18} color="#059669" />
               <Text className="text-sm font-medium text-text">
-                TCO base: {formatCurrency(getSelectedVehicleInfo().tco)} / km
+                TCO base: {formatCurrency(selectedVehicleInfo.tco)} / km
               </Text>
             </View>
             <View className="flex-row items-center gap-2">
               <Ionicons name="car-sport-outline" size={18} color="#1E3A8A" />
-              <Text className="text-sm font-medium text-text">{getSelectedVehicleInfo().uberLabel}</Text>
+              <Text className="text-sm font-medium text-text">{selectedVehicleInfo.uberLabel}</Text>
             </View>
           </View>
         )}
