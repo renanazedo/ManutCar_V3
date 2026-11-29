@@ -206,41 +206,40 @@ export default function Vehicles() {
 
     return (
       <View key={vehicle.id} className="bg-surface rounded-xl p-4 border border-border mb-3">
-        <View className="flex-row justify-between items-start">
-          <View className="flex-1">
-            <Text className="text-lg font-bold text-text">{vehicle.name}</Text>
-            {vehicle.plate && (
-              <Text className="text-textSecondary mt-1">Placa: {vehicle.plate}</Text>
+        <View className="flex-1">
+          <Text className="text-lg font-bold text-text">{vehicle.name}</Text>
+          {vehicle.plate && (
+            <Text className="text-textSecondary mt-1">Placa: {vehicle.plate}</Text>
+          )}
+          <View className="flex-row flex-wrap gap-3 mt-2">
+            <View className="flex-row items-center gap-1">
+              <Ionicons name="flash" size={16} color="#1E3A8A" />
+              <Text className="text-sm text-textSecondary">{vehicle.fuelType}</Text>
+            </View>
+            <View className="flex-row items-center gap-1">
+              <Ionicons name="speedometer" size={16} color="#1E3A8A" />
+              <Text className="text-sm text-textSecondary">{formatOdometer(vehicle.currentOdometer)}</Text>
+            </View>
+            {(vehicle.brand || vehicle.model) && (
+              <View className="flex-row items-center gap-1">
+                <Ionicons name="car-outline" size={16} color="#1E3A8A" />
+                <Text className="text-sm text-textSecondary">
+                  {vehicle.brand} {vehicle.model}
+                </Text>
+              </View>
             )}
-            <View className="flex-row flex-wrap gap-3 mt-2">
-              <View className="flex-row items-center gap-1">
-                <Ionicons name="flash" size={16} color="#1E3A8A" />
-                <Text className="text-sm text-textSecondary">{vehicle.fuelType}</Text>
-              </View>
-              <View className="flex-row items-center gap-1">
-                <Ionicons name="speedometer" size={16} color="#1E3A8A" />
-                <Text className="text-sm text-textSecondary">{formatOdometer(vehicle.currentOdometer)}</Text>
-              </View>
-              {(vehicle.brand || vehicle.model) && (
-                <View className="flex-row items-center gap-1">
-                  <Ionicons name="car-outline" size={16} color="#1E3A8A" />
-                  <Text className="text-sm text-textSecondary">
-                    {vehicle.brand} {vehicle.model}
-                  </Text>
-                </View>
-              )}
-            </View>
-            <View className="mt-2 flex-row items-center gap-2 flex-wrap">
-              <Ionicons name="cash-outline" size={16} color="#059669" />
-              <Text className="text-sm font-medium text-textSecondary">
-                TCO base: {formatCurrency(tco)} / km
-              </Text>
-              <View className="w-px-1 h-4 bg-border mx-1" />
-              <Ionicons name="car-sport-outline" size={16} color="#1E3A8A" />
-              <Text className="text-sm font-medium text-textSecondary">{uberLabel}</Text>
-            </View>
           </View>
-          <View className="flex-row items-center gap-2 ml-3">
+          <View className="mt-2 flex-row items-center gap-2 flex-wrap">
+            <Ionicons name="cash-outline" size={16} color="#059669" />
+            <Text className="text-sm font-medium text-textSecondary">
+              TCO base: {formatCurrency(tco)} / km
+            </Text>
+            <View className="w-px-1 h-4 bg-border mx-1" />
+            <Ionicons name="car-sport-outline" size={16} color="#1E3A8A" />
+            <Text className="text-sm font-medium text-textSecondary">{uberLabel}</Text>
+          </View>
+
+          <View className="flex-row justify-end gap-2 mt-3 pt-3 border-t border-border">
             <TouchableOpacity
               onPress={() => populateFormForEdit(vehicle)}
               className="bg-slate-200 border border-slate-300 px-3 py-1.5 rounded-lg"
@@ -270,19 +269,24 @@ export default function Vehicles() {
     <View className="space-y-3">
       <Text className="text-sm text-textSecondary mb-2">Marca</Text>
       <View className="flex-row flex-wrap gap-2">
-        {allBrands.map((brand) => (
-          <TouchableOpacity
-            key={brand}
-            onPress={() => handleBrandSelect(brand)}
-            className={`px-4 py-2 rounded-full border ${
-              (selectedBrand === brand || customBrand === brand) && brand !== 'Outro'
-                ? 'bg-primary border-primary text-white'
-                : 'bg-white border-slate-300 text-slate-800'
-            }`}
-          >
-            <Text>{brand}</Text>
-          </TouchableOpacity>
-        ))}
+        {allBrands.map((brand) => {
+          const isSelected = (selectedBrand === brand || customBrand === brand) && brand !== 'Outro';
+          return (
+            <TouchableOpacity
+              key={brand}
+              onPress={() => handleBrandSelect(brand)}
+              className={`px-4 py-2 rounded-full border ${
+                isSelected
+                  ? 'bg-primary border-primary'
+                  : 'bg-white border-slate-300'
+              }`}
+            >
+              <Text className={isSelected ? 'text-white font-semibold' : 'text-slate-800'}>
+                {brand}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
       {customBrand && (
         <TextInput
@@ -306,19 +310,24 @@ export default function Vehicles() {
       <View className="space-y-3">
         <Text className="text-sm text-textSecondary mb-2">Modelo</Text>
         <View className="flex-row flex-wrap gap-2">
-          {modelsForSelectedBrand.map((model) => (
-            <TouchableOpacity
-              key={model}
-              onPress={() => handleModelSelect(model)}
-              className={`px-4 py-2 rounded-full border ${
-                (selectedModel === model || customModel === model) && model !== 'Outro'
-                  ? 'bg-primary border-primary text-white'
-                  : 'bg-white border-slate-300 text-slate-800'
-              }`}
-            >
-              <Text>{model}</Text>
-            </TouchableOpacity>
-          ))}
+          {modelsForSelectedBrand.map((model) => {
+            const isSelected = (selectedModel === model || customModel === model) && model !== 'Outro';
+            return (
+              <TouchableOpacity
+                key={model}
+                onPress={() => handleModelSelect(model)}
+                className={`px-4 py-2 rounded-full border ${
+                  isSelected
+                    ? 'bg-primary border-primary'
+                    : 'bg-white border-slate-300'
+                }`}
+              >
+                <Text className={isSelected ? 'text-white font-semibold' : 'text-slate-800'}>
+                  {model}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
         {customModel && (
           <TextInput
@@ -442,19 +451,24 @@ export default function Vehicles() {
         <View>
           <Text className="text-sm text-textSecondary mb-2">Combustível</Text>
           <View className="flex-row flex-wrap gap-2">
-            {fuelTypes.map((type) => (
-              <TouchableOpacity
-                key={type}
-                onPress={() => setFuelType(type)}
-                className={`px-4 py-2 rounded-full border ${
-                  fuelType === type
-                    ? 'bg-primary border-primary text-white'
-                    : 'bg-white border-slate-300 text-slate-800'
-                }`}
-              >
-                <Text>{type}</Text>
-              </TouchableOpacity>
-            ))}
+            {fuelTypes.map((type) => {
+              const isSelected = fuelType === type;
+              return (
+                <TouchableOpacity
+                  key={type}
+                  onPress={() => setFuelType(type)}
+                  className={`px-4 py-2 rounded-full border ${
+                    isSelected
+                      ? 'bg-primary border-primary'
+                      : 'bg-white border-slate-300'
+                  }`}
+                >
+                  <Text className={isSelected ? 'text-white font-semibold' : 'text-slate-800'}>
+                    {type}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
         </View>
 
