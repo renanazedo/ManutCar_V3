@@ -1,5 +1,5 @@
 import { synchronize, SyncDatabaseChangeSet, SyncPullArgs, SyncPushArgs } from '@nozbe/watermelondb/sync';
-import { RawRecord, tableName } from '@nozbe/watermelondb';
+import { RawRecord } from '@nozbe/watermelondb';
 import { database } from './index';
 import { supabase } from '@/lib/supabase';
 
@@ -24,7 +24,9 @@ function toISOString(value: number | null | undefined): string | null {
 }
 
 async function pullChanges({ lastPulledAt }: SyncPullArgs): Promise<{ changes: SyncDatabaseChangeSet; timestamp: number }> {
-  const effectiveLastPulledAt = lastPulledAt ?? 0;
+  // Verificar se há veículos locais para decidir se força pull completo
+  const localVehiclesCount = await database.collections.get('vehicles').query().fetchCount();
+  const effectiveLastPulledAt = localVehiclesCount === 0 ? 0 : (lastPulledAt ?? 0);
   
   const changes: SyncDatabaseChangeSet = {
     vehicles: { created: [], updated: [], deleted: [] },
