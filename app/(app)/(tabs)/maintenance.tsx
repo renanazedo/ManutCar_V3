@@ -34,6 +34,7 @@ export default function Maintenance() {
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [maintenanceRecords, setMaintenanceRecords] = useState<MaintenanceRecord[]>([]);
+  const [editingRecord, setEditingRecord] = useState<MaintenanceRecord | null>(null);
 
   const [formData, setFormData] = useState({
     serviceType: 'Óleo' as ServiceType,
@@ -81,6 +82,19 @@ export default function Maintenance() {
     return () => subscription.unsubscribe();
   }, [selectedVehicleId]);
 
+  useEffect(() => {
+    if (editingRecord) {
+      setFormData({
+        serviceType: editingRecord.serviceType as ServiceType,
+        description: editingRecord.description,
+        odometer: String(editingRecord.odometer),
+        totalAmount: editingRecord.cost.toFixed(2).replace('.', ','),
+        nextDueOdometer: editingRecord.nextDueOdometer > 0 ? String(editingRecord.nextDueOdometer) : '',
+      });
+      setShowForm(true);
+    }
+  }, [editingRecord]);
+
   const selectedVehicle = vehicles.find(v => v.id === selectedVehicleId);
 
   const handleVehicleSelect = (vehicleId: string) => {
@@ -102,6 +116,18 @@ export default function Maintenance() {
     const cleaned = value.replace(/[^\d]/g, '');
     const parsed = parseInt(cleaned, 10);
     return isNaN(parsed) ? 0 : parsed;
+  };
+
+  const clearForm = () => {
+    setFormData({
+      serviceType: 'Óleo',
+      description: '',
+      odometer: '',
+      totalAmount: '',
+      nextDueOdometer: '',
+    });
+    setShowForm(false);
+    setEditingRecord(null);
   };
 
   const validateForm = (): boolean => {
@@ -131,20 +157,31 @@ export default function Maintenance() {
 
     try {
       await database.write(async () => {
-        const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
-        await maintenanceCollection.create((record: MaintenanceRecord) => {
-          record.userId = user.id;
-          record.vehicleId = selectedVehicle.id;
-          record.date = new Date();
-          record.serviceType = formData.serviceType;
-          record.description = formData.description.trim();
-          record.odometer = odometer;
-          record.cost = totalAmount;
-          record.workshopName = '';
-          record.nextDueOdometer = nextDueOdometer;
-          record.nextDueDate = nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0);
-          record.notes = '';
-        });
+        if (editingRecord) {
+          await editingRecord.update((record: MaintenanceRecord) => {
+            record.serviceType = formData.serviceType;
+            record.description = formData.description.trim();
+            record.odometer = odometer;
+            record.cost = totalAmount;
+            record.nextDueOdometer = nextDueOdometer;
+            record.nextDueDate = nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0);
+          });
+        } else {
+          const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
+          await maintenanceCollection.create((record: MaintenanceRecord) => {
+            record.userId = user.id;
+            record.vehicleId = selectedVehicle.id;
+            record.date = new Date();
+            record.serviceType = formData.serviceType;
+            record.description = formData.description.trim();
+            record.odometer = odometer;
+            record.cost = totalAmount;
+            record.workshopName = '';
+            record.nextDueOdometer = nextDueOdometer;
+            record.nextDueDate = nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0);
+            record.notes = '';
+          });
+        }
 
         if (odometer > selectedVehicle.currentOdometer) {
           await selectedVehicle.update((v: Vehicle) => {
@@ -153,19 +190,20 @@ export default function Maintenance() {
         }
       });
 
-      setFormData({
-        serviceType: 'Óleo',
-        description: '',
-        odometer: '',
-        totalAmount: '',
-        nextDueOdometer: '',
-      });
-      setShowForm(false);
+      clearForm();
       syncNow();
     } catch (error) {
       console.error('Erro ao salvar manutenção:', error);
       Alert.alert('Erro', 'Não foi possível salvar a manutenção');
     }
+  };
+
+  const handleEdit = (record: MaintenanceRecord) => {
+    setEditingRecord(record);
+  };
+
+  const handleCancelEdit = () => {
+    clearForm();
   };
 
   const handleDelete = async (record: MaintenanceRecord) => {
@@ -234,7 +272,7 @@ export default function Maintenance() {
           <View className="flex-row justify-between items-center mb-4">
             <Text className="text-2xl font-bold text-text">Manutenções</Text>
             <TouchableOpacity
-              onPress={() => setShowForm(true)}
+              onPress={() => { clearForm(); setShowForm(true); }}
               className="bg-primary p-3 rounded-full shadow-lg"
             >
               <Ionicons name="add" size={24} color="#fff" />
@@ -276,8 +314,8 @@ export default function Maintenance() {
           {showForm && selectedVehicle && (
             <View className="bg-surface rounded-xl p-4 border border-border mb-4">
               <View className="flex-row justify-between items-center mb-4">
-                <Text className="text-lg font-bold text-text">Nova Manutenção</Text>
-                <TouchableOpacity onPress={() => setShowForm(false)}>
+                <Text className="text-lg font-bold text-text">{editingRecord ? 'Editar Manutenção' : 'Nova Manutenção'}</Text>
+                <TouchableOpacity onPress={handleCancelEdit}>
                   <Ionicons name="close" size={24} color="#64748B" />
                 </TouchableOpacity>
               </View>
@@ -356,15 +394,26 @@ export default function Maintenance() {
                 />
               </View>
 
-              <TouchableOpacity
-                onPress={handleSubmit}
-                className="bg-primary p-3 rounded-lg shadow-lg"
-                disabled={isSyncing}
-              >
-                <Text className="text-white font-medium text-center">
-                  {isSyncing ? 'Salvando...' : 'Salvar Manutenção'}
-                </Text>
-              </TouchableOpacity>
+              <View className="flex-row gap-2">
+                <TouchableOpacity
+                  onPress={handleSubmit}
+                  className="flex-1 bg-primary p-3 rounded-lg shadow-lg"
+                  disabled={isSyncing}
+                >
+                  <Text className="text-white font-medium text-center">
+                    {isSyncing ? 'Salvando...' : editingRecord ? 'Atualizar Manutenção' : 'Salvar Manutenção'}
+                  </Text>
+                </TouchableOpacity>
+                {editingRecord && (
+                  <TouchableOpacity
+                    onPress={handleCancelEdit}
+                    className="px-6 py-3 rounded-lg border border-slate-300 bg-white flex-row items-center justify-center gap-2"
+                  >
+                    <Ionicons name="close" size={20} color="#64748B" />
+                    <Text className="text-slate-700 font-medium">Cancelar Edição</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
           )}
 
@@ -383,7 +432,7 @@ export default function Maintenance() {
               <View className="py-8">
                 <Text className="text-textSecondary text-center">Nenhuma manutenção registrada</Text>
                 <TouchableOpacity
-                  onPress={() => setShowForm(true)}
+                  onPress={() => { clearForm(); setShowForm(true); }}
                   className="mt-3 flex-row items-center justify-center gap-2 bg-primary/10 p-3 rounded-lg border border-primary"
                 >
                   <Ionicons name="add-circle-outline" size={20} color="#1E3A8A" />
@@ -405,12 +454,20 @@ export default function Maintenance() {
                         }`} />
                         <Text className="font-medium text-text">{record.serviceType}</Text>
                       </View>
-                      <TouchableOpacity
-                        onPress={() => handleDelete(record)}
-                        className="p-1 rounded"
-                      >
-                        <Ionicons name="trash-outline" size={20} color="#EF4444" />
-                      </TouchableOpacity>
+                      <View className="flex-row items-center gap-2">
+                        <TouchableOpacity
+                          onPress={() => handleEdit(record)}
+                          className="p-1 rounded"
+                        >
+                          <Ionicons name="create-outline" size={20} color="#1E3A8A" />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => handleDelete(record)}
+                          className="p-1 rounded"
+                        >
+                          <Ionicons name="trash-outline" size={20} color="#EF4444" />
+                        </TouchableOpacity>
+                      </View>
                     </View>
 
                     <Text className="text-textSecondary text-sm mb-1">{record.description}</Text>

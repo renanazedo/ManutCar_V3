@@ -38,6 +38,7 @@ export default function Fuel() {
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [selectedFuelType, setSelectedFuelType] = useState<FuelType>('Flex');
+  const [editingRecord, setEditingRecord] = useState<FuelRecord | null>(null);
 
   const fuelTypes: readonly FuelType[] = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'];
 
@@ -90,6 +91,16 @@ export default function Fuel() {
     }
   }, [selectedVehicle]);
 
+  useEffect(() => {
+    if (editingRecord) {
+      setOdometer(String(editingRecord.odometer));
+      setVolume(editingRecord.liters.toFixed(1).replace('.', ','));
+      setTotalAmount(editingRecord.totalCost.toFixed(2).replace('.', ','));
+      setFullTank(editingRecord.isFullTank);
+      setSelectedFuelType(editingRecord.fuelType as FuelType);
+    }
+  }, [editingRecord]);
+
   const parseNumber = (value: string) => {
     return Number(value.replace(',', '.'));
   };
@@ -128,6 +139,15 @@ export default function Fuel() {
     return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date);
   };
 
+  const clearForm = () => {
+    setOdometer('');
+    setVolume('');
+    setTotalAmount('');
+    setFullTank(true);
+    setSelectedFuelType(selectedVehicle?.fuelType as FuelType || 'Flex');
+    setEditingRecord(null);
+  };
+
   const handleSave = async () => {
     if (!user?.id || !selectedVehicle) return;
 
@@ -142,19 +162,30 @@ export default function Fuel() {
     setSaving(true);
     try {
       await database.write(async () => {
-        await database.get<FuelRecord>('fuel_records').create((record) => {
-          record.userId = user.id;
-          record.vehicleId = selectedVehicle.id;
-          record.date = new Date();
-          record.odometer = odometerValue;
-          record.liters = volumeValue;
-          record.totalCost = totalAmountValue;
-          record.pricePerLiter = totalAmountValue / volumeValue;
-          record.fuelType = selectedFuelType;
-          record.isFullTank = fullTank;
-          record.stationName = '';
-          record.notes = '';
-        });
+        if (editingRecord) {
+          await editingRecord.update((record) => {
+            record.odometer = odometerValue;
+            record.liters = volumeValue;
+            record.totalCost = totalAmountValue;
+            record.pricePerLiter = totalAmountValue / volumeValue;
+            record.fuelType = selectedFuelType;
+            record.isFullTank = fullTank;
+          });
+        } else {
+          await database.get<FuelRecord>('fuel_records').create((record) => {
+            record.userId = user.id;
+            record.vehicleId = selectedVehicle.id;
+            record.date = new Date();
+            record.odometer = odometerValue;
+            record.liters = volumeValue;
+            record.totalCost = totalAmountValue;
+            record.pricePerLiter = totalAmountValue / volumeValue;
+            record.fuelType = selectedFuelType;
+            record.isFullTank = fullTank;
+            record.stationName = '';
+            record.notes = '';
+          });
+        }
 
         if (odometerValue > selectedVehicle.currentOdometer) {
           await selectedVehicle.update((v) => {
@@ -163,16 +194,21 @@ export default function Fuel() {
         }
       });
 
-      setOdometer('');
-      setVolume('');
-      setTotalAmount('');
-      setFullTank(true);
+      clearForm();
       void syncNow();
     } catch (error) {
       console.error('Erro ao salvar abastecimento:', error);
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleEdit = (record: FuelRecord) => {
+    setEditingRecord(record);
+  };
+
+  const handleCancelEdit = () => {
+    clearForm();
   };
 
   const handleDelete = async (record: FuelRecord) => {
@@ -308,20 +344,31 @@ export default function Fuel() {
             <Text className={`font-medium ${fullTank ? 'text-white' : 'text-primary'}`}>Tanque Cheio</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
-            onPress={handleSave}
-            disabled={saving}
-            className="bg-primary py-3 rounded-lg flex-row items-center justify-center gap-2 mt-2"
-          >
-            {saving ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <Ionicons name="flash" size={20} color="#fff" />
+          <View className="flex-row gap-2">
+            <TouchableOpacity
+              onPress={handleSave}
+              disabled={saving}
+              className="flex-1 bg-primary py-3 rounded-lg flex-row items-center justify-center gap-2"
+            >
+              {saving ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Ionicons name={editingRecord ? 'refresh' : 'flash'} size={20} color="#fff" />
+              )}
+              <Text className="text-white font-medium">
+                {saving ? 'Salvando...' : editingRecord ? 'Atualizar Abastecimento' : 'Registrar Abastecimento'}
+              </Text>
+            </TouchableOpacity>
+            {editingRecord && (
+              <TouchableOpacity
+                onPress={handleCancelEdit}
+                className="px-6 py-3 rounded-lg border border-slate-300 bg-white flex-row items-center justify-center gap-2"
+              >
+                <Ionicons name="close" size={20} color="#64748B" />
+                <Text className="text-slate-700 font-medium">Cancelar Edição</Text>
+              </TouchableOpacity>
             )}
-            <Text className="text-white font-medium">
-              {saving ? 'Salvando...' : 'Registrar Abastecimento'}
-            </Text>
-          </TouchableOpacity>
+          </View>
         </View>
       </View>
     );
@@ -411,16 +458,24 @@ export default function Fuel() {
               <Text className="text-xs text-textSecondary">{record.fuelType}</Text>
             </View>
           </View>
-          <TouchableOpacity
-            onPress={() => handleDelete(record)}
-            className={`p-2 rounded-lg ${confirmDeleteId === record.id ? 'bg-red-100' : 'bg-red-50'}`}
-          >
-            <Ionicons
-              name={confirmDeleteId === record.id ? 'checkmark-circle' : 'trash-bin-outline'}
-              size={22}
-              color={confirmDeleteId === record.id ? '#dc2626' : '#ef4444'}
-            />
-          </TouchableOpacity>
+          <View className="flex-row items-center gap-2">
+            <TouchableOpacity
+              onPress={() => handleEdit(record)}
+              className="p-2 rounded-lg bg-blue-50"
+            >
+              <Ionicons name="create-outline" size={22} color="#1E3A8A" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => handleDelete(record)}
+              className={`p-2 rounded-lg ${confirmDeleteId === record.id ? 'bg-red-100' : 'bg-red-50'}`}
+            >
+              <Ionicons
+                name={confirmDeleteId === record.id ? 'checkmark-circle' : 'trash-bin-outline'}
+                size={22}
+                color={confirmDeleteId === record.id ? '#dc2626' : '#ef4444'}
+              />
+            </TouchableOpacity>
+          </View>
         </View>
         {confirmDeleteId === record.id && (
           <Text className="text-xs text-red-600 mt-2 text-center">Toque novamente para confirmar exclusão</Text>
