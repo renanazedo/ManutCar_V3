@@ -4,7 +4,7 @@ import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import Vehicle from '@/database/models/Vehicle';
 import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
 
@@ -21,6 +21,7 @@ export default function Vehicles() {
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
 
   // Brand/Model selection state
   const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
@@ -30,6 +31,8 @@ export default function Vehicles() {
   const [vehicleYear, setVehicleYear] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
+
+  const scrollRef = useRef<ScrollView>(null);
 
   const fuelTypes = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'] as const;
   const brands = VEHICLE_CATALOG.map((b) => b.brand);
@@ -94,6 +97,37 @@ export default function Vehicles() {
     return { tco, uberLabel, modelData };
   }, [customBrand, customModel, vehicleYear, fuelType]);
 
+  const resetForm = () => {
+    setName('');
+    setPlate('');
+    setCurrentOdometer('');
+    setFuelType('Flex');
+    setSelectedBrand(null);
+    setSelectedModel(null);
+    setCustomBrand('');
+    setCustomModel('');
+    setVehicleYear('');
+    setSearchQuery('');
+    setShowSearchResults(false);
+    setEditingVehicle(null);
+  };
+
+  const populateFormForEdit = (vehicle: Vehicle) => {
+    setEditingVehicle(vehicle);
+    setName(vehicle.name);
+    setPlate(vehicle.plate || '');
+    setCurrentOdometer(String(vehicle.currentOdometer));
+    setFuelType(vehicle.fuelType as 'Flex' | 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Elétrico');
+    setCustomBrand(vehicle.brand);
+    setCustomModel(vehicle.model);
+    setSelectedBrand(vehicle.brand);
+    setSelectedModel(vehicle.model);
+    setVehicleYear(String(vehicle.year));
+    setShowForm(true);
+    setShowSearchResults(false);
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  };
+
   const handleSave = async () => {
     if (!user?.id) return;
     const trimmedName = name.trim();
@@ -110,28 +144,30 @@ export default function Vehicles() {
     setSaving(true);
     try {
       await database.write(async () => {
-        await database.get<Vehicle>('vehicles').create((vehicle) => {
-          vehicle.userId = user.id;
-          vehicle.name = trimmedName;
-          vehicle.brand = finalBrand;
-          vehicle.model = finalModel;
-          vehicle.plate = plate.trim().toUpperCase() || '';
-          vehicle.currentOdometer = odometer;
-          vehicle.fuelType = fuelType;
-          vehicle.year = year;
-        });
+        if (editingVehicle) {
+          await editingVehicle.update((v) => {
+            v.name = trimmedName;
+            v.brand = finalBrand;
+            v.model = finalModel;
+            v.plate = plate.trim().toUpperCase() || '';
+            v.currentOdometer = odometer;
+            v.fuelType = fuelType;
+            v.year = year;
+          });
+        } else {
+          await database.get<Vehicle>('vehicles').create((vehicle) => {
+            vehicle.userId = user.id;
+            vehicle.name = trimmedName;
+            vehicle.brand = finalBrand;
+            vehicle.model = finalModel;
+            vehicle.plate = plate.trim().toUpperCase() || '';
+            vehicle.currentOdometer = odometer;
+            vehicle.fuelType = fuelType;
+            vehicle.year = year;
+          });
+        }
       });
-      setName('');
-      setPlate('');
-      setCurrentOdometer('');
-      setFuelType('Flex');
-      setSelectedBrand(null);
-      setSelectedModel(null);
-      setCustomBrand('');
-      setCustomModel('');
-      setVehicleYear('');
-      setSearchQuery('');
-      setShowSearchResults(false);
+      resetForm();
       setShowForm(false);
       void syncNow();
     } catch (error) {
@@ -194,7 +230,7 @@ export default function Vehicles() {
                 </View>
               )}
             </View>
-            <View className="mt-2 flex-row items-center gap-2">
+            <View className="mt-2 flex-row items-center gap-2 flex-wrap">
               <Ionicons name="cash-outline" size={16} color="#059669" />
               <Text className="text-sm font-medium text-textSecondary">
                 TCO base: {formatCurrency(tco)} / km
@@ -204,16 +240,24 @@ export default function Vehicles() {
               <Text className="text-sm font-medium text-textSecondary">{uberLabel}</Text>
             </View>
           </View>
-          <TouchableOpacity
-            onPress={() => handleDelete(vehicle)}
-            className={`p-2 rounded-lg ${confirmDeleteId === vehicle.id ? 'bg-red-100' : 'bg-red-50'}`}
-          >
-            <Ionicons
-              name={confirmDeleteId === vehicle.id ? 'checkmark-circle' : 'trash-bin-outline'}
-              size={22}
-              color={confirmDeleteId === vehicle.id ? '#dc2626' : '#ef4444'}
-            />
-          </TouchableOpacity>
+          <View className="flex-row items-center gap-2 ml-3">
+            <TouchableOpacity
+              onPress={() => populateFormForEdit(vehicle)}
+              className="bg-slate-200 border border-slate-300 px-3 py-1.5 rounded-lg"
+            >
+              <Text className="text-slate-900 font-semibold text-sm">Editar</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => handleDelete(vehicle)}
+              className={`p-2 rounded-lg ${confirmDeleteId === vehicle.id ? 'bg-red-100' : 'bg-red-50'}`}
+            >
+              <Ionicons
+                name={confirmDeleteId === vehicle.id ? 'checkmark-circle' : 'trash-bin-outline'}
+                size={22}
+                color={confirmDeleteId === vehicle.id ? '#dc2626' : '#ef4444'}
+              />
+            </TouchableOpacity>
+          </View>
         </View>
         {confirmDeleteId === vehicle.id && (
           <Text className="text-xs text-red-600 mt-2 text-center">Toque novamente para confirmar exclusão</Text>
@@ -321,8 +365,10 @@ export default function Vehicles() {
   const renderForm = () => (
     <View className="bg-surface rounded-xl p-4 border border-border mb-4 animate-fade-in">
       <View className="flex-row justify-between items-center mb-4">
-        <Text className="text-xl font-bold text-text">Novo Veículo</Text>
-        <TouchableOpacity onPress={() => setShowForm(false)}>
+        <Text className="text-xl font-bold text-text">
+          {editingVehicle ? 'Editar Veículo' : 'Novo Veículo'}
+        </Text>
+        <TouchableOpacity onPress={() => { resetForm(); setShowForm(false); }}>
           <Ionicons name="close" size={24} color="#64748B" />
         </TouchableOpacity>
       </View>
@@ -427,20 +473,31 @@ export default function Vehicles() {
           </View>
         )}
 
-        <TouchableOpacity
-          onPress={handleSave}
-          disabled={saving}
-          className="bg-primary py-3 rounded-lg flex-row items-center justify-center gap-2 mt-2"
-        >
-          {saving ? (
-            <ActivityIndicator size="small" color="#fff" />
-          ) : (
-            <Ionicons name="save" size={20} color="#fff" />
+        <View className="flex-row gap-2 mt-2">
+          <TouchableOpacity
+            onPress={handleSave}
+            disabled={saving}
+            className="flex-1 bg-primary py-3 rounded-lg flex-row items-center justify-center gap-2"
+          >
+            {saving ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <Ionicons name="save" size={20} color="#fff" />
+            )}
+            <Text className="text-white font-medium">
+              {saving ? 'Salvando...' : editingVehicle ? 'Atualizar Veículo' : 'Salvar Veículo'}
+            </Text>
+          </TouchableOpacity>
+          {editingVehicle && (
+            <TouchableOpacity
+              onPress={() => resetForm()}
+              className="flex-1 bg-white border border-slate-300 py-3 rounded-lg flex-row items-center justify-center gap-2"
+            >
+              <Ionicons name="close" size={20} color="#64748B" />
+              <Text className="text-slate-900 font-medium">Cancelar Edição</Text>
+            </TouchableOpacity>
           )}
-          <Text className="text-white font-medium">
-            {saving ? 'Salvando...' : 'Salvar Veículo'}
-          </Text>
-        </TouchableOpacity>
+        </View>
       </View>
     </View>
   );
@@ -469,7 +526,11 @@ export default function Vehicles() {
       className="flex-1 bg-background"
       keyboardVerticalOffset={90}
     >
-      <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 100 }}>
+      <ScrollView
+        ref={scrollRef}
+        className="flex-1"
+        contentContainerStyle={{ paddingBottom: 100 }}
+      >
         <View className="p-4">
           <View className="flex-row justify-between items-center mb-4">
             <View className="flex-row items-center gap-3">
@@ -486,7 +547,7 @@ export default function Vehicles() {
               </View>
             </View>
             <TouchableOpacity
-              onPress={() => setShowForm(!showForm)}
+              onPress={() => { resetForm(); setShowForm(!showForm); }}
               className="bg-primary p-3 rounded-full shadow-lg"
             >
               <Ionicons name={showForm ? 'remove' : 'add'} size={24} color="#fff" />
@@ -501,7 +562,7 @@ export default function Vehicles() {
                 Nenhum veículo cadastrado ainda
               </Text>
               <TouchableOpacity
-                onPress={() => setShowForm(true)}
+                onPress={() => { resetForm(); setShowForm(true); }}
                 className="mt-4 flex-row items-center justify-center gap-2 bg-primary/10 p-3 rounded-lg border border-primary"
               >
                 <Ionicons name="add-circle-outline" size={20} color="#1E3A8A" />
