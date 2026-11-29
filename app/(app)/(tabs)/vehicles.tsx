@@ -6,6 +6,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
 import { useState, useEffect } from 'react';
 import Vehicle from '@/database/models/Vehicle';
+import { VEHICLE_CATALOG } from '@/constants/vehicleCatalog';
 
 export default function Vehicles() {
   const database = useDatabase();
@@ -21,25 +22,45 @@ export default function Vehicles() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
 
+  // Brand/Model selection state
+  const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
+  const [selectedModel, setSelectedModel] = useState<string | null>(null);
+  const [customBrand, setCustomBrand] = useState('');
+  const [customModel, setCustomModel] = useState('');
+
   const fuelTypes = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'] as const;
+  const brands = VEHICLE_CATALOG.map((b) => b.brand);
+  const allBrands = [...brands, 'Outro'];
 
-  useEffect(() => {
-    if (!user?.id) {
-      setVehicles([]);
-      return;
+  const getModelsForBrand = (brand: string): string[] => {
+    const brandData = VEHICLE_CATALOG.find((b) => b.brand === brand);
+    if (!brandData) return [];
+    return [...brandData.models.map((m) => m.name), 'Outro'];
+  };
+
+  const modelsForSelectedBrand = selectedBrand ? getModelsForBrand(selectedBrand) : [];
+
+  const handleBrandSelect = (brand: string) => {
+    if (brand === 'Outro') {
+      setSelectedBrand(null);
+      setCustomBrand('');
+    } else {
+      setSelectedBrand(brand);
+      setCustomBrand(brand);
     }
+    setSelectedModel(null);
+    setCustomModel('');
+  };
 
-    const subscription = database.get<Vehicle>('vehicles')
-      .query(
-        Q.where('user_id', user.id),
-        Q.where('deleted_at', null),
-        Q.sortBy('created_at', Q.desc)
-      )
-      .observe()
-      .subscribe(setVehicles);
-
-    return () => subscription.unsubscribe();
-  }, [database, user?.id]);
+  const handleModelSelect = (model: string) => {
+    if (model === 'Outro') {
+      setSelectedModel(null);
+      setCustomModel('');
+    } else {
+      setSelectedModel(model);
+      setCustomModel(model);
+    }
+  };
 
   const formatOdometer = (value: number) => {
     return new Intl.NumberFormat('pt-BR').format(value) + ' km';
@@ -49,9 +70,13 @@ export default function Vehicles() {
     if (!user?.id) return;
     const trimmedName = name.trim();
     const odometer = Number(currentOdometer);
+    const finalBrand = customBrand.trim() || selectedBrand || '';
+    const finalModel = customModel.trim() || selectedModel || '';
 
     if (!trimmedName) return;
     if (isNaN(odometer) || odometer < 0) return;
+    if (!finalBrand) return;
+    if (!finalModel) return;
 
     setSaving(true);
     try {
@@ -59,11 +84,11 @@ export default function Vehicles() {
         await database.get<Vehicle>('vehicles').create((vehicle) => {
           vehicle.userId = user.id;
           vehicle.name = trimmedName;
+          vehicle.brand = finalBrand;
+          vehicle.model = finalModel;
           vehicle.plate = plate.trim().toUpperCase() || '';
           vehicle.currentOdometer = odometer;
           vehicle.fuelType = fuelType;
-          vehicle.brand = '';
-          vehicle.model = '';
           vehicle.year = new Date().getFullYear();
         });
       });
@@ -71,6 +96,10 @@ export default function Vehicles() {
       setPlate('');
       setCurrentOdometer('');
       setFuelType('Flex');
+      setSelectedBrand(null);
+      setSelectedModel(null);
+      setCustomBrand('');
+      setCustomModel('');
       setShowForm(false);
       void syncNow();
     } catch (error) {
@@ -117,6 +146,14 @@ export default function Vehicles() {
               <Ionicons name="speedometer" size={16} color="#1E3A8A" />
               <Text className="text-sm text-textSecondary">{formatOdometer(vehicle.currentOdometer)}</Text>
             </View>
+            {(vehicle.brand || vehicle.model) && (
+              <View className="flex-row items-center gap-1">
+                <Ionicons name="car-outline" size={16} color="#1E3A8A" />
+                <Text className="text-sm text-textSecondary">
+                  {vehicle.brand} {vehicle.model}
+                </Text>
+              </View>
+            )}
           </View>
         </View>
         <TouchableOpacity
@@ -135,6 +172,72 @@ export default function Vehicles() {
       )}
     </View>
   );
+
+  const renderBrandChips = () => (
+    <View className="space-y-3">
+      <Text className="text-sm text-textSecondary mb-2">Marca</Text>
+      <View className="flex-row flex-wrap gap-2">
+        {allBrands.map((brand) => (
+          <TouchableOpacity
+            key={brand}
+            onPress={() => handleBrandSelect(brand)}
+            className={`px-4 py-2 rounded-full border ${
+              (selectedBrand === brand || customBrand === brand) && brand !== 'Outro'
+                ? 'bg-primary border-primary text-white'
+                : 'bg-background border-border text-text'
+            }`}
+          >
+            <Text>{brand}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      {customBrand && (
+        <TextInput
+          value={customBrand}
+          onChangeText={setCustomBrand}
+          placeholder="Digite a marca"
+          className="bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
+          autoCapitalize="words"
+          maxLength={30}
+        />
+      )}
+    </View>
+  );
+
+  const renderModelChips = () => {
+    if (!selectedBrand && !customBrand) return null;
+
+    return (
+      <View className="space-y-3">
+        <Text className="text-sm text-textSecondary mb-2">Modelo</Text>
+        <View className="flex-row flex-wrap gap-2">
+          {modelsForSelectedBrand.map((model) => (
+            <TouchableOpacity
+              key={model}
+              onPress={() => handleModelSelect(model)}
+              className={`px-4 py-2 rounded-full border ${
+                (selectedModel === model || customModel === model) && model !== 'Outro'
+                  ? 'bg-primary border-primary text-white'
+                  : 'bg-background border-border text-text'
+              }`}
+            >
+              <Text>{model}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        {customModel && (
+          <TextInput
+            value={customModel}
+            onChangeText={setCustomModel}
+            placeholder="Digite o modelo"
+            className="bg-background border border-border rounded-lg px-4 py-3 text-text placeholder-textSecondary"
+            autoCapitalize="words"
+            maxLength={30}
+          />
+        )}
+      </View>
+    );
+  };
 
   const renderForm = () => (
     <View className="bg-surface rounded-xl p-4 border border-border mb-4 animate-fade-in">
@@ -173,6 +276,9 @@ export default function Vehicles() {
           maxLength={10}
         />
 
+        {renderBrandChips()}
+        {renderModelChips()}
+
         <View>
           <Text className="text-sm text-textSecondary mb-2">Combustível</Text>
           <View className="flex-row flex-wrap gap-2">
@@ -209,6 +315,24 @@ export default function Vehicles() {
       </View>
     </View>
   );
+
+  useEffect(() => {
+    if (!user?.id) {
+      setVehicles([]);
+      return;
+    }
+
+    const subscription = database.get<Vehicle>('vehicles')
+      .query(
+        Q.where('user_id', user.id),
+        Q.where('deleted_at', null),
+        Q.sortBy('created_at', Q.desc)
+      )
+      .observe()
+      .subscribe(setVehicles);
+
+    return () => subscription.unsubscribe();
+  }, [database, user?.id]);
 
   return (
     <KeyboardAvoidingView

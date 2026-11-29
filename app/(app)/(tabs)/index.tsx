@@ -16,6 +16,7 @@ import { useSync } from '@/contexts/SyncContext';
 import Vehicle from '@/database/models/Vehicle';
 import FuelRecord from '@/database/models/FuelRecord';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
+import { findVehicleTco } from '@/constants/vehicleCatalog';
 
 const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
 const FUEL_TYPES_GNV = ['GNV'];
@@ -55,6 +56,7 @@ export default function Dashboard() {
   const [vehiclesList, setVehiclesList] = useState<Vehicle[]>([]);
   const [fuelRecordsList, setFuelRecordsList] = useState<FuelRecord[]>([]);
   const [maintenanceRecordsList, setMaintenanceRecordsList] = useState<MaintenanceRecord[]>([]);
+  const [profitMargin, setProfitMargin] = useState(80); // Default 80%
 
   // Reactive vehicles query
   const vehiclesQuery = useMemo(
@@ -263,6 +265,28 @@ export default function Dashboard() {
     };
   }, [fuelRecordsList, maintenanceRecordsList]);
 
+  // TCO Realista + Margem de Lucro
+  const tcoData = useMemo(() => {
+    if (!selectedVehicle) return null;
+
+    const catalogTco = findVehicleTco(
+      selectedVehicle.brand || undefined,
+      selectedVehicle.model || undefined,
+      selectedVehicle.fuelType || undefined
+    );
+
+    const realTco = costPerKm;
+    const tcoEstimado = realTco !== null ? Math.max(realTco, catalogTco) : catalogTco;
+    const minRatePerKm = tcoEstimado * (1 + profitMargin / 100);
+
+    return {
+      tcoEstimado,
+      minRatePerKm,
+      catalogTco,
+      realTco,
+    };
+  }, [selectedVehicle, costPerKm, profitMargin]);
+
   const handleSync = async () => {
     await syncNow();
   };
@@ -274,6 +298,8 @@ export default function Dashboard() {
   const handleAddVehicle = () => {
     router.push('/(app)/(tabs)/vehicles');
   };
+
+  const profitMarginOptions = [50, 80, 100];
 
   if (!user) {
     return (
@@ -359,6 +385,55 @@ export default function Dashboard() {
 
           {selectedVehicle && (
             <>
+              {/* TCO + Margem Card */}
+              {tcoData && (
+                <View className="m-4 p-4 bg-surface rounded-xl border border-border">
+                  <View className="flex-row justify-between items-center mb-3">
+                    <Text className="text-lg font-semibold text-text">Meta de Corrida (TCO + Margem)</Text>
+                  </View>
+                  <View className="grid grid-cols-2 gap-3 mb-4">
+                    <View className="bg-background p-3 rounded-lg border border-border">
+                      <Text className="text-xs text-textSecondary mb-1">Custo Total Estimado (TCO)</Text>
+                      <Text className="text-xl font-bold text-text">
+                        R$ {tcoData.tcoEstimado.toFixed(2).replace('.', ',')} / km
+                      </Text>
+                    </View>
+                    <View className="bg-background p-3 rounded-lg border border-border">
+                      <Text className="text-xs text-textSecondary mb-1">Aceite corridas acima de</Text>
+                      <Text className="text-xl font-bold text-primary">
+                        R$ {tcoData.minRatePerKm.toFixed(2).replace('.', ',')} / km
+                      </Text>
+                    </View>
+                  </View>
+                  <View className="space-y-2">
+                    <Text className="text-sm text-textSecondary">Margem de lucro desejada</Text>
+                    <View className="flex-row gap-2">
+                      {profitMarginOptions.map((margin) => (
+                        <TouchableOpacity
+                          key={margin}
+                          onPress={() => setProfitMargin(margin)}
+                          className={`flex-1 py-2 rounded-lg border text-center font-medium ${
+                            profitMargin === margin
+                              ? 'bg-primary border-primary text-white'
+                              : 'bg-surface border-border text-text'
+                          }`}
+                        >
+                          <Text>{margin}%</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <View className="flex-row items-center justify-between text-xs text-textSecondary">
+                      <Text>TCO Catálogo: R$ {tcoData.catalogTco.toFixed(2).replace('.', ',')}/km</Text>
+                      <Text>
+                        {tcoData.realTco !== null
+                          ? `TCO Real: R$ ${tcoData.realTco.toFixed(2).replace('.', ',')}/km`
+                          : 'TCO Real: --'}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              )}
+
               {/* Main Indicators Grid 2x2 */}
               <View className="px-4 pb-4 grid grid-cols-2 gap-3">
                 {/* Gasto no Mês Atual */}
