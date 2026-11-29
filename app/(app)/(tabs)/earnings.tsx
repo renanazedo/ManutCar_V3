@@ -16,7 +16,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
 import Vehicle from '@/database/models/Vehicle';
 import DailyEarning from '@/database/models/DailyEarning';
-import { database, ensureDatabaseReady } from '@/database';
+import { database } from '@/database';
+import { ensureDatabaseReady } from '@/database/index.web';
 
 const PLATFORMS = ['Uber', '99', 'InDrive', 'Particular'] as const;
 type PlatformType = typeof PLATFORMS[number];
