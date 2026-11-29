@@ -169,6 +169,15 @@ async function pullChanges(
 
   const typedChanges = changes as Record<TableName, { created: RawRecord[]; updated: RawRecord[]; deleted: string[] }>;
 
+  // Build local vehicle map: supabaseId -> localId
+  const localVehicleMap = new Map<string, string>();
+  const localVehicles = await database.collections.get('vehicles').query().fetch();
+  for (const v of localVehicles) {
+    const localId = v.id;
+    const supabaseId = toValidUuid(localId);
+    localVehicleMap.set(supabaseId, localId);
+  }
+
   for (const table of TABLES) {
     if (callbacks.signal.aborted) {
       throw new Error('Sync aborted');
@@ -222,16 +231,59 @@ async function pullChanges(
 
         const isDeleted = converted.deleted_at !== null && converted.deleted_at !== undefined;
         const createdAt = converted.created_at as number;
+        const supabaseId = converted.id as string;
+        const normalizedSupabaseId = toValidUuid(supabaseId);
 
         if (isDeleted) {
-          typedChanges[table].deleted.push(record.id as string);
+          typedChanges[table].deleted.push(supabaseId);
           deletedCount++;
-        } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
-          typedChanges[table].created.push(converted as RawRecord);
-          createdCount++;
         } else {
-          typedChanges[table].updated.push(converted as RawRecord);
-          updatedCount++;
+          // Check if local record exists with same id or matching normalized id
+          let localId: string | undefined;
+          if (table === 'vehicles') {
+            localId = localVehicleMap.get(normalizedSupabaseId);
+          } else {
+            // For child records, check local collection directly
+            const localCollection = database.collections.get(table);
+            const localRecord = await localCollection.find(supabaseId).catch(() => null);
+            if (localRecord) {
+              localId = localRecord.id;
+            } else {
+              // Try normalized id match
+              const allLocal = await localCollection.query().fetch();
+              const match = allLocal.find(r => toValidUuid(r.id) === normalizedSupabaseId);
+              if (match) localId = match.id;
+            }
+          }
+
+          if (localId) {
+            // Preserve local id
+            converted.id = localId;
+            typedChanges[table].updated.push(converted as RawRecord);
+            updatedCount++;
+          } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
+            typedChanges[table].created.push(converted as RawRecord);
+            createdCount++;
+          } else {
+            typedChanges[table].updated.push(converted as RawRecord);
+            updatedCount++;
+          }
+        }
+      }
+
+      // Fix vehicle_id in child records to point to local vehicle id
+      if (table !== 'vehicles') {
+        for (const changeType of ['created', 'updated'] as const) {
+          for (const record of typedChanges[table][changeType]) {
+            const vehicleId = record.vehicle_id as string;
+            if (vehicleId) {
+              const normalizedVehicleId = toValidUuid(vehicleId);
+              const localVehicleId = localVehicleMap.get(normalizedVehicleId);
+              if (localVehicleId) {
+                record.vehicle_id = localVehicleId;
+              }
+            }
+          }
         }
       }
 
@@ -393,6 +445,7 @@ export async function syncDatabase(
     pullChanges: (args) => pullChanges(args, callbacks),
     pushChanges: (args) => pushChanges(args, callbacks),
     migrationsEnabledAtVersion: 1,
+    sendCreatedAsUpdated: true,
   });
   console.log('[Sync] Sincronização concluída');
 }
