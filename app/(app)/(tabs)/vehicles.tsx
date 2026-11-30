@@ -8,11 +8,13 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import Vehicle from '@/database/models/Vehicle';
 import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
 import { calcularImpostosVeiculo } from '../../../src/utils/vehicleTaxes';
+import { useRouter } from 'expo-router';
 
 export default function Vehicles() {
   const database = useDatabase();
   const { user } = useAuth();
   const { isOnline, isSyncing, syncNow } = useSync();
+  const router = useRouter();
 
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
@@ -91,6 +93,45 @@ export default function Vehicles() {
 
   const formatCurrencyCompact = (value: number): string => {
     return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+
+  const getNextDueDate = (dayMonth: string): string => {
+    const [day, month] = dayMonth.split('/').map(Number);
+    const today = new Date();
+    const currentYear = today.getFullYear();
+    const dueDateThisYear = new Date(currentYear, month - 1, day);
+    
+    if (dueDateThisYear < today) {
+      const nextYear = currentYear + 1;
+      return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${nextYear}`;
+    }
+    return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${currentYear}`;
+  };
+
+  const handleLaunchIpva = (vehicle: Vehicle, taxes: ReturnType<typeof calcularImpostosVeiculo>) => {
+    const dueDate = getNextDueDate(taxes.vencimentoIpvaEstimado);
+    router.push({
+      pathname: '/(app)/(tabs)/maintenance',
+      params: {
+        vehicleId: vehicle.id,
+        presetType: 'IPVA',
+        presetAmount: String(taxes.ipvaEstimado),
+        presetDueDate: dueDate,
+      },
+    });
+  };
+
+  const handleLaunchCrlv = (vehicle: Vehicle, taxes: ReturnType<typeof calcularImpostosVeiculo>) => {
+    const dueDate = getNextDueDate(taxes.vencimentoCrlvEstimado);
+    router.push({
+      pathname: '/(app)/(tabs)/maintenance',
+      params: {
+        vehicleId: vehicle.id,
+        presetType: 'CRLV / Licenciamento',
+        presetAmount: '',
+        presetDueDate: dueDate,
+      },
+    });
   };
 
   const selectedVehicleInfo = useMemo(() => {
@@ -276,6 +317,25 @@ export default function Vehicles() {
               <Text className="font-medium text-text">
                 IPVA: {taxInfo.vencimentoIpvaEstimado} | CRLV: {taxInfo.vencimentoCrlvEstimado}
               </Text>
+            </View>
+
+            <View className="flex-row gap-2 mt-3 pt-2 border-t border-border/50">
+              {!taxInfo.isentoIpva && (
+                <TouchableOpacity
+                  onPress={() => handleLaunchIpva(vehicle, taxInfo)}
+                  className="flex-1 bg-blue-50 border border-blue-200 py-1.5 px-2 rounded-lg flex-row items-center justify-center gap-1"
+                >
+                  <Ionicons name="document-text-outline" size={16} color="#1E3A8A" />
+                  <Text className="text-xs font-medium text-blue-700">+ Lançar IPVA</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                onPress={() => handleLaunchCrlv(vehicle, taxInfo)}
+                className={`flex-1 bg-green-50 border border-green-200 py-1.5 px-2 rounded-lg flex-row items-center justify-center gap-1 ${taxInfo.isentoIpva ? '' : ''}`}
+              >
+                <Ionicons name="card-outline" size={16} color="#059669" />
+                <Text className="text-xs font-medium text-green-700">+ Lançar CRLV</Text>
+              </TouchableOpacity>
             </View>
           </View>
 
