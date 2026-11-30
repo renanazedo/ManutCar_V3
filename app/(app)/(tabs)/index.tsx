@@ -39,6 +39,28 @@ function formatConsumption(value: number): string {
   return (value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
+function toTimestamp(value: unknown): number {
+  if (value === null || value === undefined) return 0;
+  if (value instanceof Date) {
+    const time = value.getTime();
+    return isNaN(time) ? 0 : time;
+  }
+  if (typeof value === 'number') {
+    return isNaN(value) ? 0 : value;
+  }
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return isNaN(parsed) ? 0 : parsed;
+  }
+  return 0;
+}
+
+function getEndOfTodayTimestamp(): number {
+  const today = new Date();
+  today.setHours(23, 59, 59, 999);
+  return today.getTime();
+}
+
 function getCurrentMonthRange(): { start: Date; end: Date } {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -173,6 +195,7 @@ export default function Dashboard() {
   const { user } = useAuth();
   const { isOnline, isSyncing, syncNow } = useSync();
 
+  // ── ALL HOOKS AT THE TOP (never after an early return) ──
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [vehiclesList, setVehiclesList] = useState<Vehicle[]>([]);
   const [fuelRecordsList, setFuelRecordsList] = useState<FuelRecord[]>([]);
@@ -229,15 +252,23 @@ export default function Dashboard() {
     [vehiclesList, selectedVehicleId]
   );
 
+  const endOfToday = getEndOfTodayTimestamp();
+
+  // Apenas registros realizados (data <= hoje). Parcelas futuras não entram em gastos/lucro.
+  const realizedMaintenanceRecords = useMemo(
+    () => (maintenanceRecordsList || []).filter((r: MaintenanceRecord) => toTimestamp(r.date) <= endOfToday),
+    [maintenanceRecordsList, endOfToday]
+  );
+
   const currentMonthSpending = useMemo(() => {
     const fuelThisMonth = (fuelRecordsList || [])
       .filter((r: FuelRecord) => isInCurrentMonth(r.date))
       .reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
-    const maintenanceThisMonth = (maintenanceRecordsList || [])
+    const maintenanceThisMonth = (realizedMaintenanceRecords || [])
       .filter((r: MaintenanceRecord) => isInCurrentMonth(r.date))
       .reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
     return fuelThisMonth + maintenanceThisMonth;
-  }, [fuelRecordsList, maintenanceRecordsList]);
+  }, [fuelRecordsList, realizedMaintenanceRecords]);
 
   const costPerKm = useMemo(() => {
     const records = fuelRecordsList || [];
@@ -251,13 +282,13 @@ export default function Dashboard() {
     const fuelInRange = records
       .filter((r: FuelRecord) => (r.odometer || 0) >= minOdo && (r.odometer || 0) <= maxOdo)
       .reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
-    const maintenanceInRange = (maintenanceRecordsList || [])
+    const maintenanceInRange = (realizedMaintenanceRecords || [])
       .filter((r: MaintenanceRecord) => (r.odometer || 0) >= minOdo && (r.odometer || 0) <= maxOdo)
       .reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
     const totalCost = fuelInRange + maintenanceInRange;
 
     return totalCost / distance;
-  }, [fuelRecordsList, maintenanceRecordsList]);
+  }, [fuelRecordsList, realizedMaintenanceRecords]);
 
   const consumptionByType = useMemo(() => {
     const records = fuelRecordsList || [];
@@ -305,6 +336,7 @@ export default function Dashboard() {
   const nextMaintenance = useMemo(() => {
     if (!selectedVehicle) return null;
     const currentOdo = selectedVehicle.currentOdometer || 0;
+    // Alerta de próxima manutenção continua usando TODOS os registros (inclusive futuros)
     const withDue = (maintenanceRecordsList || []).filter((r: MaintenanceRecord) => isValidDueOdometer(r.nextDueOdometer));
     if (withDue.length === 0) return null;
 
@@ -339,6 +371,7 @@ export default function Dashboard() {
 
     const latestByType = new Map<string, MaintenanceRecord>();
 
+    // Alertas continuam usando TODOS os registros (inclui futuros) para nextDueDate
     for (const record of maintenanceRecordsList) {
       const type = record.serviceType || 'Manutenção';
       const existing = latestByType.get(type);
@@ -449,7 +482,7 @@ export default function Dashboard() {
     const fuel = (fuelRecordsList || [])
       .filter((r: FuelRecord) => isInCurrentMonth(r.date))
       .reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
-    const maintenance = (maintenanceRecordsList || [])
+    const maintenance = (realizedMaintenanceRecords || [])
       .filter((r: MaintenanceRecord) => isInCurrentMonth(r.date))
       .reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
     const total = fuel + maintenance;
@@ -460,7 +493,7 @@ export default function Dashboard() {
       fuelPct: (fuel / total) * 100,
       maintenancePct: (maintenance / total) * 100,
     };
-  }, [fuelRecordsList, maintenanceRecordsList]);
+  }, [fuelRecordsList, realizedMaintenanceRecords]);
 
   const tcoData = useMemo(() => {
     if (!selectedVehicle) return null;
@@ -529,7 +562,8 @@ export default function Dashboard() {
     const totalKmDriven = (earningsList || []).reduce((sum: number, r: DailyEarning) => sum + (r.kmDriven || 0), 0);
 
     const totalFuel = (fuelRecordsList || []).reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
-    const totalMaintenance = (maintenanceRecordsList || []).reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
+    // Apenas gastos já realizados; parcelas futuras ficam de fora do lucro líquido
+    const totalMaintenance = (realizedMaintenanceRecords || []).reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
     const totalSpending = totalFuel + totalMaintenance;
 
     let suggestedReserve = 0;
@@ -556,7 +590,7 @@ export default function Dashboard() {
       suggestedReserve,
       reservePerKm,
     };
-  }, [earningsList, fuelRecordsList, maintenanceRecordsList, tcoData]);
+  }, [earningsList, fuelRecordsList, realizedMaintenanceRecords, tcoData]);
 
   useEffect(() => {
     const subscription = vehiclesQuery.observeWithColumns([
@@ -648,6 +682,7 @@ export default function Dashboard() {
 
   const profitMarginOptions = [50, 80, 100];
 
+  // ── Early return BELOW all hooks ──
   if (!user) {
     return (
       <View className="flex-1 bg-background items-center justify-center">
