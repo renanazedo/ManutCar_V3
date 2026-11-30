@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { View } from 'react-native';
+import { View, Platform } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
@@ -14,15 +14,6 @@ import { SyncProvider } from '@/contexts/SyncContext';
 import { DatabaseProvider } from '@nozbe/watermelondb/DatabaseProvider';
 import { database } from '@/database';
 import './global.css';
-
-// Declaração de tipo para Eruda (debug mobile)
-declare global {
-  interface Window {
-    eruda?: {
-      init: () => void;
-    };
-  }
-}
 
 SplashScreen?.preventAutoHideAsync?.();
 
@@ -42,8 +33,8 @@ function RootLayoutNav() {
       router.replace('/(app)/(tabs)');
     }
 
-    // Carregar Eruda para debug mobile quando debug=1 na URL
-    if (typeof window !== 'undefined' && window.location.search.includes('debug=1')) {
+    // Carregar Eruda para debug mobile apenas na web quando debug=1 na URL
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.search.includes('debug=1')) {
       const script = document.createElement('script');
       script.src = 'https://cdn.jsdelivr.net/npm/eruda';
       script.onload = () => {
