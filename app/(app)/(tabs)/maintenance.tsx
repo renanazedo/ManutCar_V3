@@ -43,7 +43,7 @@ function formatCurrency(value: number): string {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
-function formatDate(date: Date): string {
+function formatDate(date: number | Date): string {
   return new Date(date).toLocaleDateString('pt-BR');
 }
 
