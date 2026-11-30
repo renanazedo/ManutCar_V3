@@ -1,4 +1,4 @@
-import { View, Text, TouchableOpacity, TextInput, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator, FlatList } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator, FlatList, Modal, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
@@ -7,7 +7,7 @@ import { useSync } from '@/contexts/SyncContext';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Vehicle from '@/database/models/Vehicle';
 import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
-import { calcularImpostosVeiculo } from '../../../src/utils/vehicleTaxes';
+import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeBrasilApi } from '@/utils/vehicleTaxes';
 import { useRouter } from 'expo-router';
 
 export default function Vehicles() {
@@ -34,6 +34,13 @@ export default function Vehicles() {
   const [vehicleYear, setVehicleYear] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
+
+  // FIPE override state
+  const [fipeOverrides, setFipeOverrides] = useState<Record<string, number>>({});
+  const [buscarLoading, setBuscarLoading] = useState<Record<string, boolean>>({});
+  const [editFipeModalVisible, setEditFipeModalVisible] = useState(false);
+  const [editFipeVehicleId, setEditFipeVehicleId] = useState<string | null>(null);
+  const [editFipeValue, setEditFipeValue] = useState('');
 
   const scrollRef = useRef<ScrollView>(null);
 
@@ -143,6 +150,24 @@ export default function Vehicles() {
     return { tco, uberLabel, modelData };
   }, [customBrand, customModel, vehicleYear, fuelType]);
 
+  // Load saved FIPE overrides for all vehicles
+  useEffect(() => {
+    if (!user?.id || vehicles.length === 0) return;
+    
+    const loadFipeOverrides = async () => {
+      const overrides: Record<string, number> = {};
+      for (const vehicle of vehicles) {
+        const saved = await getSavedFipe(vehicle.id);
+        if (saved !== null) {
+          overrides[vehicle.id] = saved;
+        }
+      }
+      setFipeOverrides(overrides);
+    };
+    
+    loadFipeOverrides();
+  }, [vehicles, user?.id]);
+
   const resetForm = () => {
     setName('');
     setPlate('');
@@ -243,6 +268,74 @@ export default function Vehicles() {
     }
   };
 
+  const handleBuscarFipe = async (vehicle: Vehicle) => {
+    if (!vehicle.brand || !vehicle.model || !vehicle.year) {
+      Alert.alert('Dados incompletos', 'Marca, modelo e ano são necessários para buscar a FIPE online.');
+      return;
+    }
+
+    setBuscarLoading(prev => ({ ...prev, [vehicle.id]: true }));
+
+    try {
+      const valor = await buscarFipeBrasilApi(vehicle.brand, vehicle.model, vehicle.year);
+      
+      if (valor && valor > 0) {
+        await saveFipeOverride(vehicle.id, valor);
+        setFipeOverrides(prev => ({ ...prev, [vehicle.id]: valor }));
+        Alert.alert('Sucesso', `FIPE oficial encontrada: ${formatCurrency(valor)}`);
+      } else {
+        Alert.alert(
+          'Não encontrado',
+          'Não foi possível obter a FIPE online (pode estar offline ou modelo não cadastrado).\n\nVocê pode informar o valor manualmente usando o botão "Editar".',
+          [{ text: 'OK' }]
+        );
+      }
+    } catch (error) {
+      console.error('Erro ao buscar FIPE:', error);
+      Alert.alert('Erro', 'Ocorreu um erro ao buscar a FIPE online. Tente novamente ou edite manualmente.');
+    } finally {
+      setBuscarLoading(prev => ({ ...prev, [vehicle.id]: false }));
+    }
+  };
+
+  const handleEditFipePress = (vehicle: Vehicle) => {
+    const currentOverride = fipeOverrides[vehicle.id];
+    setEditFipeVehicleId(vehicle.id);
+    setEditFipeValue(currentOverride ? String(currentOverride) : '');
+    setEditFipeModalVisible(true);
+  };
+
+  const handleSaveEditFipe = async () => {
+    if (!editFipeVehicleId) return;
+    
+    const valor = editFipeValue.trim() ? parseFloat(editFipeValue.replace(',', '.')) : null;
+    
+    if (valor !== null && (isNaN(valor) || valor <= 0)) {
+      Alert.alert('Valor inválido', 'Digite um valor numérico maior que zero.');
+      return;
+    }
+
+    try {
+      await saveFipeOverride(editFipeVehicleId, valor);
+      setFipeOverrides(prev => {
+        const next = { ...prev };
+        if (valor === null) {
+          delete next[editFipeVehicleId];
+        } else {
+          next[editFipeVehicleId] = valor;
+        }
+        return next;
+      });
+      setEditFipeModalVisible(false);
+      setEditFipeVehicleId(null);
+      setEditFipeValue('');
+      Alert.alert('Salvo', valor ? `FIPE ajustada para ${formatCurrency(valor)}` : 'FIPE voltou para estimativa automática');
+    } catch (error) {
+      console.error('Erro ao salvar FIPE:', error);
+      Alert.alert('Erro', 'Não foi possível salvar o valor.');
+    }
+  };
+
   const renderVehicleCard = (vehicle: Vehicle) => {
     const tco = findVehicleTco(vehicle.brand, vehicle.model, vehicle.fuelType) || 0;
     const uberLabel = getUberEligibilityLabel(
@@ -250,13 +343,17 @@ export default function Vehicles() {
       vehicle.year
     );
 
+    const fipeOverride = fipeOverrides[vehicle.id];
     const taxInfo = calcularImpostosVeiculo({
       plate: vehicle.plate,
       model: vehicle.model,
       brand: vehicle.brand,
       year: vehicle.year,
       fuelType: vehicle.fuelType,
+      fipeOverride,
     });
+
+    const isBuscarLoading = buscarLoading[vehicle.id];
 
     return (
       <View key={vehicle.id} className="bg-surface rounded-xl p-4 border border-border mb-3">
@@ -295,8 +392,27 @@ export default function Vehicles() {
 
           <View className="mt-3 pt-3 border-t border-border/50">
             <View className="flex-row justify-between items-center text-sm">
-              <Text className="text-textSecondary">FIPE Est.:</Text>
-              <Text className="font-medium text-text">R$ {formatCurrencyCompact(taxInfo.fipeEstimada)}</Text>
+              <Text className="text-textSecondary">
+                {taxInfo.fipeFonte === 'oficial' ? 'FIPE:' : 'FIPE Est.:'}
+              </Text>
+              <View className="flex-row items-center gap-2">
+                <Text className="font-medium text-text">R$ {formatCurrencyCompact(taxInfo.fipeEstimada)}</Text>
+                <TouchableOpacity
+                  onPress={() => handleBuscarFipe(vehicle)}
+                  disabled={isBuscarLoading || !vehicle.brand || !vehicle.model || !vehicle.year}
+                  className="px-2 py-1 rounded border border-slate-300 bg-white"
+                >
+                  <Text className="text-xs font-medium text-slate-700">
+                    {isBuscarLoading ? '...' : 'Buscar'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => handleEditFipePress(vehicle)}
+                  className="px-2 py-1 rounded border border-slate-300 bg-white"
+                >
+                  <Text className="text-xs font-medium text-slate-700">Editar</Text>
+                </TouchableOpacity>
+              </View>
             </View>
             <View className="flex-row justify-between items-center text-sm mt-1">
               <Text className="text-textSecondary">Final Placa:</Text>
@@ -616,6 +732,51 @@ export default function Vehicles() {
     </View>
   );
 
+  const renderEditFipeModal = () => (
+    <Modal visible={editFipeModalVisible} animationType="slide" transparent={true}>
+      <View className="flex-1 bg-black/50 justify-center items-center p-4">
+        <View className="bg-white rounded-xl p-4 w-full max-w-md shadow-xl">
+          <View className="flex-row justify-between items-center mb-4">
+            <Text className="text-lg font-bold text-text">Ajustar FIPE</Text>
+            <TouchableOpacity onPress={() => { setEditFipeModalVisible(false); setEditFipeVehicleId(null); setEditFipeValue(''); }}>
+              <Ionicons name="close" size={24} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+          
+          <Text className="text-sm text-textSecondary mb-3">
+            Digite o valor exato da FIPE (ou deixe vazio para voltar à estimativa automática)
+          </Text>
+          
+          <TextInput
+            value={editFipeValue}
+            onChangeText={(text) => setEditFipeValue(text.replace(/[^0-9.,]/g, '').replace(',', '.'))}
+            placeholder="Ex: 85000 ou 85.000,00"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+            keyboardType="decimal-pad"
+            maxLength={15}
+            placeholderTextColor="#64748B"
+            style={{ color: '#0F172A' }}
+          />
+          
+          <View className="flex-row gap-2 mt-4">
+            <TouchableOpacity
+              onPress={() => { setEditFipeModalVisible(false); setEditFipeVehicleId(null); setEditFipeValue(''); }}
+              className="flex-1 bg-white border border-slate-300 py-3 rounded-lg flex-row items-center justify-center"
+            >
+              <Text className="text-slate-900 font-medium">Cancelar</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={handleSaveEditFipe}
+              className="flex-1 bg-primary py-3 rounded-lg flex-row items-center justify-center"
+            >
+              <Text className="text-white font-medium">Salvar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+
   useEffect(() => {
     if (!user?.id) {
       setVehicles([]);
@@ -688,6 +849,8 @@ export default function Vehicles() {
           )}
         </View>
       </ScrollView>
+      
+      {renderEditFipeModal()}
     </KeyboardAvoidingView>
   );
 }
