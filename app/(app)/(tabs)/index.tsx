@@ -322,7 +322,6 @@ export default function Dashboard() {
       .reduce((sum: number, r: DailyEarning) => sum + (r.kmDriven || 0), 0);
     
     const spendingThisMonth = currentMonthSpending;
-    const netProfit = earningsThisMonth - spendingThisMonth;
     
     let suggestedReserve = 0;
     let reservePerKm = 0;
@@ -341,6 +340,8 @@ export default function Dashboard() {
         }
       }
     }
+    
+    const netProfit = earningsThisMonth - spendingThisMonth - suggestedReserve;
     
     return {
       earnings: earningsThisMonth,
@@ -361,8 +362,6 @@ export default function Dashboard() {
     const totalMaintenance = (maintenanceRecordsList || []).reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
     const totalSpending = totalFuel + totalMaintenance;
     
-    const netProfit = totalEarnings - totalSpending;
-    
     let suggestedReserve = 0;
     let reservePerKm = 0;
     if (tcoData && totalKmDriven > 0) {
@@ -376,6 +375,8 @@ export default function Dashboard() {
         suggestedReserve = totalKm * reservePerKm;
       }
     }
+    
+    const netProfit = totalEarnings - totalSpending - suggestedReserve;
     
     return {
       earnings: totalEarnings,
@@ -533,7 +534,7 @@ export default function Dashboard() {
                     </View>
                     <View className="flex-1 items-center justify-center px-1">
                       <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Lucro Líquido</Text>
-                      <Text className={`text-base font-bold text-center mt-1 ${currentMonthProfit.netProfit >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                      <Text className={`text-base font-bold text-center mt-1 ${currentMonthProfit.netProfit >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
                         {currentMonthProfit.netProfit >= 0 ? '+' : ''}{formatCurrency(currentMonthProfit.netProfit)}
                       </Text>
                     </View>
@@ -547,6 +548,7 @@ export default function Dashboard() {
                           <Text className="text-sm text-emerald-900">
                             {formatNumber(currentMonthProfit.kmDriven)} km × R$ {currentMonthProfit.reservePerKm.toFixed(2).replace('.', ',')}/km
                           </Text>
+                          <Text className="text-xs text-emerald-600 mt-0.5">(já descontada do lucro)</Text>
                         </View>
                       </View>
                       <Text className="text-lg font-bold text-emerald-700">{formatCurrency(currentMonthProfit.suggestedReserve)}</Text>
@@ -568,7 +570,7 @@ export default function Dashboard() {
                     </View>
                     <View className="flex-1 items-center justify-center px-1">
                       <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Lucro Líquido</Text>
-                      <Text className={`text-base font-bold text-center mt-1 ${totalProfit.netProfit >= 0 ? 'text-teal-700' : 'text-red-600'}`}>
+                      <Text className={`text-base font-bold text-center mt-1 ${totalProfit.netProfit >= 0 ? 'text-teal-600' : 'text-red-500'}`}>
                         {totalProfit.netProfit >= 0 ? '+' : ''}{formatCurrency(totalProfit.netProfit)}
                       </Text>
                     </View>
@@ -582,6 +584,7 @@ export default function Dashboard() {
                           <Text className="text-sm text-teal-900">
                             {formatNumber(totalProfit.kmDriven)} km × R$ {totalProfit.reservePerKm.toFixed(2).replace('.', ',')}/km
                           </Text>
+                          <Text className="text-xs text-teal-600 mt-0.5">(já descontada do lucro)</Text>
                         </View>
                       </View>
                       <Text className="text-lg font-bold text-teal-700">{formatCurrency(totalProfit.suggestedReserve)}</Text>
