@@ -26,12 +26,17 @@ import DailyEarning from '@/database/models/DailyEarning';
 import { findVehicleTco } from '@/constants/vehicleCatalog';
 import { exportToCsv } from '@/utils/exportCsv';
 import { detectNearbyGasStation, rememberStationCoords } from '../../../src/utils/gasStationFinder';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
 const FUEL_TYPES_GNV = ['GNV'];
 const FUEL_TYPES_ELECTRIC = ['Elétrico'];
 
 const CRITICAL_DOCUMENT_TYPES = ['Seguro', 'IPVA', 'CRLV', 'Vistoria GNV', 'Licenciamento', 'DPVAT'];
+
+const RECENT_STATIONS_KEY = '@manutcar_recent_stations';
+const FUEL_STATIONS_BY_ID_KEY = '@manutcar_fuel_stations_by_id';
+const MAX_RECENT_STATIONS = 10;
 
 function formatCurrency(value: number): string {
   return (value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -234,7 +239,42 @@ export default function Dashboard() {
   const [savingFuel, setSavingFuel] = useState(false);
   const [detectingStation, setDetectingStation] = useState(false);
   const [stationDetected, setStationDetected] = useState(false);
+  const [recentStations, setRecentStations] = useState<string[]>([]);
   const fuelFormRef = useRef<{ stationInput: TextInput | null }>({ stationInput: null });
+
+  // Load recent stations from AsyncStorage on mount
+  useEffect(() => {
+    const loadRecentStations = async () => {
+      try {
+        const stored = await AsyncStorage.getItem(RECENT_STATIONS_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) {
+            setRecentStations(parsed);
+          }
+        }
+      } catch (error) {
+        console.warn('Erro ao carregar postos recentes:', error);
+      }
+    };
+    loadRecentStations();
+  }, []);
+
+  const saveRecentStations = useCallback(async (stations: string[]) => {
+    try {
+      await AsyncStorage.setItem(RECENT_STATIONS_KEY, JSON.stringify(stations));
+      setRecentStations(stations);
+    } catch (error) {
+      console.warn('Erro ao salvar postos recentes:', error);
+    }
+  }, []);
+
+  const addToRecentStations = useCallback(async (station: string) => {
+    if (!station.trim()) return;
+    const trimmed = station.trim();
+    const updated = [trimmed, ...recentStations.filter(s => s !== trimmed)].slice(0, MAX_RECENT_STATIONS);
+    await saveRecentStations(updated);
+  }, [recentStations, saveRecentStations]);
 
   const vehiclesQuery = useMemo(
     () =>
@@ -787,6 +827,8 @@ export default function Dashboard() {
       // Remember station coords for future offline detection
       if (fuelForm.station.trim()) {
         await rememberStationCoords(fuelForm.station.trim());
+        // Add to recent stations list
+        await addToRecentStations(fuelForm.station.trim());
       }
 
       closeFuelModal();
@@ -811,6 +853,11 @@ export default function Dashboard() {
         setFuelForm((prev) => ({ ...prev, totalCost: (liters * price).toFixed(2) }));
       }
     }
+  };
+
+  const handleRecentStationPress = (station: string) => {
+    setFuelForm((prev) => ({ ...prev, station }));
+    setStationDetected(false);
   };
 
   // ── Early return BELOW all hooks ──
@@ -1335,13 +1382,14 @@ export default function Dashboard() {
                   </TouchableOpacity>
                 </View>
 
+                {/* Posto (Gas Station) Input Section */}
                 <View className="mb-4">
                   <View className="flex-row items-center justify-between mb-1">
-                    <Text className="text-sm font-medium text-text">Posto</Text>
+                    <Text className="text-sm font-medium text-text">Posto (opcional)</Text>
                     {detectingStation && (
                       <View className="flex-row items-center gap-1">
                         <ActivityIndicator size="small" color="#1E3A8A" />
-                        <Text className="text-xs text-primary">Buscando posto via GPS...</Text>
+                        <Text className="text-xs text-primary">Buscando GPS...</Text>
                       </View>
                     )}
                     {stationDetected && !detectingStation && !fuelForm.station && (
@@ -1356,9 +1404,24 @@ export default function Dashboard() {
                     value={fuelForm.station}
                     onChangeText={(v) => handleFuelInputChange('station', v)}
                     className="border border-slate-300 rounded-lg px-3 py-2 bg-white"
-                    placeholder="Ex: Shell, Ipiranga, Posto do Zé..."
+                    placeholder="Ex: Posto Shell, Ipiranga, GNV..."
                     autoCapitalize="words"
                   />
+                  {recentStations.length > 0 && (
+                    <View className="mt-2 flex-row flex-wrap gap-2">
+                      <Text className="text-xs text-textSecondary self-center mr-2">Recentes:</Text>
+                      {recentStations.map((station, index) => (
+                        <TouchableOpacity
+                          key={index}
+                          onPress={() => handleRecentStationPress(station)}
+                          className="bg-slate-100 border border-slate-200 px-3 py-1 rounded-full"
+                          activeOpacity={0.7}
+                        >
+                          <Text className="text-xs text-slate-700">{station}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
                 </View>
 
                 <TouchableOpacity
