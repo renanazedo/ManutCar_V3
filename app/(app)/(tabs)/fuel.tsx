@@ -4,9 +4,11 @@ import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Vehicle from '@/database/models/Vehicle';
 import FuelRecord from '@/database/models/FuelRecord';
+import { detectNearbyGasStation, rememberStationCoords } from '@/src/utils/gasStationFinder';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 type FuelType = 'Flex' | 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Elétrico';
 
@@ -21,6 +23,9 @@ interface RecordUnitConfig {
   unit: string;
   icon: 'cube' | 'flash' | 'water';
 }
+
+const RECENT_STATIONS_KEY = '@manutcar_recent_stations';
+const MAX_RECENT_STATIONS = 10;
 
 export default function Fuel() {
   const database = useDatabase();
@@ -39,9 +44,47 @@ export default function Fuel() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [selectedFuelType, setSelectedFuelType] = useState<FuelType>('Flex');
   const [editingRecord, setEditingRecord] = useState<FuelRecord | null>(null);
+  const [stationName, setStationName] = useState('');
+  const [detectingStation, setDetectingStation] = useState(false);
+  const [stationDetected, setStationDetected] = useState(false);
+  const [recentStations, setRecentStations] = useState<string[]>([]);
   const scrollRef = useRef<ScrollView>(null);
 
   const fuelTypes: readonly FuelType[] = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'];
+
+  // Load recent stations from AsyncStorage on mount
+  useEffect(() => {
+    const loadRecentStations = async () => {
+      try {
+        const stored = await AsyncStorage.getItem(RECENT_STATIONS_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) {
+            setRecentStations(parsed);
+          }
+        }
+      } catch (error) {
+        console.warn('Erro ao carregar postos recentes:', error);
+      }
+    };
+    loadRecentStations();
+  }, []);
+
+  const saveRecentStations = useCallback(async (stations: string[]) => {
+    try {
+      await AsyncStorage.setItem(RECENT_STATIONS_KEY, JSON.stringify(stations));
+      setRecentStations(stations);
+    } catch (error) {
+      console.warn('Erro ao salvar postos recentes:', error);
+    }
+  }, []);
+
+  const addToRecentStations = useCallback(async (station: string) => {
+    if (!station.trim()) return;
+    const trimmed = station.trim();
+    const updated = [trimmed, ...recentStations.filter(s => s !== trimmed)].slice(0, MAX_RECENT_STATIONS);
+    await saveRecentStations(updated);
+  }, [recentStations, saveRecentStations]);
 
   useEffect(() => {
     if (!user?.id) {
@@ -99,9 +142,26 @@ export default function Fuel() {
       setTotalAmount(editingRecord.totalCost.toFixed(2).replace('.', ','));
       setFullTank(editingRecord.isFullTank);
       setSelectedFuelType(editingRecord.fuelType as FuelType);
+      setStationName(editingRecord.stationName || '');
       scrollRef.current?.scrollTo({ y: 0, animated: true });
     }
   }, [editingRecord]);
+
+  // Auto-detect gas station when opening the screen or switching vehicles
+  useEffect(() => {
+    if (selectedVehicle && !editingRecord && !stationName) {
+      setDetectingStation(true);
+      detectNearbyGasStation().then((name) => {
+        setDetectingStation(false);
+        if (name) {
+          setStationName(name);
+          setStationDetected(true);
+        }
+      }).catch(() => {
+        setDetectingStation(false);
+      });
+    }
+  }, [selectedVehicle, editingRecord]);
 
   const parseNumber = (value: string) => {
     return Number(value.replace(',', '.'));
@@ -147,6 +207,8 @@ export default function Fuel() {
     setTotalAmount('');
     setFullTank(true);
     setSelectedFuelType(selectedVehicle?.fuelType as FuelType || 'Flex');
+    setStationName('');
+    setStationDetected(false);
     setEditingRecord(null);
   };
 
@@ -172,6 +234,7 @@ export default function Fuel() {
             record.pricePerLiter = totalAmountValue / volumeValue;
             record.fuelType = selectedFuelType;
             record.isFullTank = fullTank;
+            record.stationName = stationName.trim() || null;
           });
         } else {
           await database.get<FuelRecord>('fuel_records').create((record) => {
@@ -184,7 +247,7 @@ export default function Fuel() {
             record.pricePerLiter = totalAmountValue / volumeValue;
             record.fuelType = selectedFuelType;
             record.isFullTank = fullTank;
-            record.stationName = '';
+            record.stationName = stationName.trim() || null;
             record.notes = '';
           });
         }
@@ -195,6 +258,12 @@ export default function Fuel() {
           });
         }
       });
+
+      // Remember station coords for future offline detection
+      if (stationName.trim()) {
+        await rememberStationCoords(stationName.trim());
+        await addToRecentStations(stationName.trim());
+      }
 
       clearForm();
       void syncNow();
@@ -231,6 +300,11 @@ export default function Fuel() {
       setConfirmDeleteId(record.id);
       setTimeout(() => setConfirmDeleteId(null), 3000);
     }
+  };
+
+  const handleStationSelect = (station: string) => {
+    setStationName(station);
+    setStationDetected(false);
   };
 
   const renderVehicleChips = () => {
@@ -350,6 +424,50 @@ export default function Fuel() {
             <Text className={`font-medium ${fullTank ? 'text-white' : 'text-primary'}`}>Tanque Cheio</Text>
           </TouchableOpacity>
 
+          {/* Posto (Gas Station) Field */}
+          <View className="space-y-2">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-sm font-medium text-textSecondary">Posto (opcional)</Text>
+              {detectingStation && (
+                <View className="flex-row items-center gap-1">
+                  <ActivityIndicator size="small" color="#1E3A8A" />
+                  <Text className="text-xs text-primary">Buscando GPS...</Text>
+                </View>
+              )}
+              {stationDetected && !detectingStation && (
+                <View className="flex-row items-center gap-1 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                  <Ionicons name="checkmark-circle-outline" size={12} color="#059669" />
+                  <Text className="text-xs text-emerald-700">Preenchido automaticamente</Text>
+                </View>
+              )}
+            </View>
+            <TextInput
+              value={stationName}
+              onChangeText={setStationName}
+              className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+              placeholder="Ex: Posto Shell, Ipiranga, GNV..."
+              autoCapitalize="words"
+              maxLength={50}
+              placeholderTextColor="#64748B"
+              style={{ color: '#0F172A' }}
+            />
+            {recentStations.length > 0 && (
+              <View className="flex-row flex-wrap gap-2">
+                <Text className="text-xs text-textSecondary self-center mr-2">Recentes:</Text>
+                {recentStations.map((station, index) => (
+                  <TouchableOpacity
+                    key={index}
+                    onPress={() => handleStationSelect(station)}
+                    className="bg-slate-100 border border-slate-200 px-3 py-1 rounded-full"
+                    activeOpacity={0.7}
+                  >
+                    <Text className="text-xs text-slate-700">{station}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </View>
+
           <View className="flex-row gap-2">
             <TouchableOpacity
               onPress={handleSave}
@@ -453,6 +571,12 @@ export default function Fuel() {
                 <Text className="text-sm text-text">R$ {record.pricePerLiter.toFixed(2).replace('.', ',')}/{recordUnitConfig.unit}</Text>
               </View>
             </View>
+            {record.stationName && (
+              <View className="mt-2 flex-row items-center gap-1">
+                <Ionicons name="location" size={14} color="#1E3A8A" />
+                <Text className="text-sm text-text bg-primary/10 px-2 py-0.5 rounded-full">{record.stationName}</Text>
+              </View>
+            )}
             {record.isFullTank && (
               <View className="mt-2 flex-row items-center gap-1">
                 <Ionicons name="checkmark-circle" size={14} color="#16a34a" />

@@ -25,7 +25,6 @@ import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import DailyEarning from '@/database/models/DailyEarning';
 import { findVehicleTco } from '@/constants/vehicleCatalog';
 import { exportToCsv } from '@/utils/exportCsv';
-import { detectNearbyGasStation, rememberStationCoords } from '../../../src/utils/gasStationFinder';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
@@ -33,10 +32,6 @@ const FUEL_TYPES_GNV = ['GNV'];
 const FUEL_TYPES_ELECTRIC = ['Elétrico'];
 
 const CRITICAL_DOCUMENT_TYPES = ['Seguro', 'IPVA', 'CRLV', 'Vistoria GNV', 'Licenciamento', 'DPVAT'];
-
-const RECENT_STATIONS_KEY = '@manutcar_recent_stations';
-const FUEL_STATIONS_BY_ID_KEY = '@manutcar_fuel_stations_by_id';
-const MAX_RECENT_STATIONS = 10;
 
 function formatCurrency(value: number): string {
   return (value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -222,59 +217,6 @@ export default function Dashboard() {
   const [earningsList, setEarningsList] = useState<DailyEarning[]>([]);
   const [profitMargin, setProfitMargin] = useState(80);
   const [exporting, setExporting] = useState(false);
-
-  // Fuel modal state
-  const [showFuelModal, setShowFuelModal] = useState(false);
-  const [fuelForm, setFuelForm] = useState({
-    date: new Date().toISOString().split('T')[0],
-    odometer: '',
-    liters: '',
-    pricePerLiter: '',
-    totalCost: '',
-    fuelType: 'Flex',
-    isFullTank: true,
-    station: '',
-  });
-  const [fuelFormErrors, setFuelFormErrors] = useState<Record<string, string>>({});
-  const [savingFuel, setSavingFuel] = useState(false);
-  const [detectingStation, setDetectingStation] = useState(false);
-  const [stationDetected, setStationDetected] = useState(false);
-  const [recentStations, setRecentStations] = useState<string[]>([]);
-  const fuelFormRef = useRef<{ stationInput: TextInput | null }>({ stationInput: null });
-
-  // Load recent stations from AsyncStorage on mount
-  useEffect(() => {
-    const loadRecentStations = async () => {
-      try {
-        const stored = await AsyncStorage.getItem(RECENT_STATIONS_KEY);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed)) {
-            setRecentStations(parsed);
-          }
-        }
-      } catch (error) {
-        console.warn('Erro ao carregar postos recentes:', error);
-      }
-    };
-    loadRecentStations();
-  }, []);
-
-  const saveRecentStations = useCallback(async (stations: string[]) => {
-    try {
-      await AsyncStorage.setItem(RECENT_STATIONS_KEY, JSON.stringify(stations));
-      setRecentStations(stations);
-    } catch (error) {
-      console.warn('Erro ao salvar postos recentes:', error);
-    }
-  }, []);
-
-  const addToRecentStations = useCallback(async (station: string) => {
-    if (!station.trim()) return;
-    const trimmed = station.trim();
-    const updated = [trimmed, ...recentStations.filter(s => s !== trimmed)].slice(0, MAX_RECENT_STATIONS);
-    await saveRecentStations(updated);
-  }, [recentStations, saveRecentStations]);
 
   const vehiclesQuery = useMemo(
     () =>
@@ -681,7 +623,7 @@ export default function Dashboard() {
       return;
     }
     const subscription = fuelRecordsQuery.observeWithColumns([
-      'id', 'date', 'odometer', 'liters', 'price_per_liter', 'total_cost', 'fuel_type', 'is_full_tank'
+      'id', 'date', 'odometer', 'liters', 'price_per_liter', 'total_cost', 'fuel_type', 'is_full_tank', 'station_name'
     ]).subscribe(setFuelRecordsList);
     return () => subscription.unsubscribe();
   }, [fuelRecordsQuery]);
@@ -750,114 +692,8 @@ export default function Dashboard() {
 
   const profitMarginOptions = [50, 80, 100];
 
-  // Fuel modal handlers
-  const openFuelModal = useCallback(() => {
-    if (!selectedVehicle) return;
-    setFuelForm({
-      date: new Date().toISOString().split('T')[0],
-      odometer: String(selectedVehicle.currentOdometer || ''),
-      liters: '',
-      pricePerLiter: '',
-      totalCost: '',
-      fuelType: selectedVehicle.fuelType || 'Flex',
-      isFullTank: true,
-      station: '',
-    });
-    setFuelFormErrors({});
-    setStationDetected(false);
-    setShowFuelModal(true);
-
-    // Auto-detect gas station in background
-    setDetectingStation(true);
-    detectNearbyGasStation().then((name) => {
-      setDetectingStation(false);
-      if (name && !fuelForm.station) {
-        setFuelForm((prev) => ({ ...prev, station: name }));
-        setStationDetected(true);
-      }
-    }).catch(() => {
-      setDetectingStation(false);
-    });
-  }, [selectedVehicle, fuelForm.station]);
-
-  const closeFuelModal = useCallback(() => {
-    setShowFuelModal(false);
-  }, []);
-
-  const validateFuelForm = (): boolean => {
-    const errors: Record<string, string> = {};
-    if (!fuelForm.date) errors.date = 'Data é obrigatória';
-    if (!fuelForm.odometer || Number(fuelForm.odometer) <= 0) errors.odometer = 'Km inválido';
-    if (!fuelForm.liters || Number(fuelForm.liters) <= 0) errors.liters = 'Litros inválidos';
-    if (!fuelForm.pricePerLiter || Number(fuelForm.pricePerLiter) <= 0) errors.pricePerLiter = 'Preço inválido';
-    if (!fuelForm.totalCost || Number(fuelForm.totalCost) <= 0) errors.totalCost = 'Total inválido';
-    setFuelFormErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
-  const handleSaveFuel = async () => {
-    if (!selectedVehicle || !validateFuelForm()) return;
-
-    setSavingFuel(true);
-    try {
-      const collection = database.collections.get<FuelRecord>('fuel_records');
-      await database.write(async () => {
-        await collection.create((record) => {
-          record.userId = user!.id;
-          record.vehicleId = selectedVehicle.id;
-          record.date = new Date(fuelForm.date);
-          record.odometer = Number(fuelForm.odometer);
-          record.liters = Number(fuelForm.liters);
-          record.pricePerLiter = Number(fuelForm.pricePerLiter);
-          record.totalCost = Number(fuelForm.totalCost);
-          record.fuelType = fuelForm.fuelType;
-          record.isFullTank = fuelForm.isFullTank;
-          // @ts-ignore - station field needs to be added to FuelRecord model
-          record.station = fuelForm.station.trim() || null;
-        });
-      });
-
-      // Update vehicle odometer
-      await database.write(async () => {
-        selectedVehicle.update((v) => {
-          v.currentOdometer = Number(fuelForm.odometer);
-        });
-      });
-
-      // Remember station coords for future offline detection
-      if (fuelForm.station.trim()) {
-        await rememberStationCoords(fuelForm.station.trim());
-        // Add to recent stations list
-        await addToRecentStations(fuelForm.station.trim());
-      }
-
-      closeFuelModal();
-    } catch (error) {
-      console.error('Erro ao salvar abastecimento:', error);
-      Alert.alert('Erro', 'Não foi possível salvar o abastecimento. Tente novamente.');
-    } finally {
-      setSavingFuel(false);
-    }
-  };
-
-  const handleFuelInputChange = (field: string, value: string) => {
-    setFuelForm((prev) => ({ ...prev, [field]: value }));
-    if (field === 'station') {
-      setStationDetected(false);
-    }
-    // Auto-calculate totalCost when liters or pricePerLiter changes
-    if (field === 'liters' || field === 'pricePerLiter') {
-      const liters = field === 'liters' ? Number(value) : Number(fuelForm.liters);
-      const price = field === 'pricePerLiter' ? Number(value) : Number(fuelForm.pricePerLiter);
-      if (liters > 0 && price > 0) {
-        setFuelForm((prev) => ({ ...prev, totalCost: (liters * price).toFixed(2) }));
-      }
-    }
-  };
-
-  const handleRecentStationPress = (station: string) => {
-    setFuelForm((prev) => ({ ...prev, station }));
-    setStationDetected(false);
+  const handleAddFuel = () => {
+    router.push('/(app)/(tabs)/fuel');
   };
 
   // ── Early return BELOW all hooks ──
@@ -1256,10 +1092,10 @@ export default function Dashboard() {
                 )}
               </View>
 
-              {/* Floating Action Button for Fuel */}
+              {/* Floating Action Button for Fuel - navigates to fuel tab */}
               <View className="absolute bottom-6 right-4">
                 <TouchableOpacity
-                  onPress={openFuelModal}
+                  onPress={handleAddFuel}
                   className="w-14 h-14 rounded-full bg-primary shadow-lg flex-items-center justify-center"
                   activeOpacity={0.8}
                 >
@@ -1270,180 +1106,6 @@ export default function Dashboard() {
           )}
         </>
       )}
-
-      {/* Fuel Modal */}
-      <Modal visible={showFuelModal} animationType="slide" transparent={true} onRequestClose={closeFuelModal}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.modalContainer}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
-        >
-          <TouchableOpacity onPress={closeFuelModal} className="flex-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-            <View className="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl p-4" style={{ maxHeight: '90%' }}>
-              <View className="flex-row items-center justify-between mb-4">
-                <Text className="text-xl font-bold text-text">Novo Abastecimento</Text>
-                <TouchableOpacity onPress={closeFuelModal} className="p-2">
-                  <Ionicons name="close-outline" size={24} color="#9CA3AF" />
-                </TouchableOpacity>
-              </View>
-
-              <ScrollView contentContainerStyle={styles.modalContent}>
-                <View className="mb-3">
-                  <Text className="text-sm font-medium text-text mb-1">Data</Text>
-                  <TextInput
-                    value={fuelForm.date}
-                    onChangeText={(v) => handleFuelInputChange('date', v)}
-                    className="border border-slate-300 rounded-lg px-3 py-2 bg-white"
-                    editable={false}
-                  />
-                </View>
-
-                <View className="mb-3">
-                  <Text className="text-sm font-medium text-text mb-1">Quilometragem</Text>
-                  <TextInput
-                    value={fuelForm.odometer}
-                    onChangeText={(v) => handleFuelInputChange('odometer', v)}
-                    keyboardType="numeric"
-                    className={`border rounded-lg px-3 py-2 bg-white ${fuelFormErrors.odometer ? 'border-red-400' : 'border-slate-300'}`}
-                    placeholder="Ex: 45230"
-                  />
-                  {fuelFormErrors.odometer && <Text className="text-xs text-red-500 mt-1">{fuelFormErrors.odometer}</Text>}
-                </View>
-
-                <View className="grid grid-cols-2 gap-3 mb-3">
-                  <View>
-                    <Text className="text-sm font-medium text-text mb-1">Litros</Text>
-                    <TextInput
-                      value={fuelForm.liters}
-                      onChangeText={(v) => handleFuelInputChange('liters', v)}
-                      keyboardType="decimal-pad"
-                      className={`border rounded-lg px-3 py-2 bg-white ${fuelFormErrors.liters ? 'border-red-400' : 'border-slate-300'}`}
-                      placeholder="Ex: 45.5"
-                    />
-                    {fuelFormErrors.liters && <Text className="text-xs text-red-500 mt-1">{fuelFormErrors.liters}</Text>}
-                  </View>
-                  <View>
-                    <Text className="text-sm font-medium text-text mb-1">Preço / Litro</Text>
-                    <TextInput
-                      value={fuelForm.pricePerLiter}
-                      onChangeText={(v) => handleFuelInputChange('pricePerLiter', v)}
-                      keyboardType="decimal-pad"
-                      className={`border rounded-lg px-3 py-2 bg-white ${fuelFormErrors.pricePerLiter ? 'border-red-400' : 'border-slate-300'}`}
-                      placeholder="Ex: 5.89"
-                    />
-                    {fuelFormErrors.pricePerLiter && <Text className="text-xs text-red-500 mt-1">{fuelFormErrors.pricePerLiter}</Text>}
-                  </View>
-                </View>
-
-                <View className="mb-3">
-                  <Text className="text-sm font-medium text-text mb-1">Total</Text>
-                  <TextInput
-                    value={fuelForm.totalCost}
-                    onChangeText={(v) => handleFuelInputChange('totalCost', v)}
-                    keyboardType="decimal-pad"
-                    className={`border rounded-lg px-3 py-2 bg-white ${fuelFormErrors.totalCost ? 'border-red-400' : 'border-slate-300'}`}
-                    placeholder="Calculado automaticamente"
-                  />
-                  {fuelFormErrors.totalCost && <Text className="text-xs text-red-500 mt-1">{fuelFormErrors.totalCost}</Text>}
-                </View>
-
-                <View className="mb-3">
-                  <Text className="text-sm font-medium text-text mb-1">Tipo de Combustível</Text>
-                  <View className="flex-row gap-2 flex-wrap">
-                    {['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'].map((type) => (
-                      <TouchableOpacity
-                        key={type}
-                        onPress={() => handleFuelInputChange('fuelType', type)}
-                        className={`px-3 py-1.5 rounded-full border text-sm font-medium ${
-                          fuelForm.fuelType === type
-                            ? 'bg-primary border-primary text-white'
-                            : 'bg-white border-slate-300 text-slate-700'
-                        }`}
-                      >
-                        <Text>{type}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-
-                <View className="mb-3 flex-row items-center gap-3">
-                  <TouchableOpacity
-                    onPress={() => handleFuelInputChange('isFullTank', String(!fuelForm.isFullTank))}
-                    className={`flex-row items-center gap-2 ${fuelForm.isFullTank ? 'text-primary' : 'text-slate-500'}`}
-                  >
-                    <View
-                      className={`w-5 h-5 rounded border-2 flex-items-center justify-center ${
-                        fuelForm.isFullTank ? 'bg-primary border-primary' : 'border-slate-300'
-                      }`}
-                    >
-                      {fuelForm.isFullTank && <Ionicons name="checkmark" size={16} color="white" />}
-                    </View>
-                    <Text className="text-sm">Tanque cheio</Text>
-                  </TouchableOpacity>
-                </View>
-
-                {/* Posto (Gas Station) Input Section */}
-                <View className="mb-4">
-                  <View className="flex-row items-center justify-between mb-1">
-                    <Text className="text-sm font-medium text-text">Posto (opcional)</Text>
-                    {detectingStation && (
-                      <View className="flex-row items-center gap-1">
-                        <ActivityIndicator size="small" color="#1E3A8A" />
-                        <Text className="text-xs text-primary">Buscando GPS...</Text>
-                      </View>
-                    )}
-                    {stationDetected && !detectingStation && !fuelForm.station && (
-                      <View className="flex-row items-center gap-1 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-                        <Ionicons name="checkmark-circle-outline" size={12} color="#059669" />
-                        <Text className="text-xs text-emerald-700">Preenchido automaticamente</Text>
-                      </View>
-                    )}
-                  </View>
-                  <TextInput
-                    ref={(el) => { fuelFormRef.current.stationInput = el; }}
-                    value={fuelForm.station}
-                    onChangeText={(v) => handleFuelInputChange('station', v)}
-                    className="border border-slate-300 rounded-lg px-3 py-2 bg-white"
-                    placeholder="Ex: Posto Shell, Ipiranga, GNV..."
-                    autoCapitalize="words"
-                  />
-                  {recentStations.length > 0 && (
-                    <View className="mt-2 flex-row flex-wrap gap-2">
-                      <Text className="text-xs text-textSecondary self-center mr-2">Recentes:</Text>
-                      {recentStations.map((station, index) => (
-                        <TouchableOpacity
-                          key={index}
-                          onPress={() => handleRecentStationPress(station)}
-                          className="bg-slate-100 border border-slate-200 px-3 py-1 rounded-full"
-                          activeOpacity={0.7}
-                        >
-                          <Text className="text-xs text-slate-700">{station}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  )}
-                </View>
-
-                <TouchableOpacity
-                  onPress={handleSaveFuel}
-                  disabled={savingFuel}
-                  className="w-full py-3 rounded-xl bg-primary flex-row items-center justify-center gap-2"
-                >
-                  <Ionicons
-                    name={savingFuel ? 'cloud-download-outline' : 'save-outline'}
-                    size={22}
-                    color="white"
-                    spin={savingFuel}
-                  />
-                  <Text className="font-semibold text-white text-lg">
-                    {savingFuel ? 'Salvando...' : 'Salvar Abastecimento'}
-                  </Text>
-                </TouchableOpacity>
-              </ScrollView>
-            </View>
-          </TouchableOpacity>
-        </KeyboardAvoidingView>
-      </Modal>
     </ScrollView>
   );
 }
@@ -1455,12 +1117,5 @@ const styles = StyleSheet.create({
   chipsContainer: {
     paddingHorizontal: 4,
     gap: 8,
-  },
-  modalContainer: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    paddingBottom: 20,
   },
 });
