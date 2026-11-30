@@ -9,7 +9,17 @@ import { useSync } from '@/contexts/SyncContext';
 import Vehicle from '@/database/models/Vehicle';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 
-const SERVICE_TYPES = ['Óleo', 'Pneu', 'Freio', 'Revisão', 'Outro'] as const;
+const SERVICE_TYPES = [
+  'Óleo',
+  'Pneu',
+  'Freio',
+  'Revisão',
+  'CRLV / Licenciamento',
+  'IPVA',
+  'Seguro',
+  'Vistoria GNV',
+  'Outro'
+] as const;
 type ServiceType = typeof SERVICE_TYPES[number];
 
 function formatCurrency(value: number): string {
@@ -22,6 +32,29 @@ function formatDate(date: Date): string {
 
 function formatNumber(value: number): string {
   return value.toLocaleString('pt-BR');
+}
+
+function getServiceTypeColor(type: ServiceType): string {
+  switch (type) {
+    case 'Óleo':
+      return 'bg-yellow-500';
+    case 'Pneu':
+      return 'bg-gray-500';
+    case 'Freio':
+      return 'bg-red-500';
+    case 'Revisão':
+      return 'bg-blue-500';
+    case 'CRLV / Licenciamento':
+      return 'bg-green-500';
+    case 'IPVA':
+      return 'bg-purple-500';
+    case 'Seguro':
+      return 'bg-indigo-500';
+    case 'Vistoria GNV':
+      return 'bg-orange-500';
+    default:
+      return 'bg-green-500';
+  }
 }
 
 export default function Maintenance() {
@@ -400,7 +433,7 @@ export default function Maintenance() {
                 <TextInput
                   value={formData.totalAmount}
                   onChangeText={value => handleInputChange('totalAmount', value)}
-                  placeholder="Ex: 280,00"
+                  placeholder="Ex: 280,00 (ou 0,00 para apenas registrar)"
                   className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                   keyboardType="decimal-pad"
                   placeholderTextColor="#64748B"
@@ -472,13 +505,7 @@ export default function Maintenance() {
                   <View key={record.id} className="bg-white rounded-lg p-3 border border-slate-200">
                     <View className="flex-row justify-between items-start mb-2">
                       <View className="flex-row items-center gap-2">
-                        <View className={`w-2 h-2 rounded-full ${
-                          record.serviceType === 'Óleo' ? 'bg-yellow-500' :
-                          record.serviceType === 'Pneu' ? 'bg-gray-500' :
-                          record.serviceType === 'Freio' ? 'bg-red-500' :
-                          record.serviceType === 'Revisão' ? 'bg-blue-500' :
-                          'bg-green-500'
-                        }`} />
+                        <View className={`w-2 h-2 rounded-full ${getServiceTypeColor(record.serviceType as ServiceType)}`} />
                         <Text className="font-medium text-text">{record.serviceType}</Text>
                       </View>
                       <View className="flex-row items-center gap-2">
