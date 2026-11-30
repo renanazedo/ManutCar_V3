@@ -1,5 +1,5 @@
 import { View, Text, TouchableOpacity, TextInput, ScrollView, KeyboardAvoidingView, Platform, Alert } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
@@ -68,11 +68,17 @@ function getServiceTypeColor(type: ServiceType): string {
   }
 }
 
+function parseParamValue(value: string | string[] | undefined): string | undefined {
+  if (!value) return undefined;
+  return Array.isArray(value) ? value[0] : value;
+}
+
 export default function Maintenance() {
   const router = useRouter();
   const database = useDatabase();
   const { user } = useAuth();
   const { isOnline, isSyncing, syncNow } = useSync();
+  const localSearchParams = useLocalSearchParams();
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
@@ -80,6 +86,7 @@ export default function Maintenance() {
   const [maintenanceRecords, setMaintenanceRecords] = useState<MaintenanceRecord[]>([]);
   const [editingRecord, setEditingRecord] = useState<MaintenanceRecord | null>(null);
   const scrollRef = useRef<ScrollView>(null);
+  const presetAppliedRef = useRef<string>('');
 
   const [formData, setFormData] = useState({
     serviceType: 'Óleo' as ServiceType,
@@ -164,6 +171,67 @@ export default function Maintenance() {
     }
   }, [editingRecord]);
 
+  useEffect(() => {
+    const vehicleId = parseParamValue(localSearchParams.vehicleId);
+    const presetType = parseParamValue(localSearchParams.presetType) as ServiceType | undefined;
+    const presetAmount = parseParamValue(localSearchParams.presetAmount);
+    const presetDueDate = parseParamValue(localSearchParams.presetDueDate);
+
+    const presetKey = `${vehicleId || ''}-${presetType || ''}-${presetAmount || ''}-${presetDueDate || ''}`;
+    
+    if (!presetType && !presetDueDate) return;
+    if (presetAppliedRef.current === presetKey) return;
+
+    const targetVehicle = vehicleId ? vehicles.find(v => v.id === vehicleId) : vehicles[0];
+    if (!targetVehicle) return;
+
+    const isDocType = presetType && isDocumentCategory(presetType);
+    
+    if (vehicleId && selectedVehicleId !== vehicleId) {
+      setSelectedVehicleId(vehicleId);
+    }
+
+    if (!showForm) {
+      setShowForm(true);
+    }
+
+    setFormData(prev => {
+      const updates: typeof prev = { ...prev };
+      
+      if (presetType && SERVICE_TYPES.includes(presetType)) {
+        updates.serviceType = presetType;
+      }
+      
+      if (presetAmount) {
+        const amount = parseFloat(presetAmount.replace(',', '.'));
+        if (!isNaN(amount) && amount > 0) {
+          updates.totalAmount = amount.toFixed(2).replace('.', ',');
+        }
+      }
+      
+      if (presetDueDate) {
+        updates.dueDate = presetDueDate;
+      }
+
+      if (isDocType) {
+        updates.description = '';
+        updates.odometer = '';
+        updates.nextDueOdometer = '';
+        updates.workshopName = '';
+        updates.installment = '';
+        updates.insuranceNote = '';
+      }
+
+      return updates;
+    });
+
+    presetAppliedRef.current = presetKey;
+    
+    setTimeout(() => {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+    }, 100);
+  }, [localSearchParams.presetType, localSearchParams.presetDueDate, localSearchParams.vehicleId, localSearchParams.presetAmount, vehicles, selectedVehicleId, showForm]);
+
   const selectedVehicle = vehicles.find(v => v.id === selectedVehicleId);
 
   const handleVehicleSelect = (vehicleId: string) => {
@@ -201,6 +269,7 @@ export default function Maintenance() {
     });
     setShowForm(false);
     setEditingRecord(null);
+    presetAppliedRef.current = '';
   };
 
   const validateForm = (): boolean => {
