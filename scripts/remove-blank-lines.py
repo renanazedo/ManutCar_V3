@@ -11,7 +11,7 @@ from pathlib import Path
 
 def remove_blank_lines(input_path: Path, output_path: Path | None = None) -> None:
     """
-    Remove linhas em branco (vazias ou apenas espaços) e linhas que contenham as palavras "entry" ou "git" de um arquivo.
+    Remove linhas em branco (vazias ou apenas espaços) e linhas que contenham as palavras "entry", "git" ou "(.venv)" de um arquivo.
     """
     if not input_path.exists():
         print(f"❌ Arquivo não encontrado: {input_path}")
@@ -22,7 +22,7 @@ def remove_blank_lines(input_path: Path, output_path: Path | None = None) -> Non
     original_lines = content.splitlines()
     
     # Palavras-chave para excluir (case-insensitive)
-    exclude_keywords = ['entry', 'git']
+    exclude_keywords = ['entry', 'git', '(.venv)']
     
     # Filtrar linhas não vazias e que não contenham palavras-chave
     filtered_lines = [
