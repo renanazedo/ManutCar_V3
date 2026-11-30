@@ -7,6 +7,7 @@ import { useSync } from '@/contexts/SyncContext';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Vehicle from '@/database/models/Vehicle';
 import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
+import { calcularImpostosVeiculo } from '../../../src/utils/vehicleTaxes';
 
 export default function Vehicles() {
   const database = useDatabase();
@@ -86,6 +87,10 @@ export default function Vehicles() {
 
   const formatCurrency = (value: number): string => {
     return (value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  };
+
+  const formatCurrencyCompact = (value: number): string => {
+    return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
   const selectedVehicleInfo = useMemo(() => {
@@ -204,6 +209,14 @@ export default function Vehicles() {
       vehicle.year
     );
 
+    const taxInfo = calcularImpostosVeiculo({
+      plate: vehicle.plate,
+      model: vehicle.model,
+      brand: vehicle.brand,
+      year: vehicle.year,
+      fuelType: vehicle.fuelType,
+    });
+
     return (
       <View key={vehicle.id} className="bg-surface rounded-xl p-4 border border-border mb-3">
         <View className="flex-1">
@@ -237,6 +250,33 @@ export default function Vehicles() {
             <View className="w-px-1 h-4 bg-border mx-1" />
             <Ionicons name="car-sport-outline" size={16} color="#1E3A8A" />
             <Text className="text-sm font-medium text-textSecondary">{uberLabel}</Text>
+          </View>
+
+          <View className="mt-3 pt-3 border-t border-border/50">
+            <View className="flex-row justify-between items-center text-sm">
+              <Text className="text-textSecondary">FIPE Est.:</Text>
+              <Text className="font-medium text-text">R$ {formatCurrencyCompact(taxInfo.fipeEstimada)}</Text>
+            </View>
+            <View className="flex-row justify-between items-center text-sm mt-1">
+              <Text className="text-textSecondary">Final Placa:</Text>
+              <Text className="font-medium text-text">{taxInfo.finalPlaca}</Text>
+            </View>
+            <View className="flex-row justify-between items-center text-sm mt-1">
+              <Text className="text-textSecondary">
+                {taxInfo.isentoIpva ? 'IPVA Est.:' : `IPVA Est. (${taxInfo.aliquotaPercentual}%):`}
+              </Text>
+              <Text className="font-medium text-text">
+                {taxInfo.isentoIpva
+                  ? 'Isento (+15 anos)'
+                  : `R$ ${formatCurrencyCompact(taxInfo.ipvaEstimado)} (3x R$ ${formatCurrencyCompact(taxInfo.ipvaParcela3x)})`}
+              </Text>
+            </View>
+            <View className="flex-row justify-between items-center text-sm mt-1">
+              <Text className="text-textSecondary">Venc. Est.:</Text>
+              <Text className="font-medium text-text">
+                IPVA: {taxInfo.vencimentoIpvaEstimado} | CRLV: {taxInfo.vencimentoCrlvEstimado}
+              </Text>
+            </View>
           </View>
 
           <View className="flex-row justify-end gap-2 mt-3 pt-3 border-t border-border">
