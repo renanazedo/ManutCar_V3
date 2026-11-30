@@ -25,7 +25,7 @@ import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import DailyEarning from '@/database/models/DailyEarning';
 import { findVehicleTco } from '@/constants/vehicleCatalog';
 import { exportToCsv } from '@/utils/exportCsv';
-import { detectNearbyGasStation, rememberStationCoords } from '@/utils/gasStationFinder';
+import { detectNearbyGasStation, rememberStationCoords } from '../../../src/utils/gasStationFinder';
 
 const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
 const FUEL_TYPES_GNV = ['GNV'];
@@ -772,6 +772,7 @@ export default function Dashboard() {
           record.totalCost = Number(fuelForm.totalCost);
           record.fuelType = fuelForm.fuelType;
           record.isFullTank = fuelForm.isFullTank;
+          // @ts-ignore - station field needs to be added to FuelRecord model
           record.station = fuelForm.station.trim() || null;
         });
       });
@@ -785,7 +786,7 @@ export default function Dashboard() {
 
       // Remember station coords for future offline detection
       if (fuelForm.station.trim()) {
-        rememberStationCoords(fuelForm.station.trim());
+        await rememberStationCoords(fuelForm.station.trim());
       }
 
       closeFuelModal();

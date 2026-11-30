@@ -59,6 +59,7 @@ function getCurrentPositionWeb(): Promise<{ latitude: number; longitude: number 
 
 async function getCurrentPositionNative(): Promise<{ latitude: number; longitude: number } | null> {
   try {
+    // @ts-ignore - expo-location is optional dependency
     const Location = await import('expo-location').catch(() => null);
     if (!Location) return null;
 
