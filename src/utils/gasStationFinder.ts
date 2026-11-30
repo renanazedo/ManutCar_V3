@@ -33,7 +33,7 @@ interface OverpassResponse {
 }
 
 function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371000; // Earth radius in meters
+  const R = 6371000;
   const toRad = (deg: number) => (deg * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
   const dLon = toRad(lon2 - lon1);
@@ -43,53 +43,29 @@ function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: numbe
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
-function getCurrentPositionWeb(): Promise<{ latitude: number; longitude: number }> {
-  return new Promise((resolve, reject) => {
+function getCurrentPosition(): Promise<{ latitude: number; longitude: number } | null> {
+  return new Promise((resolve) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      reject(new Error('Geolocation not available'));
+      resolve(null);
       return;
     }
+
+    const timeoutId = setTimeout(() => {
+      resolve(null);
+    }, GEOLOCATION_TIMEOUT_MS);
+
     navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
-      (err) => reject(err),
+      (pos) => {
+        clearTimeout(timeoutId);
+        resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+      },
+      () => {
+        clearTimeout(timeoutId);
+        resolve(null);
+      },
       { enableHighAccuracy: true, timeout: GEOLOCATION_TIMEOUT_MS, maximumAge: 10000 }
     );
   });
-}
-
-async function getCurrentPositionNative(): Promise<{ latitude: number; longitude: number } | null> {
-  try {
-    // @ts-ignore - expo-location is optional dependency
-    const Location = await import('expo-location').catch(() => null);
-    if (!Location) return null;
-
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') return null;
-
-    const location = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.High,
-      timeout: GEOLOCATION_TIMEOUT_MS,
-    });
-    return { latitude: location.coords.latitude, longitude: location.coords.longitude };
-  } catch {
-    return null;
-  }
-}
-
-async function getCurrentCoordinates(): Promise<{ latitude: number; longitude: number } | null> {
-  if (Platform.OS === 'web') {
-    try {
-      return await Promise.race([
-        getCurrentPositionWeb(),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Geolocation timeout')), GEOLOCATION_TIMEOUT_MS)
-        ),
-      ]);
-    } catch {
-      return null;
-    }
-  }
-  return getCurrentPositionNative();
 }
 
 async function getSavedStations(): Promise<SavedStation[]> {
@@ -107,7 +83,7 @@ async function saveStations(stations: SavedStation[]): Promise<void> {
   try {
     await AsyncStorage.setItem(SAVED_STATIONS_KEY, JSON.stringify(stations));
   } catch {
-    // Silently ignore storage errors
+    // Silenciosamente ignora erros de storage
   }
 }
 
@@ -178,15 +154,13 @@ async function fetchFromOverpass(lat: number, lon: number): Promise<string | nul
 
 export async function detectNearbyGasStation(): Promise<string | null> {
   try {
-    const coords = await getCurrentCoordinates();
+    const coords = await getCurrentPosition();
     if (!coords) return null;
 
     const savedStations = await getSavedStations();
     const localMatch = findClosestLocalStation(savedStations, coords.latitude, coords.longitude);
     if (localMatch) return localMatch;
 
-    // Only try Overpass if we're likely online (basic check)
-    // We don't want to block, so fire and forget with timeout handled above
     const overpassMatch = await fetchFromOverpass(coords.latitude, coords.longitude);
     return overpassMatch;
   } catch {
@@ -196,25 +170,24 @@ export async function detectNearbyGasStation(): Promise<string | null> {
 
 export async function rememberStationCoords(name: string): Promise<void> {
   try {
-    const coords = await getCurrentCoordinates();
+    const coords = await getCurrentPosition();
     if (!coords) return;
 
     const stations = await getSavedStations();
     const trimmedName = name.trim();
     if (!trimmedName) return;
 
-    // Avoid duplicates (same name within 50m)
     const isDuplicate = stations.some(
-      (s) => s.name.toLowerCase() === trimmedName.toLowerCase() &&
+      (s) =>
+        s.name.toLowerCase() === trimmedName.toLowerCase() &&
         haversineDistance(s.lat, s.lon, coords.latitude, coords.longitude) < 50
     );
     if (isDuplicate) return;
 
     stations.push({ name: trimmedName, lat: coords.latitude, lon: coords.longitude });
-    // Keep only last 50 stations to prevent unbounded growth
     if (stations.length > 50) stations.splice(0, stations.length - 50);
     await saveStations(stations);
   } catch {
-    // Silently ignore all errors
+    // Silenciosamente ignora todos os erros
   }
 }
