@@ -37,3 +37,4 @@ pnpm-debug.log*
 *.tsbuildinfo
 .venv
 .aider*
+estrutura_projeto.txt
