@@ -12,6 +12,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -25,6 +26,7 @@ import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import DailyEarning from '@/database/models/DailyEarning';
 import { findVehicleTco } from '@/constants/vehicleCatalog';
 import { exportToCsv } from '@/utils/exportCsv';
+import { parseManutCarCsv, getCsvTemplateContent, ParsedCsvRow } from '@/utils/csvImporter';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
@@ -217,6 +219,9 @@ export default function Dashboard() {
   const [earningsList, setEarningsList] = useState<DailyEarning[]>([]);
   const [profitMargin, setProfitMargin] = useState(80);
   const [exporting, setExporting] = useState(false);
+  const [importModalVisible, setImportModalVisible] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importing, setImporting] = useState(false);
 
   const vehiclesQuery = useMemo(
     () =>
@@ -690,6 +695,156 @@ export default function Dashboard() {
     }
   };
 
+  const handleDownloadTemplate = () => {
+    const content = getCsvTemplateContent();
+    const filename = 'modelo_manutcar.csv';
+
+    if (Platform.OS === 'web') {
+      const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', filename);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } else {
+      Alert.alert(
+        'Modelo CSV',
+        'No aplicativo móvel, copie o conteúdo abaixo e salve como "modelo_manutcar.csv" no seu dispositivo:\n\n' + content,
+        [
+          { text: 'Copiar', onPress: () => {
+            if (typeof navigator !== 'undefined' && navigator.clipboard) {
+              navigator.clipboard.writeText(content);
+            }
+          }},
+          { text: 'OK' }
+        ]
+      );
+    }
+  };
+
+  const handleImportCsv = () => {
+    if (!selectedVehicle) {
+      Alert.alert(
+        'Nenhum veículo selecionado',
+        'Cadastre e selecione um veículo na aba Garagem antes de importar dados.',
+        [{ text: 'OK' }]
+      );
+      return;
+    }
+
+    if (Platform.OS === 'web') {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.csv,text/csv';
+      input.style.display = 'none';
+      input.onchange = (event) => {
+        const file = (event.target as HTMLInputElement).files?.[0];
+        if (file) {
+          file.text().then(processCsvText).catch(() => {
+            Alert.alert('Erro', 'Não foi possível ler o arquivo.');
+          });
+        }
+        document.body.removeChild(input);
+      };
+      document.body.appendChild(input);
+      input.click();
+    } else {
+      setImportText('');
+      setImportModalVisible(true);
+    }
+  };
+
+  const processCsvText = async (text: string) => {
+    if (!selectedVehicle || !user) return;
+
+    setImporting(true);
+    try {
+      const result = parseManutCarCsv(text);
+      
+      if (result.validRows.length === 0) {
+        Alert.alert(
+          'Nenhum dado válido',
+          result.errors.slice(0, 5).join('\n') || 'O arquivo não contém linhas válidas para importação.',
+          [{ text: 'OK' }]
+        );
+        return;
+      }
+
+      await database.write(async () => {
+        const now = new Date();
+        const userId = user.id;
+        const vehicleId = selectedVehicle.id;
+
+        for (const row of result.validRows) {
+          const date = new Date(row.date);
+          
+          if (row.type === 'fuel') {
+            const liters = row.liters ?? 0;
+            const totalCost = row.totalCost ?? 0;
+            const pricePerLiter = liters > 0 ? totalCost / liters : 0;
+            
+            await database.collections.get<FuelRecord>('fuel_records').create((record) => {
+              record.userId = userId;
+              record.vehicleId = vehicleId;
+              record.date = date;
+              record.odometer = row.odometer ?? 0;
+              record.liters = liters;
+              record.pricePerLiter = pricePerLiter;
+              record.totalCost = totalCost;
+              record.fuelType = row.fuelType ?? 'Gasolina';
+              record.isFullTank = true;
+              record.stationName = row.stationName ?? null;
+              record.notes = '';
+            });
+          } else if (row.type === 'maintenance') {
+            await database.collections.get<MaintenanceRecord>('maintenance_records').create((record) => {
+              record.userId = userId;
+              record.vehicleId = vehicleId;
+              record.date = date;
+              record.odometer = row.odometer ?? 0;
+              record.serviceType = row.category ?? 'Revisao';
+              record.description = row.description ?? '';
+              record.cost = row.totalCost ?? 0;
+              record.workshopName = '';
+              record.nextDueOdometer = 0;
+              record.nextDueDate = null;
+              record.notes = '';
+            });
+          } else if (row.type === 'earning') {
+            await database.collections.get<DailyEarning>('daily_earnings').create((record) => {
+              record.userId = userId;
+              record.vehicleId = vehicleId;
+              record.platform = row.description ?? 'App';
+              record.amount = row.grossAmount ?? 0;
+              record.kmDriven = row.odometer ?? 0;
+              record.date = date;
+              record.notes = row.description ?? '';
+            });
+          }
+        }
+      });
+
+      const errorCount = result.errors.length;
+      Alert.alert(
+        'Importação concluída',
+        `${result.validRows.length} registro${result.validRows.length !== 1 ? 's' : ''} importado${result.validRows.length !== 1 ? 's' : ''} com sucesso.${errorCount > 0 ? `\n${errorCount} linha${errorCount !== 1 ? 's' : ''} ignorada${errorCount !== 1 ? 's' : ''} com erro.` : ''}`,
+        [{ text: 'OK' }]
+      );
+
+      if (Platform.OS !== 'web') {
+        setImportModalVisible(false);
+      }
+    } catch (error) {
+      console.error('Erro ao importar CSV:', error);
+      Alert.alert('Erro', 'Não foi possível importar os dados. Verifique o formato do arquivo.');
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const profitMarginOptions = [50, 80, 100];
 
   // ── Early return BELOW all hooks ──
@@ -1055,7 +1210,7 @@ export default function Dashboard() {
                 </View>
               </View>
 
-              <View className="px-4 pb-6">
+              <View className="px-4 pb-6 space-y-3">
                 <TouchableOpacity
                   onPress={handleExportCsv}
                   disabled={exporting || (fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0 && earningsList.length === 0)}
@@ -1081,12 +1236,97 @@ export default function Dashboard() {
                     {exporting ? 'Exportando...' : 'Exportar Planilha (CSV)'}
                   </Text>
                 </TouchableOpacity>
+
+                <View className="flex-row gap-3">
+                  <TouchableOpacity
+                    onPress={handleDownloadTemplate}
+                    className="flex-1 py-3 rounded-xl border border-border bg-surface flex-row items-center justify-center gap-2"
+                  >
+                    <Ionicons name="document-text-outline" size={22} color="#1E3A8A" />
+                    <Text className="font-medium text-primary">Modelo CSV</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={handleImportCsv}
+                    disabled={importing}
+                    className="flex-1 py-3 rounded-xl border border-border bg-surface flex-row items-center justify-center gap-2"
+                  >
+                    <Ionicons
+                      name={importing ? 'cloud-upload-outline' : 'cloud-upload-outline'}
+                      size={22}
+                      color={importing ? '#9CA3AF' : '#1E3A8A'}
+                      spin={importing}
+                    />
+                    <Text className={`font-medium ${importing ? 'text-textSecondary' : 'text-primary'}`}>
+                      {importing ? 'Importando...' : 'Importar CSV'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
                 {(fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0 && earningsList.length === 0) && (
                   <Text className="text-xs text-textSecondary text-center mt-2">
                     Nenhum lançamento para exportar. Cadastre abastecimentos, manutenções ou ganhos.
                   </Text>
                 )}
               </View>
+
+              {/* Import Modal for Native */}
+              <Modal
+                visible={importModalVisible}
+                animationType="slide"
+                transparent={false}
+                onRequestClose={() => setImportModalVisible(false)}
+              >
+                <KeyboardAvoidingView
+                  behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                  style={{ flex: 1 }}
+                  keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+                >
+                  <View className="flex-1 bg-background">
+                    <View className="p-4 border-b border-border flex-row items-center justify-between">
+                      <Text className="text-lg font-semibold text-text">Importar CSV</Text>
+                      <TouchableOpacity onPress={() => setImportModalVisible(false)}>
+                        <Ionicons name="close-outline" size={28} color="#6B7280" />
+                      </TouchableOpacity>
+                    </View>
+                    <ScrollView className="flex-1 p-4">
+                      <Text className="text-sm text-textSecondary mb-3">
+                        Cole o conteúdo do arquivo CSV abaixo. O formato esperado é o mesmo do modelo.
+                      </Text>
+                      <TextInput
+                        multiline
+                        numberOfLines={15}
+                        value={importText}
+                        onChangeText={setImportText}
+                        placeholder="tipo;data;km;litros;valor;categoria_combustivel;descricao_posto&#10;ABASTECIMENTO;15/11/2026;45200;38,5;225,50;Gasolina;Posto Shell Centro"
+                        className="bg-white border border-slate-300 rounded-lg p-3 text-sm font-mono min-h-[200px] text-text"
+                        placeholderTextColor="#9CA3AF"
+                      />
+                      {result?.errors.length && (
+                        <View className="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg">
+                          <Text className="text-sm font-medium text-red-800 mb-1">Erros encontrados no preview:</Text>
+                          <Text className="text-xs text-red-700">{result.errors.slice(0, 3).join('\n')}</Text>
+                        </View>
+                      )}
+                    </ScrollView>
+                    <View className="p-4 border-t border-border bg-white">
+                      <TouchableOpacity
+                        onPress={() => {
+                          processCsvText(importText);
+                        }}
+                        disabled={importing || !importText.trim()}
+                        className={`w-full py-3 rounded-lg items-center justify-center font-semibold ${
+                          importing || !importText.trim()
+                            ? 'bg-slate-200 text-slate-500'
+                            : 'bg-primary text-white'
+                        }`}
+                      >
+                        <Text>{importing ? 'Importando...' : 'Confirmar Importação'}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </KeyboardAvoidingView>
+              </Modal>
             </>
           )}
         </>
