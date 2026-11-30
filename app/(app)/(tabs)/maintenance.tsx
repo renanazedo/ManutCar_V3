@@ -22,6 +22,17 @@ const SERVICE_TYPES = [
 ] as const;
 type ServiceType = typeof SERVICE_TYPES[number];
 
+const DOCUMENT_CATEGORIES: ServiceType[] = [
+  'CRLV / Licenciamento',
+  'IPVA',
+  'Seguro',
+  'Vistoria GNV'
+];
+
+function isDocumentCategory(type: ServiceType): boolean {
+  return DOCUMENT_CATEGORIES.includes(type);
+}
+
 function formatCurrency(value: number): string {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
@@ -77,6 +88,9 @@ export default function Maintenance() {
     totalAmount: '',
     nextDueOdometer: '',
     workshopName: '',
+    dueDate: '',
+    installment: '',
+    insuranceNote: '',
   });
 
   useEffect(() => {
@@ -119,13 +133,31 @@ export default function Maintenance() {
 
   useEffect(() => {
     if (editingRecord) {
+      const isDoc = isDocumentCategory(editingRecord.serviceType as ServiceType);
+      let dueDateStr = '';
+      let installmentStr = '';
+      let insuranceNoteStr = '';
+
+      if (isDoc && editingRecord.description) {
+        const parts = editingRecord.description.split(' - ');
+        if (parts.length >= 2) {
+          installmentStr = parts[0].replace('Parcela ', '');
+          insuranceNoteStr = parts.slice(1).join(' - ');
+        }
+      }
+
       setFormData({
         serviceType: editingRecord.serviceType as ServiceType,
-        description: editingRecord.description,
-        odometer: String(editingRecord.odometer),
+        description: isDoc ? '' : editingRecord.description,
+        odometer: isDoc ? '' : String(editingRecord.odometer),
         totalAmount: editingRecord.cost.toFixed(2).replace('.', ','),
-        nextDueOdometer: editingRecord.nextDueOdometer > 0 ? String(editingRecord.nextDueOdometer) : '',
-        workshopName: editingRecord.workshopName || '',
+        nextDueOdometer: isDoc ? '' : (editingRecord.nextDueOdometer > 0 ? String(editingRecord.nextDueOdometer) : ''),
+        workshopName: isDoc ? '' : (editingRecord.workshopName || ''),
+        dueDate: isDoc && editingRecord.nextDueDate && editingRecord.nextDueDate.getTime() > 0 
+          ? editingRecord.nextDueDate.toISOString().split('T')[0] 
+          : '',
+        installment: installmentStr,
+        insuranceNote: insuranceNoteStr,
       });
       setShowForm(true);
       scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -163,47 +195,82 @@ export default function Maintenance() {
       totalAmount: '',
       nextDueOdometer: '',
       workshopName: '',
+      dueDate: '',
+      installment: '',
+      insuranceNote: '',
     });
     setShowForm(false);
     setEditingRecord(null);
   };
 
   const validateForm = (): boolean => {
-    if (!formData.description.trim()) {
-      Alert.alert('Atenção', 'Descrição é obrigatória');
-      return false;
-    }
-    const odometer = parseNumber(formData.odometer);
-    if (odometer <= 0) {
-      Alert.alert('Atenção', 'Quilometragem deve ser maior que zero');
-      return false;
-    }
-    const totalAmount = parseCurrency(formData.totalAmount);
-    if (totalAmount < 0) {
-      Alert.alert('Atenção', 'Valor total não pode ser negativo');
-      return false;
+    const isDoc = isDocumentCategory(formData.serviceType);
+    
+    if (isDoc) {
+      if (!formData.dueDate) {
+        Alert.alert('Atenção', 'Data de vencimento é obrigatória para documentos/taxas');
+        return false;
+      }
+      const totalAmount = parseCurrency(formData.totalAmount);
+      if (totalAmount < 0) {
+        Alert.alert('Atenção', 'Valor total não pode ser negativo');
+        return false;
+      }
+    } else {
+      if (!formData.description.trim()) {
+        Alert.alert('Atenção', 'Descrição é obrigatória');
+        return false;
+      }
+      const odometer = parseNumber(formData.odometer);
+      if (odometer <= 0) {
+        Alert.alert('Atenção', 'Quilometragem deve ser maior que zero');
+        return false;
+      }
+      const totalAmount = parseCurrency(formData.totalAmount);
+      if (totalAmount < 0) {
+        Alert.alert('Atenção', 'Valor total não pode ser negativo');
+        return false;
+      }
     }
     return true;
+  };
+
+  const buildDescription = (): string => {
+    const isDoc = isDocumentCategory(formData.serviceType);
+    if (!isDoc) return formData.description.trim();
+    
+    let desc = '';
+    if (formData.installment.trim()) {
+      desc += `Parcela ${formData.installment.trim()}`;
+    }
+    if (formData.insuranceNote.trim()) {
+      if (desc) desc += ' - ';
+      desc += formData.insuranceNote.trim();
+    }
+    return desc || formData.serviceType;
   };
 
   const handleSubmit = async () => {
     if (!validateForm() || !selectedVehicle || !user) return;
 
-    const odometer = parseNumber(formData.odometer);
+    const isDoc = isDocumentCategory(formData.serviceType);
+    const odometer = isDoc ? 0 : parseNumber(formData.odometer);
     const totalAmount = parseCurrency(formData.totalAmount);
-    const nextDueOdometer = formData.nextDueOdometer ? parseNumber(formData.nextDueOdometer) : 0;
+    const nextDueOdometer = isDoc ? 0 : (formData.nextDueOdometer ? parseNumber(formData.nextDueOdometer) : 0);
+    const description = buildDescription();
+    const dueDate = formData.dueDate ? new Date(formData.dueDate + 'T00:00:00') : new Date(0);
 
     try {
       await database.write(async () => {
         if (editingRecord) {
           await editingRecord.update((record: MaintenanceRecord) => {
             record.serviceType = formData.serviceType;
-            record.description = formData.description.trim();
+            record.description = description;
             record.odometer = odometer;
             record.cost = totalAmount;
-            record.workshopName = formData.workshopName.trim();
+            record.workshopName = isDoc ? '' : formData.workshopName.trim();
             record.nextDueOdometer = nextDueOdometer;
-            record.nextDueDate = nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0);
+            record.nextDueDate = isDoc ? dueDate : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
           });
         } else {
           const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
@@ -212,17 +279,17 @@ export default function Maintenance() {
             record.vehicleId = selectedVehicle.id;
             record.date = new Date();
             record.serviceType = formData.serviceType;
-            record.description = formData.description.trim();
+            record.description = description;
             record.odometer = odometer;
             record.cost = totalAmount;
-            record.workshopName = formData.workshopName.trim();
+            record.workshopName = isDoc ? '' : formData.workshopName.trim();
             record.nextDueOdometer = nextDueOdometer;
-            record.nextDueDate = nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0);
+            record.nextDueDate = isDoc ? dueDate : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
             record.notes = '';
           });
         }
 
-        if (odometer > selectedVehicle.currentOdometer) {
+        if (!isDoc && odometer > selectedVehicle.currentOdometer) {
           await selectedVehicle.update((v: Vehicle) => {
             v.currentOdometer = odometer;
           });
@@ -300,6 +367,8 @@ export default function Maintenance() {
     );
   }
 
+  const isDocCategory = selectedVehicle ? isDocumentCategory(formData.serviceType) : false;
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -371,7 +440,21 @@ export default function Maintenance() {
                   {SERVICE_TYPES.map(type => (
                     <TouchableOpacity
                       key={type}
-                      onPress={() => handleInputChange('serviceType', type)}
+                      onPress={() => {
+                        handleInputChange('serviceType', type);
+                        if (isDocumentCategory(type) !== isDocCategory) {
+                          setFormData(prev => ({
+                            ...prev,
+                            description: '',
+                            odometer: '',
+                            nextDueOdometer: '',
+                            workshopName: '',
+                            dueDate: '',
+                            installment: '',
+                            insuranceNote: '',
+                          }));
+                        }
+                      }}
                       className={`px-3 py-1.5 rounded-full border ${
                         formData.serviceType === type
                           ? 'bg-primary border-primary'
@@ -386,73 +469,137 @@ export default function Maintenance() {
                 </View>
               </View>
 
-              <View className="mb-3">
-                <Text className="text-sm font-medium text-textSecondary mb-1">Descrição *</Text>
-                <TextInput
-                  value={formData.description}
-                  onChangeText={value => handleInputChange('description', value)}
-                  placeholder="Ex: Troca de óleo 5W30 + filtro"
-                  className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                  multiline
-                  maxLength={200}
-                  placeholderTextColor="#64748B"
-                  style={{ color: '#0F172A' }}
-                />
-              </View>
+              {isDocCategory ? (
+                <>
+                  <View className="mb-3">
+                    <Text className="text-sm font-medium text-textSecondary mb-1">Valor (R$) *</Text>
+                    <TextInput
+                      value={formData.totalAmount}
+                      onChangeText={value => handleInputChange('totalAmount', value)}
+                      placeholder="Ex: 280,00"
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      keyboardType="decimal-pad"
+                      placeholderTextColor="#64748B"
+                      style={{ color: '#0F172A' }}
+                    />
+                  </View>
 
-              <View className="mb-3">
-                <Text className="text-sm font-medium text-textSecondary mb-1">Oficina / Local (opcional)</Text>
-                <TextInput
-                  value={formData.workshopName}
-                  onChangeText={value => handleInputChange('workshopName', value)}
-                  placeholder="Ex: Auto Center Silva"
-                  className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                  maxLength={100}
-                  placeholderTextColor="#64748B"
-                  style={{ color: '#0F172A' }}
-                />
-              </View>
+                  <View className="mb-3">
+                    <Text className="text-sm font-medium text-textSecondary mb-1">Data de Vencimento *</Text>
+                    <TextInput
+                      value={formData.dueDate}
+                      onChangeText={value => handleInputChange('dueDate', value)}
+                      placeholder="DD/MM/AAAA"
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      keyboardType="numeric"
+                      maxLength={10}
+                      placeholderTextColor="#64748B"
+                      style={{ color: '#0F172A' }}
+                      onFocus={() => {
+                        if (formData.dueDate.length === 2 || formData.dueDate.length === 5) {
+                          handleInputChange('dueDate', formData.dueDate + '/');
+                        }
+                      }}
+                    />
+                  </View>
 
-              <View className="mb-3">
-                <Text className="text-sm font-medium text-textSecondary mb-1">
-                  Quilometragem * (Atual: {formatNumber(selectedVehicle.currentOdometer)} km)
-                </Text>
-                <TextInput
-                  value={formData.odometer}
-                  onChangeText={value => handleInputChange('odometer', value)}
-                  placeholder="Ex: 45000"
-                  className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                  keyboardType="numeric"
-                  placeholderTextColor="#64748B"
-                  style={{ color: '#0F172A' }}
-                />
-              </View>
+                  <View className="mb-3">
+                    <Text className="text-sm font-medium text-textSecondary mb-1">Parcela (opcional)</Text>
+                    <TextInput
+                      value={formData.installment}
+                      onChangeText={value => handleInputChange('installment', value)}
+                      placeholder="Ex: 1/3, 2/10, Cota Unica"
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      maxLength={20}
+                      placeholderTextColor="#64748B"
+                      style={{ color: '#0F172A' }}
+                    />
+                  </View>
 
-              <View className="mb-3">
-                <Text className="text-sm font-medium text-textSecondary mb-1">Valor Total R$ *</Text>
-                <TextInput
-                  value={formData.totalAmount}
-                  onChangeText={value => handleInputChange('totalAmount', value)}
-                  placeholder="Ex: 280,00 (ou 0,00 para apenas registrar)"
-                  className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                  keyboardType="decimal-pad"
-                  placeholderTextColor="#64748B"
-                  style={{ color: '#0F172A' }}
-                />
-              </View>
+                  <View className="mb-3">
+                    <Text className="text-sm font-medium text-textSecondary mb-1">Seguradora / Observação (opcional)</Text>
+                    <TextInput
+                      value={formData.insuranceNote}
+                      onChangeText={value => handleInputChange('insuranceNote', value)}
+                      placeholder="Ex: Allianz, Porto Seguro, Observação..."
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      maxLength={100}
+                      placeholderTextColor="#64748B"
+                      style={{ color: '#0F172A' }}
+                    />
+                  </View>
+                </>
+              ) : (
+                <>
+                  <View className="mb-3">
+                    <Text className="text-sm font-medium text-textSecondary mb-1">Descrição *</Text>
+                    <TextInput
+                      value={formData.description}
+                      onChangeText={value => handleInputChange('description', value)}
+                      placeholder="Ex: Troca de óleo 5W30 + filtro"
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      multiline
+                      maxLength={200}
+                      placeholderTextColor="#64748B"
+                      style={{ color: '#0F172A' }}
+                    />
+                  </View>
 
-              <View className="mb-4">
-                <Text className="text-sm font-medium text-textSecondary mb-1">Próxima troca em Km (opcional)</Text>
-                <TextInput
-                  value={formData.nextDueOdometer}
-                  onChangeText={value => handleInputChange('nextDueOdometer', value)}
-                  placeholder="Ex: 55000"
-                  className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                  keyboardType="numeric"
-                  placeholderTextColor="#64748B"
-                  style={{ color: '#0F172A' }}
-                />
-              </View>
+                  <View className="mb-3">
+                    <Text className="text-sm font-medium text-textSecondary mb-1">Oficina / Local (opcional)</Text>
+                    <TextInput
+                      value={formData.workshopName}
+                      onChangeText={value => handleInputChange('workshopName', value)}
+                      placeholder="Ex: Auto Center Silva"
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      maxLength={100}
+                      placeholderTextColor="#64748B"
+                      style={{ color: '#0F172A' }}
+                    />
+                  </View>
+
+                  <View className="mb-3">
+                    <Text className="text-sm font-medium text-textSecondary mb-1">
+                      Quilometragem * (Atual: {formatNumber(selectedVehicle.currentOdometer)} km)
+                    </Text>
+                    <TextInput
+                      value={formData.odometer}
+                      onChangeText={value => handleInputChange('odometer', value)}
+                      placeholder="Ex: 45000"
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      keyboardType="numeric"
+                      placeholderTextColor="#64748B"
+                      style={{ color: '#0F172A' }}
+                    />
+                  </View>
+
+                  <View className="mb-3">
+                    <Text className="text-sm font-medium text-textSecondary mb-1">Valor Total R$ *</Text>
+                    <TextInput
+                      value={formData.totalAmount}
+                      onChangeText={value => handleInputChange('totalAmount', value)}
+                      placeholder="Ex: 280,00 (ou 0,00 para apenas registrar)"
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      keyboardType="decimal-pad"
+                      placeholderTextColor="#64748B"
+                      style={{ color: '#0F172A' }}
+                    />
+                  </View>
+
+                  <View className="mb-4">
+                    <Text className="text-sm font-medium text-textSecondary mb-1">Próxima troca em Km (opcional)</Text>
+                    <TextInput
+                      value={formData.nextDueOdometer}
+                      onChangeText={value => handleInputChange('nextDueOdometer', value)}
+                      placeholder="Ex: 55000"
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      keyboardType="numeric"
+                      placeholderTextColor="#64748B"
+                      style={{ color: '#0F172A' }}
+                    />
+                  </View>
+                </>
+              )}
 
               <View className="flex-row gap-2">
                 <TouchableOpacity
@@ -538,10 +685,12 @@ export default function Maintenance() {
                         <Ionicons name="calendar-outline" size={14} />
                         <Text>{formatDate(record.date)}</Text>
                       </View>
-                      <View className="flex-row items-center gap-1">
-                        <Ionicons name="speedometer-outline" size={14} />
-                        <Text>{formatNumber(record.odometer)} km</Text>
-                      </View>
+                      {record.odometer > 0 && (
+                        <View className="flex-row items-center gap-1">
+                          <Ionicons name="speedometer-outline" size={14} />
+                          <Text>{formatNumber(record.odometer)} km</Text>
+                        </View>
+                      )}
                       <View className="flex-row items-center gap-1">
                         <Ionicons name="cash-outline" size={14} />
                         <Text>{formatCurrency(record.cost)}</Text>
@@ -553,6 +702,15 @@ export default function Maintenance() {
                         <View className="flex-row items-center gap-1 text-xs text-primary">
                           <Ionicons name="alert-circle-outline" size={14} />
                           <Text>Próxima troca: {formatNumber(record.nextDueOdometer)} km</Text>
+                        </View>
+                      </View>
+                    )}
+
+                    {isDocumentCategory(record.serviceType as ServiceType) && record.nextDueDate && record.nextDueDate.getTime() > 0 && (
+                      <View className="mt-2 pt-2 border-t border-slate-200">
+                        <View className="flex-row items-center gap-1 text-xs text-primary">
+                          <Ionicons name="alert-circle-outline" size={14} />
+                          <Text>Vencimento: {formatDate(record.nextDueDate)}</Text>
                         </View>
                       </View>
                     )}
