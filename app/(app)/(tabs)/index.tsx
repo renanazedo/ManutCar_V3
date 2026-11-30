@@ -1375,7 +1375,7 @@ export default function Dashboard() {
                     {savingFuel ? 'Salvando...' : 'Salvar Abastecimento'}
                   </Text>
                 </TouchableOpacity>
-              </View>
+              </ScrollView>
             </View>
           </TouchableOpacity>
         </KeyboardAvoidingView>
