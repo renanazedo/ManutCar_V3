@@ -58,6 +58,19 @@ function daysUntil(targetDate: Date): number {
   return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 }
 
+function isValidDueDate(date: Date | null | undefined): boolean {
+  if (!date) return false;
+  const time = date.getTime();
+  if (time <= 0) return false;
+  if (time < 946684800000) return false; // antes de 01/01/2000
+  return true;
+}
+
+function isValidDueOdometer(odometer: number | null | undefined): boolean {
+  if (odometer === null || odometer === undefined) return false;
+  return odometer > 0;
+}
+
 export default function Dashboard() {
   const router = useRouter();
   const database = useDatabase();
@@ -143,7 +156,7 @@ export default function Dashboard() {
       return;
     }
     const subscription = maintenanceRecordsQuery.observeWithColumns([
-      'id', 'date', 'odometer', 'cost', 'next_due_odometer', 'next_due_date', 'service_type'
+      'id', 'date', 'odometer', 'cost', 'next_due_odometer', 'next_due_date', 'service_type', 'description'
     ]).subscribe(setMaintenanceRecordsList);
     return () => subscription.unsubscribe();
   }, [maintenanceRecordsQuery]);
@@ -255,7 +268,7 @@ export default function Dashboard() {
   const nextMaintenance = useMemo(() => {
     if (!selectedVehicle) return null;
     const currentOdo = selectedVehicle.currentOdometer || 0;
-    const withDue = (maintenanceRecordsList || []).filter((r: MaintenanceRecord) => r.nextDueOdometer && r.nextDueOdometer > 0);
+    const withDue = (maintenanceRecordsList || []).filter((r: MaintenanceRecord) => isValidDueOdometer(r.nextDueOdometer));
     if (withDue.length === 0) return null;
 
     let closest = withDue[0];
@@ -302,6 +315,7 @@ export default function Dashboard() {
     const alerts: Array<{
       type: string;
       label: string;
+      description?: string;
       status: 'urgent' | 'attention' | 'ok';
       message: string;
       kmDiff?: number;
@@ -317,9 +331,9 @@ export default function Dashboard() {
       let kmDiff: number | undefined;
       let daysDiff: number | undefined;
 
-      // Verificar por KM
-      if (record.nextDueOdometer && record.nextDueOdometer > 0) {
-        kmDiff = record.nextDueOdometer - currentOdo;
+      // Verificar por KM - ignorar se next_due_odometer for null, undefined ou <= 0
+      if (isValidDueOdometer(record.nextDueOdometer)) {
+        kmDiff = (record.nextDueOdometer || 0) - currentOdo;
         if (kmDiff <= 0) {
           kmStatus = 'urgent';
           kmMessage = `Vencido há ${formatNumber(Math.abs(kmDiff))} km`;
@@ -331,8 +345,8 @@ export default function Dashboard() {
         }
       }
 
-      // Verificar por Data
-      if (record.nextDueDate) {
+      // Verificar por Data - ignorar se next_due_date for null, undefined, string vazia, 0, ou anterior a 2000
+      if (isValidDueDate(record.nextDueDate)) {
         const dueDate = new Date(record.nextDueDate);
         daysDiff = daysUntil(dueDate);
         if (daysDiff <= 0) {
@@ -353,6 +367,7 @@ export default function Dashboard() {
         alerts.push({
           type,
           label: type,
+          description: record.description || undefined,
           status: overallStatus,
           message: messages.join(' • '),
           kmDiff,
@@ -635,7 +650,14 @@ export default function Dashboard() {
                             />
                           </View>
                           <View className="flex-1 min-w-0">
-                            <Text className="font-medium text-text">{alert.label}</Text>
+                            <View className="flex-row items-center gap-2 flex-wrap">
+                              <Text className="font-medium text-text">{alert.label}</Text>
+                              {alert.description && (
+                                <Text className="text-xs text-textSecondary bg-slate-100 px-2 py-0.5 rounded">
+                                  {alert.description}
+                                </Text>
+                              )}
+                            </View>
                             <Text className={`text-sm mt-0.5 ${alert.status === 'urgent' ? 'text-red-600' : 'text-amber-700'}`}>
                               {alert.message}
                             </Text>
