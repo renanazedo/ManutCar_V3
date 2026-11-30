@@ -1,5 +1,3 @@
-Crie ou substitua o conteudo do arquivo FASES.md na raiz do projeto com o seguinte texto exato:
-
 # Registro de Fases - ManutCar V3
 
 ## Fase 0: Fundacao e Infraestrutura [CONCLUIDA]
@@ -23,8 +21,9 @@ Crie ou substitua o conteudo do arquivo FASES.md na raiz do projeto com o seguin
 - [x] Indicador visual de status de sincronizacao
 - [x] Console de diagnostico restrito ao parametro ?debug=1
 
-## Fase 3: Lucro Real, Alertas e Producao [PROXIMA ETAPA]
-- [ ] Card de Lucro Liquido Real no Dashboard (Ganhos - Combustivel - Manutencao - TCO)
-- [ ] Alertas visuais de troca de oleo (por km) e vencimentos (CRLV, IPVA, vistoria GNV)
+## Fase 3: Lucro Real, Alertas e Documentacao [EM ANDAMENTO]
+- [x] Card de Lucro Liquido Real no Dashboard (com desconto automatico da Reserva Sugerida TCO)
+- [ ] Corrigir filtro de datas zeradas nos alertas e adaptar campos para IPVA/Seguro/CRLV/GNV
+- [ ] Card de estimativa FIPE, IPVA e vencimento de Licenciamento pela placa na aba Veiculos
 - [ ] Importacao em lote via CSV/Excel
 - [ ] Plano Pro e painel administrativo de metricas
