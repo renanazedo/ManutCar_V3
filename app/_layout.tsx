@@ -38,7 +38,9 @@ function RootLayoutNav() {
       const script = document.createElement('script');
       script.src = 'https://cdn.jsdelivr.net/npm/eruda';
       script.onload = () => {
+        // @ts-ignore - eruda é injetado globalmente pelo script
         if (window.eruda) {
+          // @ts-ignore
           window.eruda.init();
         }
       };
