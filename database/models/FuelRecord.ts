@@ -20,7 +20,7 @@ export default class FuelRecord extends Model {
   @field('total_cost') totalCost!: number;
   @text('fuel_type') fuelType!: string;
   @field('is_full_tank') isFullTank!: boolean;
-  @text('station_name') stationName!: string;
+  @text('station_name') stationName!: string | null;
   @text('notes') notes!: string;
   @readonly @date('created_at') createdAt!: Date;
   @date('updated_at') updatedAt!: Date;
