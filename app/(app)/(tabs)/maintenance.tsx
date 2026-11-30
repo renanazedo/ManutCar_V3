@@ -114,9 +114,20 @@ function toTimestamp(value: unknown): number {
     return isNaN(time) ? 0 : time;
   }
   if (typeof value === 'number') {
-    return isNaN(value) ? 0 : value;
+    if (isNaN(value) || value <= 0) return 0;
+    // WatermelonDB / SQLite armazena timestamps em segundos; converter para ms se < 1e12
+    if (value < 1e12) return value * 1000;
+    return value;
   }
   if (typeof value === 'string') {
+    // String numérica pura (ex: "1704067200" ou "1704067200.123")
+    if (/^\d+(\.\d+)?$/.test(value)) {
+      const num = Number(value);
+      if (isNaN(num) || num <= 0) return 0;
+      if (num < 1e12) return num * 1000;
+      return num;
+    }
+    // String de data ISO ou outro formato parseável
     const parsed = Date.parse(value);
     return isNaN(parsed) ? 0 : parsed;
   }
@@ -193,13 +204,24 @@ export default function Maintenance() {
 
   const endOfToday = getEndOfTodayTimestamp();
   const filteredRecords = useMemo(() => {
+    const mapped = maintenanceRecords.map((record) => ({
+      id: record.id,
+      rawDate: record.date,
+      normalizedMs: toTimestamp(record.date),
+      isFuture: toTimestamp(record.date) > endOfToday,
+    }));
+    console.log('[MaintenanceFilter]', {
+      endOfToday,
+      showFutureInstallments,
+      records: mapped,
+    });
     if (showFutureInstallments) return maintenanceRecords;
     return maintenanceRecords.filter((record) => toTimestamp(record.date) <= endOfToday);
-  }, [maintenanceRecords, showFutureInstallments]);
+  }, [maintenanceRecords, showFutureInstallments, endOfToday]);
 
   const futureRecordsCount = useMemo(
     () => maintenanceRecords.filter((record) => toTimestamp(record.date) > endOfToday).length,
-    [maintenanceRecords]
+    [maintenanceRecords, endOfToday]
   );
 
   const installmentGroup = useMemo(() => {
