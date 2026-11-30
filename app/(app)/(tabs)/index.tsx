@@ -460,9 +460,10 @@ export default function Dashboard() {
 
       // Verificar alertas especiais para documentos críticos (Seguro, IPVA, CRLV, Vistoria GNV, etc.)
       let criticalAlert = null;
+      let criticalDaysDiff: number | undefined;
       if (isValidDueDate(record.nextDueDate)) {
         const dueDate = new Date(record.nextDueDate);
-        const criticalDaysDiff = daysUntil(dueDate);
+        criticalDaysDiff = daysUntil(dueDate);
         criticalAlert = getCriticalDocumentAlert(type, criticalDaysDiff);
       }
 
