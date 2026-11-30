@@ -73,8 +73,7 @@ export async function scheduleDocumentReminder(params: ScheduleDocumentReminderP
               return;
             }
 
-            new window.Notification('ManutCar V3', {
-              title,
+            new window.Notification(title, {
               body,
               icon: '/icon-192.png',
             });
