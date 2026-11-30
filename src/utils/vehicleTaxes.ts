@@ -1,9 +1,13 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 export interface VehicleTaxParams {
   plate?: string;
   model?: string;
   brand?: string;
   year?: number;
   fuelType?: string;
+  vehicleId?: string;
+  fipeOverride?: number;
 }
 
 export interface VehicleTaxResult {
@@ -15,7 +19,10 @@ export interface VehicleTaxResult {
   finalPlaca: string;
   vencimentoIpvaEstimado: string;
   vencimentoCrlvEstimado: string;
+  fipeFonte: 'oficial' | 'estimada';
 }
+
+const STORAGE_PREFIX = '@manutcar:fipe_override:';
 
 function extractFinalPlaca(plate?: string): string {
   if (!plate) return '0';
@@ -46,46 +53,6 @@ function getVencimentoCrlv(finalPlaca: string): string {
   return '31/07';
 }
 
-function getBaseFipeByYear(year: number): number {
-  const currentYear = new Date().getFullYear();
-  const validYear = year && year >= 1990 && year <= currentYear + 1 ? year : 2018;
-
-  if (validYear >= 2024) return 82000;
-  if (validYear >= 2021) return 64000;
-  if (validYear >= 2018) return 48000;
-  if (validYear >= 2015) return 37000;
-  if (validYear >= 2012) return 28000;
-  return 20000;
-}
-
-function getModelMultiplier(model?: string, brand?: string): number {
-  const text = `${brand ?? ''} ${model ?? ''}`.toLowerCase();
-
-  const highEndModels = [
-    'corolla', 'civic', 'compass', 'hr-v', 'creta', 't-cross',
-    'nivus', 'tracker', 'hilux', 'sw4'
-  ];
-  if (highEndModels.some(m => text.includes(m))) return 1.45;
-
-  const midModels = [
-    'stepway', 'duster', 'hb20', 'onix', 'polo', 'virtus',
-    'argo', 'cronos', 'kicks', 'renegade', 'city', 'fit', 'yaris'
-  ];
-  if (midModels.some(m => text.includes(m))) return 1.12;
-
-  const entryModels = [
-    'up', 'mobi', 'kwid', 'uno', 'gol', 'palio', 'celta',
-    'corsa', 'ka', 'march', 'clio', 'sandero', 'logan'
-  ];
-  if (entryModels.some(m => text.includes(m))) return 0.92;
-
-  return 1.0;
-}
-
-function roundToNearestHundred(value: number): number {
-  return Math.round(value / 100) * 100;
-}
-
 function getAliquotaByFuelType(fuelType?: string): number {
   if (!fuelType) return 4;
   const fuel = fuelType.toLowerCase();
@@ -94,8 +61,80 @@ function getAliquotaByFuelType(fuelType?: string): number {
   return 4;
 }
 
+function roundToNearestHundred(value: number): number {
+  return Math.round(value / 100) * 100;
+}
+
+function applyDepreciation(baseValue: number, vehicleAge: number): number {
+  const depreciationRate = 0.065;
+  let value = baseValue;
+  for (let i = 0; i < vehicleAge; i++) {
+    value *= (1 - depreciationRate);
+  }
+  return Math.max(value, 14000);
+}
+
+function getBaseFipeByModel(model?: string, brand?: string): { base: number; isTurbo: boolean } {
+  const text = `${brand ?? ''} ${model ?? ''}`.toLowerCase();
+
+  const entryModels = [
+    'mobi', 'kwid', 'uno', 'celta', 'clio', 'gol 1.0', 'gol g3', 'gol g4',
+    'palio', 'ka 1.0', 'march', 'up!', 'up', 'fox 1.0', 'corsa', 'prisma'
+  ];
+  if (entryModels.some(m => text.includes(m))) return { base: 68000, isTurbo: false };
+
+  const compactTurboModels = [
+    'up tsi', 'up! tsi', 'hb20', 'onix', 'argo', 'sandero', 'logan',
+    'fox', 'etios', 'fiesta', 'c3', '208', 'polo', 'virtus', 'cronos',
+    'yaris', 'city', 'fit', 'versa', 'kicks', 'renegade', 'tracker',
+    't-cross', 'nivus', 'creta', 'hr-v', 'duster', 'stepway'
+  ];
+  if (compactTurboModels.some(m => text.includes(m))) {
+    const isTurbo = text.includes('tsi') || text.includes('turbo') || 
+                    text.includes('1.6') || text.includes('automatico') || 
+                    text.includes('automático');
+    return { base: 84000, isTurbo };
+  }
+
+  const sedanCompactModels = [
+    'onix plus', 'hb20s', 'cronos', 'virtus', 'polo', 'voyage', 'siena',
+    'cobalt', 'versa', 'yaris sedan', 'city sedan', 'fit sedan'
+  ];
+  if (sedanCompactModels.some(m => text.includes(m))) return { base: 96000, isTurbo: false };
+
+  const suvCompactModels = [
+    'corolla', 'civic', 'cruze', 'sentra', 'duster', 'stepway', 'kicks',
+    'renegade', 'tracker', 'creta', 'hr-v', 't-cross', 'nivus', 'compass',
+    'corolla cross', 'corolla xei', 'corolla altis', 'civic touring', 'civic exl'
+  ];
+  if (suvCompactModels.some(m => text.includes(m))) return { base: 132000, isTurbo: false };
+
+  const pickupSuvMediumModels = [
+    'hilux', 'sw4', 'compass', 'toro', 'strada', 'saveiro', 's10', 'ranger',
+    'frontier', 'amarok', 'l200', 'd-max', 'trailblazer', 'everest'
+  ];
+  if (pickupSuvMediumModels.some(m => text.includes(m))) return { base: 155000, isTurbo: false };
+
+  return { base: 82000, isTurbo: false };
+}
+
+function calculateFipeEstimada(model?: string, brand?: string, year?: number): number {
+  const currentYear = new Date().getFullYear();
+  const validYear = year && year >= 1990 && year <= currentYear + 1 ? year : 2018;
+  const vehicleAge = currentYear - validYear;
+
+  const { base, isTurbo } = getBaseFipeByModel(model, brand);
+  let value = applyDepreciation(base, vehicleAge);
+
+  if (isTurbo) {
+    value *= 1.12;
+  }
+
+  return roundToNearestHundred(value);
+}
+
 export function calcularImpostosVeiculo(params: VehicleTaxParams): VehicleTaxResult {
-  const { plate, model, brand, year, fuelType } = params;
+  const { plate, model, brand, year, fuelType, fipeOverride } = params;
 
   const finalPlaca = extractFinalPlaca(plate);
   const vencimentoIpvaEstimado = getVencimentoIpva(finalPlaca);
@@ -105,9 +144,16 @@ export function calcularImpostosVeiculo(params: VehicleTaxParams): VehicleTaxRes
   const validYear = year && year >= 1990 && year <= currentYear + 1 ? year : 2018;
   const idadeVeiculo = currentYear - validYear;
 
-  const baseFipe = getBaseFipeByYear(validYear);
-  const multiplier = getModelMultiplier(model, brand);
-  const fipeEstimada = roundToNearestHundred(baseFipe * multiplier);
+  let fipeEstimada: number;
+  let fipeFonte: 'oficial' | 'estimada';
+
+  if (typeof fipeOverride === 'number' && fipeOverride > 0) {
+    fipeEstimada = fipeOverride;
+    fipeFonte = 'oficial';
+  } else {
+    fipeEstimada = calculateFipeEstimada(model, brand, year);
+    fipeFonte = 'estimada';
+  }
 
   let isentoIpva = false;
   let aliquotaPercentual = 0;
@@ -134,5 +180,119 @@ export function calcularImpostosVeiculo(params: VehicleTaxParams): VehicleTaxRes
     finalPlaca,
     vencimentoIpvaEstimado,
     vencimentoCrlvEstimado,
+    fipeFonte,
   };
+}
+
+export async function getSavedFipe(vehicleId: string): Promise<number | null> {
+  try {
+    const value = await AsyncStorage.getItem(`${STORAGE_PREFIX}${vehicleId}`);
+    if (value === null) return null;
+    const parsed = Number(value);
+    return isNaN(parsed) ? null : parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveFipeOverride(vehicleId: string, valor: number | null): Promise<void> {
+  try {
+    if (valor === null) {
+      await AsyncStorage.removeItem(`${STORAGE_PREFIX}${vehicleId}`);
+    } else {
+      await AsyncStorage.setItem(`${STORAGE_PREFIX}${vehicleId}`, String(valor));
+    }
+  } catch {
+    // Silenciosamente ignora erros de storage
+  }
+}
+
+const BRASIL_API_BASE = 'https://brasilapi.com.br/api/fipe';
+
+async function fetchWithTimeout(url: string, timeoutMs = 5000): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function normalizeText(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function findBestMatch<T extends { nome: string; valor: string }>(
+  items: T[],
+  target: string,
+  key: 'nome' | 'valor' = 'nome'
+): T | null {
+  const normalizedTarget = normalizeText(target);
+  let bestMatch: T | null = null;
+  let bestScore = 0;
+
+  for (const item of items) {
+    const normalizedItem = normalizeText(item[key]);
+    if (normalizedItem === normalizedTarget) return item;
+
+    const targetWords = normalizedTarget.split(' ');
+    const itemWords = normalizedItem.split(' ');
+    let matches = 0;
+    for (const tw of targetWords) {
+      if (itemWords.some(iw => iw.includes(tw) || tw.includes(iw))) matches++;
+    }
+    const score = matches / Math.max(targetWords.length, itemWords.length);
+    if (score > bestScore && score > 0.5) {
+      bestScore = score;
+      bestMatch = item;
+    }
+  }
+  return bestMatch;
+}
+
+export async function buscarFipeBrasilApi(
+  brand: string,
+  model: string,
+  year: number
+): Promise<number | null> {
+  try {
+    const marcasResponse = await fetchWithTimeout(`${BRASIL_API_BASE}/marcas/v1`);
+    if (!marcasResponse.ok) return null;
+    const marcas = await marcasResponse.json();
+
+    const marcaMatch = findBestMatch(marcas, brand);
+    if (!marcaMatch) return null;
+
+    const veiculosResponse = await fetchWithTimeout(
+      `${BRASIL_API_BASE}/veiculos/v1/${marcaMatch.valor}`
+    );
+    if (!veiculosResponse.ok) return null;
+    const veiculos = await veiculosResponse.json();
+
+    const modeloMatch = findBestMatch(veiculos, model);
+    if (!modeloMatch) return null;
+
+    const currentYear = new Date().getFullYear();
+    const targetYear = year && year >= 1990 && year <= currentYear + 1 ? year : currentYear;
+    const yearStr = `${targetYear}-1`;
+
+    const precoResponse = await fetchWithTimeout(
+      `${BRASIL_API_BASE}/preco/v1/${modeloMatch.valor}/${yearStr}`
+    );
+    if (!precoResponse.ok) return null;
+    const precoData = await precoResponse.json();
+
+    const valorStr = precoData.Valor?.replace('R$', '').replace('.', '').replace(',', '.').trim();
+    const valor = parseFloat(valorStr);
+    return isNaN(valor) ? null : valor;
+  } catch {
+    return null;
+  }
 }
