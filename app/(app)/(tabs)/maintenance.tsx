@@ -107,7 +107,6 @@ function getInstallmentNote(type: ServiceType): string {
   return '';
 }
 
-// Safe timestamp helper - handles Date, number, ISO string, null/undefined
 function toTimestamp(value: unknown): number {
   if (value === null || value === undefined) return 0;
   if (value instanceof Date) {
@@ -149,9 +148,6 @@ export default function Maintenance() {
   const [maintenanceRecords, setMaintenanceRecords] = useState<MaintenanceRecord[]>([]);
   const [editingRecord, setEditingRecord] = useState<MaintenanceRecord | null>(null);
   const [showFutureInstallments, setShowFutureInstallments] = useState(false);
-  const scrollRef = useRef<ScrollView>(null);
-  const presetAppliedRef = useRef<string>('');
-
   const [formData, setFormData] = useState({
     serviceType: 'Óleo' as ServiceType,
     description: '',
@@ -163,6 +159,25 @@ export default function Maintenance() {
     installment: '',
     insuranceNote: '',
   });
+
+  const scrollRef = useRef<ScrollView>(null);
+  const presetAppliedRef = useRef<string>('');
+
+  const selectedVehicle = useMemo(
+    () => vehicles.find((v) => v.id === selectedVehicleId) ?? null,
+    [vehicles, selectedVehicleId]
+  );
+
+  const endOfToday = getEndOfTodayTimestamp();
+  const filteredRecords = useMemo(() => {
+    if (showFutureInstallments) return maintenanceRecords;
+    return maintenanceRecords.filter((record) => toTimestamp(record.date) <= endOfToday);
+  }, [maintenanceRecords, showFutureInstallments]);
+
+  const futureRecordsCount = useMemo(
+    () => maintenanceRecords.filter((record) => toTimestamp(record.date) > endOfToday).length,
+    [maintenanceRecords]
+  );
 
   useEffect(() => {
     if (!user) return;
@@ -224,8 +239,8 @@ export default function Maintenance() {
         totalAmount: (editingRecord.cost || 0).toFixed(2).replace('.', ','),
         nextDueOdometer: isDoc ? '' : (editingRecord.nextDueOdometer > 0 ? String(editingRecord.nextDueOdometer) : ''),
         workshopName: isDoc ? '' : (editingRecord.workshopName || ''),
-        dueDate: isDoc && editingRecord.nextDueDate && toTimestamp(editingRecord.nextDueDate) > 0 
-          ? new Date(toTimestamp(editingRecord.nextDueDate)).toISOString().split('T')[0] 
+        dueDate: isDoc && editingRecord.nextDueDate && toTimestamp(editingRecord.nextDueDate) > 0
+          ? new Date(toTimestamp(editingRecord.nextDueDate)).toISOString().split('T')[0]
           : '',
         installment: installmentStr,
         insuranceNote: insuranceNoteStr,
@@ -242,15 +257,15 @@ export default function Maintenance() {
     const presetDueDate = parseParamValue(localSearchParams.presetDueDate);
 
     const presetKey = `${vehicleId || ''}-${presetType || ''}-${presetAmount || ''}-${presetDueDate || ''}`;
-    
+
     if (!presetType && !presetDueDate) return;
     if (presetAppliedRef.current === presetKey) return;
 
-    const targetVehicle = vehicleId ? vehicles.find(v => v.id === vehicleId) : vehicles[0];
+    const targetVehicle = vehicleId ? vehicles.find((v) => v.id === vehicleId) : vehicles[0];
     if (!targetVehicle) return;
 
     const isDocType = presetType && isDocumentCategory(presetType);
-    
+
     if (vehicleId && selectedVehicleId !== vehicleId) {
       setSelectedVehicleId(vehicleId);
     }
@@ -259,20 +274,20 @@ export default function Maintenance() {
       setShowForm(true);
     }
 
-    setFormData(prev => {
+    setFormData((prev) => {
       const updates: typeof prev = { ...prev };
-      
+
       if (presetType && SERVICE_TYPES.includes(presetType)) {
         updates.serviceType = presetType;
       }
-      
+
       if (presetAmount) {
         const amount = parseFloat(presetAmount.replace(',', '.'));
         if (!isNaN(amount) && amount > 0) {
           updates.totalAmount = amount.toFixed(2).replace('.', ',');
         }
       }
-      
+
       if (presetDueDate) {
         updates.dueDate = presetDueDate;
       }
@@ -290,13 +305,42 @@ export default function Maintenance() {
     });
 
     presetAppliedRef.current = presetKey;
-    
+
     setTimeout(() => {
       scrollRef.current?.scrollTo({ y: 0, animated: true });
     }, 100);
   }, [localSearchParams.presetType, localSearchParams.presetDueDate, localSearchParams.vehicleId, localSearchParams.presetAmount, vehicles, selectedVehicleId, showForm]);
 
-  const selectedVehicle = vehicles.find(v => v.id === selectedVehicleId);
+  const isDocCategory = selectedVehicle ? isDocumentCategory(formData.serviceType) : false;
+  const isInstallmentCategory = selectedVehicle ? isInstallmentType(formData.serviceType) : false;
+
+  if (!user) {
+    return (
+      <View className="flex-1 bg-background items-center justify-center">
+        <Text className="text-textSecondary">Carregando...</Text>
+      </View>
+    );
+  }
+
+  if (vehicles.length === 0) {
+    return (
+      <View className="flex-1 bg-background p-4">
+        <View className="bg-surface rounded-xl p-6 border border-border">
+          <Ionicons name="car-outline" size={48} color="#1E3A8A" className="mb-4" />
+          <Text className="text-xl font-bold text-text text-center mb-2">Nenhum veículo cadastrado</Text>
+          <Text className="text-textSecondary text-center mb-6">
+            Cadastre um veículo na aba <Text className="font-bold text-primary">Garagem</Text> para começar a registrar manutenções.
+          </Text>
+          <TouchableOpacity
+            onPress={() => router.push('/(app)/(tabs)/vehicles')}
+            className="bg-primary p-3 rounded-lg shadow-lg"
+          >
+            <Text className="text-white font-medium text-center">Ir para Garagem</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
 
   const handleVehicleSelect = (vehicleId: string) => {
     setSelectedVehicleId(vehicleId);
@@ -304,7 +348,7 @@ export default function Maintenance() {
   };
 
   const handleInputChange = (field: string, value: string) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
+    setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
   const parseCurrency = (value: string): number => {
@@ -338,7 +382,7 @@ export default function Maintenance() {
 
   const validateForm = (): boolean => {
     const isDoc = isDocumentCategory(formData.serviceType);
-    
+
     if (isDoc) {
       if (!formData.dueDate) {
         Alert.alert('Atenção', 'Data de vencimento é obrigatória para documentos/taxas');
@@ -371,7 +415,7 @@ export default function Maintenance() {
   const buildDescription = (installmentInfo?: string): string => {
     const isDoc = isDocumentCategory(formData.serviceType);
     if (!isDoc) return formData.description.trim();
-    
+
     let desc = '';
     if (installmentInfo) {
       desc += installmentInfo;
@@ -413,17 +457,15 @@ export default function Maintenance() {
         } else if (isInstallment && installmentCount > 1) {
           const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
           const baseDescription = formData.insuranceNote.trim();
-          const launchDate = new Date(); // Data de lançamento (hoje)
-          
+          const launchDate = new Date();
+
           for (let i = 1; i <= installmentCount; i++) {
             const installmentLabel = formData.serviceType === 'IPVA' ? `Cota ${i}/${installmentCount}` : `Parcela ${i}/${installmentCount}`;
             const description = baseDescription ? `${installmentLabel} - ${baseDescription}` : installmentLabel;
             const parcelDueDate = addMonths(dueDate, i - 1);
-            
-            // Para a primeira parcela (i === 1), date = data de lançamento (hoje)
-            // Para parcelas futuras (i > 1), date = data de vencimento da parcela
+
             const recordDate = i === 1 ? launchDate : parcelDueDate;
-            
+
             await maintenanceCollection.create((record: MaintenanceRecord) => {
               record.userId = user.id;
               record.vehicleId = selectedVehicle.id;
@@ -504,47 +546,7 @@ export default function Maintenance() {
         },
       ]
     );
-  };
-
-  if (!user) {
-    return (
-      <View className="flex-1 bg-background items-center justify-center">
-        <Text className="text-textSecondary">Carregando...</Text>
-      </View>
-    );
   }
-
-  if (vehicles.length === 0) {
-    return (
-      <View className="flex-1 bg-background p-4">
-        <View className="bg-surface rounded-xl p-6 border border-border">
-          <Ionicons name="car-outline" size={48} color="#1E3A8A" className="mb-4" />
-          <Text className="text-xl font-bold text-text text-center mb-2">Nenhum veículo cadastrado</Text>
-          <Text className="text-textSecondary text-center mb-6">
-            Cadastre um veículo na aba <Text className="font-bold text-primary">Garagem</Text> para começar a registrar manutenções.
-          </Text>
-          <TouchableOpacity
-            onPress={() => router.push('/(app)/(tabs)/vehicles')}
-            className="bg-primary p-3 rounded-lg shadow-lg"
-          >
-            <Text className="text-white font-medium text-center">Ir para Garagem</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    );
-  }
-
-  const isDocCategory = selectedVehicle ? isDocumentCategory(formData.serviceType) : false;
-  const isInstallmentCategory = selectedVehicle ? isInstallmentType(formData.serviceType) : false;
-
-  // Filtrar registros: por padrão ocultar parcelas futuras (date > hoje)
-  const endOfToday = getEndOfTodayTimestamp();
-  const filteredRecords = useMemo(() => {
-    if (showFutureInstallments) return maintenanceRecords;
-    return maintenanceRecords.filter(record => toTimestamp(record.date) <= endOfToday);
-  }, [maintenanceRecords, showFutureInstallments]);
-
-  const futureRecordsCount = maintenanceRecords.filter(record => toTimestamp(record.date) > endOfToday).length;
 
   return (
     <KeyboardAvoidingView
@@ -614,13 +616,13 @@ export default function Maintenance() {
               <View className="mb-3">
                 <Text className="text-sm font-medium text-textSecondary mb-1">Tipo</Text>
                 <View className="flex-row flex-wrap gap-2">
-                  {SERVICE_TYPES.map(type => (
+                  {SERVICE_TYPES.map((type) => (
                     <TouchableOpacity
                       key={type}
                       onPress={() => {
                         handleInputChange('serviceType', type);
                         if (isDocumentCategory(type) !== isDocCategory) {
-                          setFormData(prev => ({
+                          setFormData((prev) => ({
                             ...prev,
                             description: '',
                             odometer: '',
@@ -652,7 +654,7 @@ export default function Maintenance() {
                     <Text className="text-sm font-medium text-textSecondary mb-1">Valor (R$) *</Text>
                     <TextInput
                       value={formData.totalAmount}
-                      onChangeText={value => handleInputChange('totalAmount', value)}
+                      onChangeText={(value) => handleInputChange('totalAmount', value)}
                       placeholder="Ex: 280,00"
                       className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                       keyboardType="decimal-pad"
@@ -665,7 +667,7 @@ export default function Maintenance() {
                     <Text className="text-sm font-medium text-textSecondary mb-1">Data de Vencimento *</Text>
                     <TextInput
                       value={formData.dueDate}
-                      onChangeText={value => handleInputChange('dueDate', value)}
+                      onChangeText={(value) => handleInputChange('dueDate', value)}
                       placeholder="DD/MM/AAAA"
                       className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                       keyboardType="numeric"
@@ -686,7 +688,7 @@ export default function Maintenance() {
                         <Text className="text-sm font-medium text-textSecondary mb-1">Parcelas / Cotas *</Text>
                         <TextInput
                           value={formData.installment}
-                          onChangeText={value => handleInputChange('installment', value)}
+                          onChangeText={(value) => handleInputChange('installment', value)}
                           placeholder="Ex: 3, 6, 10 (máx 12)"
                           className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                           keyboardType="numeric"
@@ -703,7 +705,7 @@ export default function Maintenance() {
                         <Text className="text-sm font-medium text-textSecondary mb-1">Seguradora / Observação (opcional)</Text>
                         <TextInput
                           value={formData.insuranceNote}
-                          onChangeText={value => handleInputChange('insuranceNote', value)}
+                          onChangeText={(value) => handleInputChange('insuranceNote', value)}
                           placeholder="Ex: Allianz, Porto Seguro, Observação..."
                           className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                           maxLength={100}
@@ -720,7 +722,7 @@ export default function Maintenance() {
                         <Text className="text-sm font-medium text-textSecondary mb-1">Parcela (opcional)</Text>
                         <TextInput
                           value={formData.installment}
-                          onChangeText={value => handleInputChange('installment', value)}
+                          onChangeText={(value) => handleInputChange('installment', value)}
                           placeholder="Ex: 1/3, 2/10, Cota Unica"
                           className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                           maxLength={20}
@@ -733,7 +735,7 @@ export default function Maintenance() {
                         <Text className="text-sm font-medium text-textSecondary mb-1">Seguradora / Observação (opcional)</Text>
                         <TextInput
                           value={formData.insuranceNote}
-                          onChangeText={value => handleInputChange('insuranceNote', value)}
+                          onChangeText={(value) => handleInputChange('insuranceNote', value)}
                           placeholder="Ex: Allianz, Porto Seguro, Observação..."
                           className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                           maxLength={100}
@@ -750,7 +752,7 @@ export default function Maintenance() {
                     <Text className="text-sm font-medium text-textSecondary mb-1">Descrição *</Text>
                     <TextInput
                       value={formData.description}
-                      onChangeText={value => handleInputChange('description', value)}
+                      onChangeText={(value) => handleInputChange('description', value)}
                       placeholder="Ex: Troca de óleo 5W30 + filtro"
                       className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                       multiline
@@ -764,7 +766,7 @@ export default function Maintenance() {
                     <Text className="text-sm font-medium text-textSecondary mb-1">Oficina / Local (opcional)</Text>
                     <TextInput
                       value={formData.workshopName}
-                      onChangeText={value => handleInputChange('workshopName', value)}
+                      onChangeText={(value) => handleInputChange('workshopName', value)}
                       placeholder="Ex: Auto Center Silva"
                       className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                       maxLength={100}
@@ -779,7 +781,7 @@ export default function Maintenance() {
                     </Text>
                     <TextInput
                       value={formData.odometer}
-                      onChangeText={value => handleInputChange('odometer', value)}
+                      onChangeText={(value) => handleInputChange('odometer', value)}
                       placeholder="Ex: 45000"
                       className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                       keyboardType="numeric"
@@ -792,7 +794,7 @@ export default function Maintenance() {
                     <Text className="text-sm font-medium text-textSecondary mb-1">Valor Total R$ *</Text>
                     <TextInput
                       value={formData.totalAmount}
-                      onChangeText={value => handleInputChange('totalAmount', value)}
+                      onChangeText={(value) => handleInputChange('totalAmount', value)}
                       placeholder="Ex: 280,00 (ou 0,00 para apenas registrar)"
                       className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                       keyboardType="decimal-pad"
@@ -805,7 +807,7 @@ export default function Maintenance() {
                     <Text className="text-sm font-medium text-textSecondary mb-1">Próxima troca em Km (opcional)</Text>
                     <TextInput
                       value={formData.nextDueOdometer}
-                      onChangeText={value => handleInputChange('nextDueOdometer', value)}
+                      onChangeText={(value) => handleInputChange('nextDueOdometer', value)}
                       placeholder="Ex: 55000"
                       className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                       keyboardType="numeric"

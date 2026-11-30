@@ -25,7 +25,6 @@ const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
 const FUEL_TYPES_GNV = ['GNV'];
 const FUEL_TYPES_ELECTRIC = ['Elétrico'];
 
-// Tipos de documentos críticos que merecem destaque especial
 const CRITICAL_DOCUMENT_TYPES = ['Seguro', 'IPVA', 'CRLV', 'Vistoria GNV', 'Licenciamento', 'DPVAT'];
 
 function formatCurrency(value: number): string {
@@ -65,7 +64,7 @@ function isValidDueDate(date: Date | null | undefined): boolean {
   if (!date) return false;
   const time = date.getTime();
   if (time <= 0) return false;
-  if (time < 946684800000) return false; // antes de 01/01/2000
+  if (time < 946684800000) return false;
   return true;
 }
 
@@ -182,7 +181,6 @@ export default function Dashboard() {
   const [profitMargin, setProfitMargin] = useState(80);
   const [exporting, setExporting] = useState(false);
 
-  // Reactive vehicles query
   const vehiclesQuery = useMemo(
     () =>
       database.collections.get<Vehicle>('vehicles').query(
@@ -193,24 +191,6 @@ export default function Dashboard() {
     [database, user?.id]
   );
 
-  // Subscribe to vehicles
-  useEffect(() => {
-    const subscription = vehiclesQuery.observeWithColumns([
-      'id', 'name', 'brand', 'model', 'plate', 'current_odometer', 'fuel_type'
-    ]).subscribe(setVehiclesList);
-    return () => subscription.unsubscribe();
-  }, [vehiclesQuery]);
-
-  // Auto-select first vehicle
-  useEffect(() => {
-    if (vehiclesList.length > 0 && !selectedVehicleId) {
-      setSelectedVehicleId(vehiclesList[0].id);
-    } else if (vehiclesList.length === 0) {
-      setSelectedVehicleId(null);
-    }
-  }, [vehiclesList, selectedVehicleId]);
-
-  // Reactive fuel records for selected vehicle
   const fuelRecordsQuery = useMemo(() => {
     if (!selectedVehicleId) return null;
     const collection = database.collections.get<FuelRecord>('fuel_records');
@@ -222,19 +202,6 @@ export default function Dashboard() {
     );
   }, [database, selectedVehicleId]);
 
-  // Subscribe to fuel records
-  useEffect(() => {
-    if (!fuelRecordsQuery) {
-      setFuelRecordsList([]);
-      return;
-    }
-    const subscription = fuelRecordsQuery.observeWithColumns([
-      'id', 'date', 'odometer', 'liters', 'price_per_liter', 'total_cost', 'fuel_type', 'is_full_tank'
-    ]).subscribe(setFuelRecordsList);
-    return () => subscription.unsubscribe();
-  }, [fuelRecordsQuery]);
-
-  // Reactive maintenance records for selected vehicle
   const maintenanceRecordsQuery = useMemo(() => {
     if (!selectedVehicleId) return null;
     const collection = database.collections.get<MaintenanceRecord>('maintenance_records');
@@ -246,19 +213,6 @@ export default function Dashboard() {
     );
   }, [database, selectedVehicleId]);
 
-  // Subscribe to maintenance records
-  useEffect(() => {
-    if (!maintenanceRecordsQuery) {
-      setMaintenanceRecordsList([]);
-      return;
-    }
-    const subscription = maintenanceRecordsQuery.observeWithColumns([
-      'id', 'date', 'odometer', 'cost', 'next_due_odometer', 'next_due_date', 'service_type', 'description'
-    ]).subscribe(setMaintenanceRecordsList);
-    return () => subscription.unsubscribe();
-  }, [maintenanceRecordsQuery]);
-
-  // Reactive earnings records for selected vehicle
   const earningsQuery = useMemo(() => {
     if (!selectedVehicleId) return null;
     const collection = database.collections.get<DailyEarning>('daily_earnings');
@@ -270,25 +224,11 @@ export default function Dashboard() {
     );
   }, [database, selectedVehicleId]);
 
-  // Subscribe to earnings
-  useEffect(() => {
-    if (!earningsQuery) {
-      setEarningsList([]);
-      return;
-    }
-    const subscription = earningsQuery.observeWithColumns([
-      'id', 'platform', 'amount', 'km_driven', 'date'
-    ]).subscribe(setEarningsList);
-    return () => subscription.unsubscribe();
-  }, [earningsQuery]);
-
-  // Selected vehicle object
   const selectedVehicle = useMemo(
     () => vehiclesList.find((v: Vehicle) => v.id === selectedVehicleId) ?? null,
     [vehiclesList, selectedVehicleId]
   );
 
-  // Calculations
   const currentMonthSpending = useMemo(() => {
     const fuelThisMonth = (fuelRecordsList || [])
       .filter((r: FuelRecord) => isInCurrentMonth(r.date))
@@ -390,7 +330,6 @@ export default function Dashboard() {
     };
   }, [maintenanceRecordsList, selectedVehicle]);
 
-  // Alertas de Manutenção e Documentos
   const maintenanceAlerts = useMemo(() => {
     if (!selectedVehicle || !maintenanceRecordsList.length) return [];
 
@@ -398,9 +337,8 @@ export default function Dashboard() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    // Agrupar por service_type e pegar o mais recente de cada tipo
     const latestByType = new Map<string, MaintenanceRecord>();
-    
+
     for (const record of maintenanceRecordsList) {
       const type = record.serviceType || 'Manutenção';
       const existing = latestByType.get(type);
@@ -429,7 +367,6 @@ export default function Dashboard() {
       let kmDiff: number | undefined;
       let daysDiff: number | undefined;
 
-      // Verificar por KM - ignorar se next_due_odometer for null, undefined ou <= 0
       if (isValidDueOdometer(record.nextDueOdometer)) {
         kmDiff = (record.nextDueOdometer || 0) - currentOdo;
         if (kmDiff <= 0) {
@@ -443,7 +380,6 @@ export default function Dashboard() {
         }
       }
 
-      // Verificar por Data - ignorar se next_due_date for null, undefined, string vazia, 0, ou anterior a 2000
       if (isValidDueDate(record.nextDueDate)) {
         const dueDate = new Date(record.nextDueDate);
         daysDiff = daysUntil(dueDate);
@@ -458,7 +394,6 @@ export default function Dashboard() {
         }
       }
 
-      // Verificar alertas especiais para documentos críticos (Seguro, IPVA, CRLV, Vistoria GNV, etc.)
       let criticalAlert = null;
       let criticalDaysDiff: number | undefined;
       if (isValidDueDate(record.nextDueDate)) {
@@ -467,7 +402,6 @@ export default function Dashboard() {
         criticalAlert = getCriticalDocumentAlert(type, criticalDaysDiff);
       }
 
-      // Se houver alerta crítico de documento, ele tem prioridade
       if (criticalAlert) {
         alerts.push({
           type,
@@ -483,7 +417,6 @@ export default function Dashboard() {
       }
 
       if (hasAlert) {
-        // Priorizar o mais urgente
         const overallStatus = kmStatus === 'urgent' || dateStatus === 'urgent' ? 'urgent' : 'attention';
         const messages = [kmMessage, dateMessage].filter(Boolean);
         alerts.push({
@@ -499,25 +432,19 @@ export default function Dashboard() {
       }
     }
 
-    // Ordenar: urgentes primeiro, depois por proximidade
-    // Documentos críticos urgentes vêm primeiro
     return alerts.sort((a, b) => {
-      // Críticos urgentes primeiro
       if (a.isCriticalDocument && a.status === 'urgent' && (!b.isCriticalDocument || b.status !== 'urgent')) return -1;
       if (b.isCriticalDocument && b.status === 'urgent' && (!a.isCriticalDocument || a.status !== 'urgent')) return 1;
-      
-      // Depois urgentes normais
+
       if (a.status === 'urgent' && b.status !== 'urgent') return -1;
       if (a.status !== 'urgent' && b.status === 'urgent') return 1;
-      
-      // Se ambos mesmo status, ordenar por kmDiff ou daysDiff menor
+
       const aVal = a.kmDiff ?? a.daysDiff ?? Infinity;
       const bVal = b.kmDiff ?? b.daysDiff ?? Infinity;
       return aVal - bVal;
     });
   }, [maintenanceRecordsList, selectedVehicle]);
 
-  // Chart data
   const chartData = useMemo(() => {
     const fuel = (fuelRecordsList || [])
       .filter((r: FuelRecord) => isInCurrentMonth(r.date))
@@ -535,7 +462,6 @@ export default function Dashboard() {
     };
   }, [fuelRecordsList, maintenanceRecordsList]);
 
-  // TCO Realista + Margem de Lucro
   const tcoData = useMemo(() => {
     if (!selectedVehicle) return null;
 
@@ -557,18 +483,17 @@ export default function Dashboard() {
     };
   }, [selectedVehicle, costPerKm, profitMargin]);
 
-  // Lucro Líquido Real - Mês Atual
   const currentMonthProfit = useMemo(() => {
     const earningsThisMonth = (earningsList || [])
       .filter((r: DailyEarning) => isInCurrentMonth(r.date))
       .reduce((sum: number, r: DailyEarning) => sum + (r.amount || 0), 0);
-    
+
     const kmDrivenThisMonth = (earningsList || [])
       .filter((r: DailyEarning) => isInCurrentMonth(r.date))
       .reduce((sum: number, r: DailyEarning) => sum + (r.kmDriven || 0), 0);
-    
+
     const spendingThisMonth = currentMonthSpending;
-    
+
     let suggestedReserve = 0;
     let reservePerKm = 0;
     if (tcoData && kmDrivenThisMonth > 0) {
@@ -586,9 +511,9 @@ export default function Dashboard() {
         }
       }
     }
-    
+
     const netProfit = earningsThisMonth - spendingThisMonth - suggestedReserve;
-    
+
     return {
       earnings: earningsThisMonth,
       spending: spendingThisMonth,
@@ -599,15 +524,14 @@ export default function Dashboard() {
     };
   }, [earningsList, fuelRecordsList, currentMonthSpending, tcoData]);
 
-  // Lucro Líquido Real - Total (todo o período)
   const totalProfit = useMemo(() => {
     const totalEarnings = (earningsList || []).reduce((sum: number, r: DailyEarning) => sum + (r.amount || 0), 0);
     const totalKmDriven = (earningsList || []).reduce((sum: number, r: DailyEarning) => sum + (r.kmDriven || 0), 0);
-    
+
     const totalFuel = (fuelRecordsList || []).reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
     const totalMaintenance = (maintenanceRecordsList || []).reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
     const totalSpending = totalFuel + totalMaintenance;
-    
+
     let suggestedReserve = 0;
     let reservePerKm = 0;
     if (tcoData && totalKmDriven > 0) {
@@ -621,9 +545,9 @@ export default function Dashboard() {
         suggestedReserve = totalKm * reservePerKm;
       }
     }
-    
+
     const netProfit = totalEarnings - totalSpending - suggestedReserve;
-    
+
     return {
       earnings: totalEarnings,
       spending: totalSpending,
@@ -633,6 +557,54 @@ export default function Dashboard() {
       reservePerKm,
     };
   }, [earningsList, fuelRecordsList, maintenanceRecordsList, tcoData]);
+
+  useEffect(() => {
+    const subscription = vehiclesQuery.observeWithColumns([
+      'id', 'name', 'brand', 'model', 'plate', 'current_odometer', 'fuel_type'
+    ]).subscribe(setVehiclesList);
+    return () => subscription.unsubscribe();
+  }, [vehiclesQuery]);
+
+  useEffect(() => {
+    if (vehiclesList.length > 0 && !selectedVehicleId) {
+      setSelectedVehicleId(vehiclesList[0].id);
+    } else if (vehiclesList.length === 0) {
+      setSelectedVehicleId(null);
+    }
+  }, [vehiclesList, selectedVehicleId]);
+
+  useEffect(() => {
+    if (!fuelRecordsQuery) {
+      setFuelRecordsList([]);
+      return;
+    }
+    const subscription = fuelRecordsQuery.observeWithColumns([
+      'id', 'date', 'odometer', 'liters', 'price_per_liter', 'total_cost', 'fuel_type', 'is_full_tank'
+    ]).subscribe(setFuelRecordsList);
+    return () => subscription.unsubscribe();
+  }, [fuelRecordsQuery]);
+
+  useEffect(() => {
+    if (!maintenanceRecordsQuery) {
+      setMaintenanceRecordsList([]);
+      return;
+    }
+    const subscription = maintenanceRecordsQuery.observeWithColumns([
+      'id', 'date', 'odometer', 'cost', 'next_due_odometer', 'next_due_date', 'service_type', 'description'
+    ]).subscribe(setMaintenanceRecordsList);
+    return () => subscription.unsubscribe();
+  }, [maintenanceRecordsQuery]);
+
+  useEffect(() => {
+    if (!earningsQuery) {
+      setEarningsList([]);
+      return;
+    }
+    const subscription = earningsQuery.observeWithColumns([
+      'id', 'platform', 'amount', 'km_driven', 'date'
+    ]).subscribe(setEarningsList);
+    return () => subscription.unsubscribe();
+  }, [earningsQuery]);
 
   const handleSync = async () => {
     await syncNow();
@@ -648,7 +620,7 @@ export default function Dashboard() {
 
   const handleExportCsv = async () => {
     if (!selectedVehicle) return;
-    
+
     const hasData = (fuelRecordsList?.length || 0) > 0 || (maintenanceRecordsList?.length || 0) > 0 || (earningsList?.length || 0) > 0;
     if (!hasData) {
       Alert.alert(
@@ -686,7 +658,6 @@ export default function Dashboard() {
 
   return (
     <ScrollView className="flex-1 bg-background" contentContainerStyle={styles.content}>
-      {/* Header */}
       <View className="flex-row items-center justify-between p-4 border-b border-border">
         <View className="flex-1">
           <Text className="text-2xl font-bold text-text">Dashboard</Text>
@@ -714,7 +685,6 @@ export default function Dashboard() {
         </View>
       </View>
 
-      {/* Vehicle Selector or Welcome */}
       {vehiclesList.length === 0 ? (
         <View className="m-4 p-6 bg-surface rounded-xl border border-border items-center">
           <Ionicons name="car-outline" size={48} color="#9CA3AF" className="mb-3" />
@@ -728,7 +698,6 @@ export default function Dashboard() {
         </View>
       ) : (
         <>
-          {/* Vehicle Chips */}
           <View className="px-4 py-2">
             <FlatList
               data={vehiclesList}
@@ -759,7 +728,6 @@ export default function Dashboard() {
 
           {selectedVehicle && (
             <>
-              {/* Alertas de Manutenção e Documentos */}
               <View className="m-4">
                 {maintenanceAlerts.length > 0 ? (
                   <View className="bg-surface rounded-xl border border-border overflow-hidden">
@@ -820,14 +788,12 @@ export default function Dashboard() {
                 )}
               </View>
 
-              {/* Lucro Líquido Real Card - DESTAQUE */}
               <View className="m-4 p-4 bg-gradient-to-r from-emerald-50 to-teal-50 rounded-xl border border-emerald-200">
                 <Text className="text-lg font-semibold text-emerald-900 mb-3 flex-row items-center gap-2">
                   <Ionicons name="cash-outline" size={22} color="#059669" />
                   Lucro Líquido Real
                 </Text>
-                
-                {/* Mês Atual */}
+
                 <View className="mb-4 p-3 bg-white rounded-lg border border-emerald-100">
                   <Text className="text-xs font-medium text-emerald-700 uppercase tracking-wider mb-2 text-center">Mês Atual</Text>
                   <View className="flex-row items-stretch justify-between">
@@ -863,7 +829,6 @@ export default function Dashboard() {
                   )}
                 </View>
 
-                {/* Total */}
                 <View className="p-3 bg-white rounded-lg border border-teal-100">
                   <Text className="text-xs font-medium text-teal-700 uppercase tracking-wider mb-2 text-center">Total (Todo Período)</Text>
                   <View className="flex-row items-stretch justify-between">
@@ -900,7 +865,6 @@ export default function Dashboard() {
                 </View>
               </View>
 
-              {/* TCO + Margem Card */}
               {tcoData && (
                 <View className="m-4 p-4 bg-surface rounded-xl border border-border">
                   <View className="flex-row justify-center items-center w-full mb-3">
@@ -949,15 +913,12 @@ export default function Dashboard() {
                 </View>
               )}
 
-              {/* Main Indicators Grid 2x2 */}
               <View className="px-4 pb-4 grid grid-cols-2 gap-3">
-                {/* Gasto no Mês Atual */}
                 <View className="bg-surface p-4 rounded-xl border border-border items-center">
                   <Text className="text-sm text-textSecondary mb-1 text-center">Gasto no Mês Atual</Text>
                   <Text className="text-2xl font-bold text-text text-center">{formatCurrency(currentMonthSpending)}</Text>
                 </View>
 
-                {/* Custo por Km */}
                 <View className="bg-surface p-4 rounded-xl border border-border items-center">
                   <Text className="text-sm text-textSecondary mb-1 text-center">Custo por Km</Text>
                   <Text className="text-2xl font-bold text-text text-center">
@@ -965,7 +926,6 @@ export default function Dashboard() {
                   </Text>
                 </View>
 
-                {/* Consumo Médio */}
                 <View className="bg-surface p-4 rounded-xl border border-border items-center">
                   <Text className="text-sm text-textSecondary mb-1 text-center">Consumo Médio</Text>
                   <View className="space-y-1 items-center">
@@ -992,7 +952,6 @@ export default function Dashboard() {
                   </View>
                 </View>
 
-                {/* Próxima Manutenção */}
                 <View className="bg-surface p-4 rounded-xl border border-border items-center">
                   <Text className="text-sm text-textSecondary mb-1 text-center">Próxima Manutenção</Text>
                   {nextMaintenance ? (
@@ -1007,7 +966,6 @@ export default function Dashboard() {
                 </View>
               </View>
 
-              {/* Chart Section */}
               <View className="px-4 pb-6">
                 <Text className="text-lg font-semibold text-text mb-3 text-center">Comparativo de Gastos (Mês Atual)</Text>
                 <View className="bg-surface p-4 rounded-xl border border-border">
@@ -1018,7 +976,6 @@ export default function Dashboard() {
                     </View>
                   ) : (
                     <View className="space-y-4">
-                      {/* Fuel Bar */}
                       <View>
                         <View className="flex-row justify-between mb-1">
                           <Text className="text-sm font-medium text-text">Abastecimento</Text>
@@ -1034,7 +991,6 @@ export default function Dashboard() {
                         </View>
                       </View>
 
-                      {/* Maintenance Bar */}
                       <View>
                         <View className="flex-row justify-between mb-1">
                           <Text className="text-sm font-medium text-text">Manutenção</Text>
@@ -1054,7 +1010,6 @@ export default function Dashboard() {
                 </View>
               </View>
 
-              {/* Export CSV Button */}
               <View className="px-4 pb-6">
                 <TouchableOpacity
                   onPress={handleExportCsv}
