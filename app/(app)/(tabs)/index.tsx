@@ -692,10 +692,6 @@ export default function Dashboard() {
 
   const profitMarginOptions = [50, 80, 100];
 
-  const handleAddFuel = () => {
-    router.push('/(app)/(tabs)/fuel');
-  };
-
   // ── Early return BELOW all hooks ──
   if (!user) {
     return (
@@ -1090,17 +1086,6 @@ export default function Dashboard() {
                     Nenhum lançamento para exportar. Cadastre abastecimentos, manutenções ou ganhos.
                   </Text>
                 )}
-              </View>
-
-              {/* Floating Action Button for Fuel - navigates to fuel tab */}
-              <View className="absolute bottom-6 right-4">
-                <TouchableOpacity
-                  onPress={handleAddFuel}
-                  className="w-14 h-14 rounded-full bg-primary shadow-lg flex-items-center justify-center"
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="add" size={28} color="white" />
-                </TouchableOpacity>
               </View>
             </>
           )}
