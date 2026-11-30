@@ -44,7 +44,7 @@ export default function Fuel() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [selectedFuelType, setSelectedFuelType] = useState<FuelType>('Flex');
   const [editingRecord, setEditingRecord] = useState<FuelRecord | null>(null);
-  const [stationName, setStationName] = useState('');
+  const [stationName, setStationName] = useState<string>('');
   const [detectingStation, setDetectingStation] = useState(false);
   const [stationDetected, setStationDetected] = useState(false);
   const [recentStations, setRecentStations] = useState<string[]>([]);
@@ -142,7 +142,7 @@ export default function Fuel() {
       setTotalAmount(editingRecord.totalCost.toFixed(2).replace('.', ','));
       setFullTank(editingRecord.isFullTank);
       setSelectedFuelType(editingRecord.fuelType as FuelType);
-      setStationName(editingRecord.stationName || '');
+      setStationName(editingRecord.stationName ?? '');
       scrollRef.current?.scrollTo({ y: 0, animated: true });
     }
   }, [editingRecord]);
@@ -574,7 +574,7 @@ export default function Fuel() {
             {record.stationName && (
               <View className="mt-2 flex-row items-center gap-1">
                 <Ionicons name="location" size={14} color="#1E3A8A" />
-                <Text className="text-sm text-text bg-primary/10 px-2 py-0.5 rounded-full">{record.stationName}</Text>
+                <Text className="text-sm text-text bg-primary/10 px-2 py-0.5 rounded-full">{record.stationName ?? ''}</Text>
               </View>
             )}
             {record.isFullTank && (
