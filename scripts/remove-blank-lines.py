@@ -311,6 +311,12 @@ def main() -> None:
         print(f"❌ Arquivo não encontrado: {input_path}")
         sys.exit(1)
     
+    # Adicionar "error" às palavras-chave se o arquivo for resumo_atividade.md
+    if input_path.name.lower() == 'resumo_atividade.md':
+        if 'error' not in config.keywords:
+            config.keywords.append('error')
+            print(f"🔍 Palavra-chave 'error' adicionada automaticamente para {input_path.name}")
+    
     content = input_path.read_text(encoding='utf-8')
     
     cleaner = MarkdownCleaner(config)
