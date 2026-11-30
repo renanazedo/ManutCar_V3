@@ -7,7 +7,7 @@ import { useSync } from '@/contexts/SyncContext';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Vehicle from '@/database/models/Vehicle';
 import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
-import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeBrasilApi } from '../../../../src/utils/vehicleTaxes';
+import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeBrasilApi } from '../../../src/utils/vehicleTaxes';
 import { useRouter } from 'expo-router';
 
 export default function Vehicles() {
