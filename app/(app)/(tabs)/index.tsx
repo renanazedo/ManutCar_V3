@@ -49,6 +49,15 @@ function isInCurrentMonth(date: Date): boolean {
   return date >= start && date <= end;
 }
 
+function daysUntil(targetDate: Date): number {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(targetDate);
+  target.setHours(0, 0, 0, 0);
+  const diffTime = target.getTime() - today.getTime();
+  return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+}
+
 export default function Dashboard() {
   const router = useRouter();
   const database = useDatabase();
@@ -134,7 +143,7 @@ export default function Dashboard() {
       return;
     }
     const subscription = maintenanceRecordsQuery.observeWithColumns([
-      'id', 'date', 'odometer', 'cost', 'next_due_odometer'
+      'id', 'date', 'odometer', 'cost', 'next_due_odometer', 'next_due_date', 'service_type'
     ]).subscribe(setMaintenanceRecordsList);
     return () => subscription.unsubscribe();
   }, [maintenanceRecordsQuery]);
@@ -269,6 +278,98 @@ export default function Dashboard() {
       record: closest,
       kmDiff: minDiff,
     };
+  }, [maintenanceRecordsList, selectedVehicle]);
+
+  // Alertas de Manutenção e Documentos
+  const maintenanceAlerts = useMemo(() => {
+    if (!selectedVehicle || !maintenanceRecordsList.length) return [];
+
+    const currentOdo = selectedVehicle.currentOdometer || 0;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    // Agrupar por service_type e pegar o mais recente de cada tipo
+    const latestByType = new Map<string, MaintenanceRecord>();
+    
+    for (const record of maintenanceRecordsList) {
+      const type = record.serviceType || 'Manutenção';
+      const existing = latestByType.get(type);
+      if (!existing || new Date(record.date) > new Date(existing.date)) {
+        latestByType.set(type, record);
+      }
+    }
+
+    const alerts: Array<{
+      type: string;
+      label: string;
+      status: 'urgent' | 'attention' | 'ok';
+      message: string;
+      kmDiff?: number;
+      daysDiff?: number;
+    }> = [];
+
+    for (const [type, record] of latestByType.entries()) {
+      let hasAlert = false;
+      let kmStatus: 'urgent' | 'attention' | 'ok' = 'ok';
+      let dateStatus: 'urgent' | 'attention' | 'ok' = 'ok';
+      let kmMessage = '';
+      let dateMessage = '';
+      let kmDiff: number | undefined;
+      let daysDiff: number | undefined;
+
+      // Verificar por KM
+      if (record.nextDueOdometer && record.nextDueOdometer > 0) {
+        kmDiff = record.nextDueOdometer - currentOdo;
+        if (kmDiff <= 0) {
+          kmStatus = 'urgent';
+          kmMessage = `Vencido há ${formatNumber(Math.abs(kmDiff))} km`;
+          hasAlert = true;
+        } else if (kmDiff <= 1000) {
+          kmStatus = 'attention';
+          kmMessage = `Faltam ${formatNumber(kmDiff)} km`;
+          hasAlert = true;
+        }
+      }
+
+      // Verificar por Data
+      if (record.nextDueDate) {
+        const dueDate = new Date(record.nextDueDate);
+        daysDiff = daysUntil(dueDate);
+        if (daysDiff <= 0) {
+          dateStatus = 'urgent';
+          dateMessage = `Vencido há ${Math.abs(daysDiff)} dia${Math.abs(daysDiff) !== 1 ? 's' : ''}`;
+          hasAlert = true;
+        } else if (daysDiff <= 30) {
+          dateStatus = 'attention';
+          dateMessage = `Vence em ${daysDiff} dia${daysDiff !== 1 ? 's' : ''}`;
+          hasAlert = true;
+        }
+      }
+
+      if (hasAlert) {
+        // Priorizar o mais urgente
+        const overallStatus = kmStatus === 'urgent' || dateStatus === 'urgent' ? 'urgent' : 'attention';
+        const messages = [kmMessage, dateMessage].filter(Boolean);
+        alerts.push({
+          type,
+          label: type,
+          status: overallStatus,
+          message: messages.join(' • '),
+          kmDiff,
+          daysDiff,
+        });
+      }
+    }
+
+    // Ordenar: urgentes primeiro, depois por proximidade
+    return alerts.sort((a, b) => {
+      if (a.status === 'urgent' && b.status !== 'urgent') return -1;
+      if (a.status !== 'urgent' && b.status === 'urgent') return 1;
+      // Se ambos mesmo status, ordenar por kmDiff ou daysDiff menor
+      const aVal = a.kmDiff ?? a.daysDiff ?? Infinity;
+      const bVal = b.kmDiff ?? b.daysDiff ?? Infinity;
+      return aVal - bVal;
+    });
   }, [maintenanceRecordsList, selectedVehicle]);
 
   // Chart data
@@ -513,6 +614,54 @@ export default function Dashboard() {
 
           {selectedVehicle && (
             <>
+              {/* Alertas de Manutenção e Documentos */}
+              <View className="m-4">
+                {maintenanceAlerts.length > 0 ? (
+                  <View className="bg-surface rounded-xl border border-border overflow-hidden">
+                    <View className="px-4 py-3 border-b border-border flex-row items-center gap-2 bg-amber-50">
+                      <Ionicons name="alert-circle-outline" size={22} color="#F59E0B" />
+                      <Text className="text-lg font-semibold text-amber-900">Alertas de Manutenção e Documentos</Text>
+                    </View>
+                    <View className="divide-y divide-border">
+                      {maintenanceAlerts.map((alert, index) => (
+                        <View key={`${alert.type}-${index}`} className="px-4 py-3 flex-row items-start gap-3">
+                          <View className={`flex-shrink-0 w-8 h-8 rounded-full flex-items-center justify-center ${
+                            alert.status === 'urgent' ? 'bg-red-100' : 'bg-amber-100'
+                          }`}>
+                            <Ionicons
+                              name={alert.status === 'urgent' ? 'close-circle' : 'alert-circle-outline'}
+                              size={20}
+                              color={alert.status === 'urgent' ? '#DC2626' : '#F59E0B'}
+                            />
+                          </View>
+                          <View className="flex-1 min-w-0">
+                            <Text className="font-medium text-text">{alert.label}</Text>
+                            <Text className={`text-sm mt-0.5 ${alert.status === 'urgent' ? 'text-red-600' : 'text-amber-700'}`}>
+                              {alert.message}
+                            </Text>
+                          </View>
+                          <View className={`px-2 py-1 rounded-full text-xs font-semibold ${
+                            alert.status === 'urgent' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'
+                          }`}>
+                            {alert.status === 'urgent' ? 'Urgente' : 'Atenção'}
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                ) : (
+                  <View className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex-row items-center gap-3">
+                    <View className="w-10 h-10 rounded-full bg-emerald-100 flex-items-center justify-center">
+                      <Ionicons name="checkmark-circle-outline" size={24} color="#059669" />
+                    </View>
+                    <View className="flex-1">
+                      <Text className="font-medium text-emerald-900">Manutenções e documentos em dia</Text>
+                      <Text className="text-sm text-emerald-700 mt-0.5">Nenhum alerta pendente no momento</Text>
+                    </View>
+                  </View>
+                )}
+              </View>
+
               {/* Lucro Líquido Real Card - DESTAQUE */}
               <View className="m-4 p-4 bg-gradient-to-r from-emerald-50 to-teal-50 rounded-xl border border-emerald-200">
                 <Text className="text-lg font-semibold text-emerald-900 mb-3 flex-row items-center gap-2">
