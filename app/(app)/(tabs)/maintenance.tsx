@@ -29,8 +29,14 @@ const DOCUMENT_CATEGORIES: ServiceType[] = [
   'Vistoria GNV'
 ];
 
+const INSTALLMENT_TYPES: ServiceType[] = ['IPVA', 'Seguro'];
+
 function isDocumentCategory(type: ServiceType): boolean {
   return DOCUMENT_CATEGORIES.includes(type);
+}
+
+function isInstallmentType(type: ServiceType): boolean {
+  return INSTALLMENT_TYPES.includes(type);
 }
 
 function formatCurrency(value: number): string {
@@ -71,6 +77,34 @@ function getServiceTypeColor(type: ServiceType): string {
 function parseParamValue(value: string | string[] | undefined): string | undefined {
   if (!value) return undefined;
   return Array.isArray(value) ? value[0] : value;
+}
+
+function parseInstallmentCount(value: string): number {
+  if (!value || !value.trim()) return 1;
+  const cleaned = value.replace(/[^\d]/g, '');
+  const parsed = parseInt(cleaned, 10);
+  if (isNaN(parsed) || parsed < 1) return 1;
+  return Math.min(parsed, 12);
+}
+
+function addMonths(date: Date, months: number): Date {
+  const result = new Date(date);
+  const day = result.getDate();
+  result.setMonth(result.getMonth() + months);
+  if (result.getDate() !== day) {
+    result.setDate(0);
+  }
+  return result;
+}
+
+function getInstallmentNote(type: ServiceType): string {
+  if (type === 'Seguro') {
+    return 'Atraso no seguro pode suspender a cobertura em caso de acidente. Todas as parcelas serão agendadas no alerta.';
+  }
+  if (type === 'IPVA') {
+    return 'IPVA parcelado (ex: 3x). Todas as cotas serão agendadas no alerta para evitar multa e Dívida Ativa.';
+  }
+  return '';
 }
 
 export default function Maintenance() {
@@ -148,7 +182,7 @@ export default function Maintenance() {
       if (isDoc && editingRecord.description) {
         const parts = editingRecord.description.split(' - ');
         if (parts.length >= 2) {
-          installmentStr = parts[0].replace('Parcela ', '');
+          installmentStr = parts[0].replace('Parcela ', '').replace('Cota ', '');
           insuranceNoteStr = parts.slice(1).join(' - ');
         }
       }
@@ -304,12 +338,14 @@ export default function Maintenance() {
     return true;
   };
 
-  const buildDescription = (): string => {
+  const buildDescription = (installmentInfo?: string): string => {
     const isDoc = isDocumentCategory(formData.serviceType);
     if (!isDoc) return formData.description.trim();
     
     let desc = '';
-    if (formData.installment.trim()) {
+    if (installmentInfo) {
+      desc += installmentInfo;
+    } else if (formData.installment.trim()) {
       desc += `Parcela ${formData.installment.trim()}`;
     }
     if (formData.insuranceNote.trim()) {
@@ -323,15 +359,18 @@ export default function Maintenance() {
     if (!validateForm() || !selectedVehicle || !user) return;
 
     const isDoc = isDocumentCategory(formData.serviceType);
+    const isInstallment = isInstallmentType(formData.serviceType);
     const odometer = isDoc ? 0 : parseNumber(formData.odometer);
     const totalAmount = parseCurrency(formData.totalAmount);
     const nextDueOdometer = isDoc ? 0 : (formData.nextDueOdometer ? parseNumber(formData.nextDueOdometer) : 0);
-    const description = buildDescription();
     const dueDate = formData.dueDate ? new Date(formData.dueDate + 'T00:00:00') : new Date(0);
+    const installmentCount = isInstallment ? parseInstallmentCount(formData.installment) : 1;
+    const installmentValue = installmentCount > 1 ? totalAmount / installmentCount : totalAmount;
 
     try {
       await database.write(async () => {
         if (editingRecord) {
+          const description = buildDescription();
           await editingRecord.update((record: MaintenanceRecord) => {
             record.serviceType = formData.serviceType;
             record.description = description;
@@ -341,7 +380,31 @@ export default function Maintenance() {
             record.nextDueOdometer = nextDueOdometer;
             record.nextDueDate = isDoc ? dueDate : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
           });
+        } else if (isInstallment && installmentCount > 1) {
+          const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
+          const baseDescription = formData.insuranceNote.trim();
+          
+          for (let i = 1; i <= installmentCount; i++) {
+            const installmentLabel = formData.serviceType === 'IPVA' ? `Cota ${i}/${installmentCount}` : `Parcela ${i}/${installmentCount}`;
+            const description = baseDescription ? `${installmentLabel} - ${baseDescription}` : installmentLabel;
+            const parcelDueDate = addMonths(dueDate, i - 1);
+            
+            await maintenanceCollection.create((record: MaintenanceRecord) => {
+              record.userId = user.id;
+              record.vehicleId = selectedVehicle.id;
+              record.date = new Date();
+              record.serviceType = formData.serviceType;
+              record.description = description;
+              record.odometer = 0;
+              record.cost = installmentValue;
+              record.workshopName = '';
+              record.nextDueOdometer = 0;
+              record.nextDueDate = parcelDueDate;
+              record.notes = '';
+            });
+          }
         } else {
+          const description = buildDescription();
           const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
           await maintenanceCollection.create((record: MaintenanceRecord) => {
             record.userId = user.id;
@@ -437,6 +500,7 @@ export default function Maintenance() {
   }
 
   const isDocCategory = selectedVehicle ? isDocumentCategory(formData.serviceType) : false;
+  const isInstallmentCategory = selectedVehicle ? isInstallmentType(formData.serviceType) : false;
 
   return (
     <KeyboardAvoidingView
@@ -572,31 +636,69 @@ export default function Maintenance() {
                     />
                   </View>
 
-                  <View className="mb-3">
-                    <Text className="text-sm font-medium text-textSecondary mb-1">Parcela (opcional)</Text>
-                    <TextInput
-                      value={formData.installment}
-                      onChangeText={value => handleInputChange('installment', value)}
-                      placeholder="Ex: 1/3, 2/10, Cota Unica"
-                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                      maxLength={20}
-                      placeholderTextColor="#64748B"
-                      style={{ color: '#0F172A' }}
-                    />
-                  </View>
+                  {isInstallmentCategory && (
+                    <>
+                      <View className="mb-3">
+                        <Text className="text-sm font-medium text-textSecondary mb-1">Parcelas / Cotas *</Text>
+                        <TextInput
+                          value={formData.installment}
+                          onChangeText={value => handleInputChange('installment', value)}
+                          placeholder="Ex: 3, 6, 10 (máx 12)"
+                          className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                          keyboardType="numeric"
+                          maxLength={2}
+                          placeholderTextColor="#64748B"
+                          style={{ color: '#0F172A' }}
+                        />
+                        <Text className="text-xs text-textSecondary mt-1">
+                          {getInstallmentNote(formData.serviceType)}
+                        </Text>
+                      </View>
 
-                  <View className="mb-3">
-                    <Text className="text-sm font-medium text-textSecondary mb-1">Seguradora / Observação (opcional)</Text>
-                    <TextInput
-                      value={formData.insuranceNote}
-                      onChangeText={value => handleInputChange('insuranceNote', value)}
-                      placeholder="Ex: Allianz, Porto Seguro, Observação..."
-                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                      maxLength={100}
-                      placeholderTextColor="#64748B"
-                      style={{ color: '#0F172A' }}
-                    />
-                  </View>
+                      <View className="mb-3">
+                        <Text className="text-sm font-medium text-textSecondary mb-1">Seguradora / Observação (opcional)</Text>
+                        <TextInput
+                          value={formData.insuranceNote}
+                          onChangeText={value => handleInputChange('insuranceNote', value)}
+                          placeholder="Ex: Allianz, Porto Seguro, Observação..."
+                          className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                          maxLength={100}
+                          placeholderTextColor="#64748B"
+                          style={{ color: '#0F172A' }}
+                        />
+                      </View>
+                    </>
+                  )}
+
+                  {!isInstallmentCategory && (
+                    <>
+                      <View className="mb-3">
+                        <Text className="text-sm font-medium text-textSecondary mb-1">Parcela (opcional)</Text>
+                        <TextInput
+                          value={formData.installment}
+                          onChangeText={value => handleInputChange('installment', value)}
+                          placeholder="Ex: 1/3, 2/10, Cota Unica"
+                          className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                          maxLength={20}
+                          placeholderTextColor="#64748B"
+                          style={{ color: '#0F172A' }}
+                        />
+                      </View>
+
+                      <View className="mb-3">
+                        <Text className="text-sm font-medium text-textSecondary mb-1">Seguradora / Observação (opcional)</Text>
+                        <TextInput
+                          value={formData.insuranceNote}
+                          onChangeText={value => handleInputChange('insuranceNote', value)}
+                          placeholder="Ex: Allianz, Porto Seguro, Observação..."
+                          className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                          maxLength={100}
+                          placeholderTextColor="#64748B"
+                          style={{ color: '#0F172A' }}
+                        />
+                      </View>
+                    </>
+                  )}
                 </>
               ) : (
                 <>
