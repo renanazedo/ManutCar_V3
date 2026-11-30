@@ -107,6 +107,12 @@ function getInstallmentNote(type: ServiceType): string {
   return '';
 }
 
+function isDateTodayOrPast(date: Date): boolean {
+  const today = new Date();
+  today.setHours(23, 59, 59, 999);
+  return new Date(date) <= today;
+}
+
 export default function Maintenance() {
   const router = useRouter();
   const database = useDatabase();
@@ -119,6 +125,7 @@ export default function Maintenance() {
   const [showForm, setShowForm] = useState(false);
   const [maintenanceRecords, setMaintenanceRecords] = useState<MaintenanceRecord[]>([]);
   const [editingRecord, setEditingRecord] = useState<MaintenanceRecord | null>(null);
+  const [showFutureInstallments, setShowFutureInstallments] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const presetAppliedRef = useRef<string>('');
 
@@ -389,10 +396,14 @@ export default function Maintenance() {
             const description = baseDescription ? `${installmentLabel} - ${baseDescription}` : installmentLabel;
             const parcelDueDate = addMonths(dueDate, i - 1);
             
+            // Para a primeira parcela (i === 1), date = hoje
+            // Para parcelas futuras (i > 1), date = data de vencimento da parcela
+            const recordDate = i === 1 ? new Date() : parcelDueDate;
+            
             await maintenanceCollection.create((record: MaintenanceRecord) => {
               record.userId = user.id;
               record.vehicleId = selectedVehicle.id;
-              record.date = new Date();
+              record.date = recordDate;
               record.serviceType = formData.serviceType;
               record.description = description;
               record.odometer = 0;
@@ -501,6 +512,14 @@ export default function Maintenance() {
 
   const isDocCategory = selectedVehicle ? isDocumentCategory(formData.serviceType) : false;
   const isInstallmentCategory = selectedVehicle ? isInstallmentType(formData.serviceType) : false;
+
+  // Filtrar registros: por padrão ocultar parcelas futuras (date > hoje)
+  const filteredRecords = useMemo(() => {
+    if (showFutureInstallments) return maintenanceRecords;
+    return maintenanceRecords.filter(record => isDateTodayOrPast(record.date));
+  }, [maintenanceRecords, showFutureInstallments]);
+
+  const futureInstallmentsCount = maintenanceRecords.filter(record => !isDateTodayOrPast(record.date)).length;
 
   return (
     <KeyboardAvoidingView
@@ -798,17 +817,37 @@ export default function Maintenance() {
           <View className="bg-surface rounded-xl p-4 border border-border">
             <View className="flex-row justify-between items-center mb-3">
               <Text className="text-lg font-bold text-text">Histórico</Text>
-              {isSyncing && (
-                <View className="flex-row items-center gap-1">
-                  <Ionicons name="refresh" size={16} color="#1E3A8A" className="animate-spin" />
-                  <Text className="text-xs text-primary">Sincronizando...</Text>
-                </View>
-              )}
+              <View className="flex-row items-center gap-2">
+                {isSyncing && (
+                  <View className="flex-row items-center gap-1">
+                    <Ionicons name="refresh" size={16} color="#1E3A8A" className="animate-spin" />
+                    <Text className="text-xs text-primary">Sincronizando...</Text>
+                  </View>
+                )}
+                {futureInstallmentsCount > 0 && (
+                  <TouchableOpacity
+                    onPress={() => setShowFutureInstallments(!showFutureInstallments)}
+                    className="flex-row items-center gap-1 px-2 py-1 bg-amber-50 border border-amber-200 rounded-lg"
+                  >
+                    <Ionicons name={showFutureInstallments ? 'eye-off-outline' : 'eye-outline'} size={16} color="#F59E0B" />
+                    <Text className="text-xs font-medium text-amber-800">
+                      {showFutureInstallments ? 'Ocultar' : 'Mostrar'} parcelas futuras ({futureInstallmentsCount})
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
 
-            {maintenanceRecords.length === 0 ? (
+            {filteredRecords.length === 0 ? (
               <View className="py-8">
-                <Text className="text-textSecondary text-center">Nenhuma manutenção registrada</Text>
+                <Text className="text-textSecondary text-center">
+                  {showFutureInstallments ? 'Nenhuma manutenção registrada' : 'Nenhuma manutenção realizada até hoje'}
+                </Text>
+                {!showFutureInstallments && futureInstallmentsCount > 0 && (
+                  <Text className="text-xs text-textSecondary text-center mt-1">
+                    {futureInstallmentsCount} parcela{futureInstallmentsCount !== 1 ? 's' : ''} futura{futureInstallmentsCount !== 1 ? 's' : ''} agendada{futureInstallmentsCount !== 1 ? 's' : ''}
+                  </Text>
+                )}
                 <TouchableOpacity
                   onPress={() => { clearForm(); setShowForm(true); }}
                   className="mt-3 flex-row items-center justify-center gap-2 bg-primary/10 p-3 rounded-lg border border-primary"
@@ -819,12 +858,17 @@ export default function Maintenance() {
               </View>
             ) : (
               <View className="space-y-3">
-                {maintenanceRecords.map((record: MaintenanceRecord) => (
+                {filteredRecords.map((record: MaintenanceRecord) => (
                   <View key={record.id} className="bg-white rounded-lg p-3 border border-slate-200">
                     <View className="flex-row justify-between items-start mb-2">
                       <View className="flex-row items-center gap-2">
                         <View className={`w-2 h-2 rounded-full ${getServiceTypeColor(record.serviceType as ServiceType)}`} />
                         <Text className="font-medium text-text">{record.serviceType}</Text>
+                        {!isDateTodayOrPast(record.date) && (
+                          <View className="px-1.5 py-0.5 bg-amber-100 border border-amber-200 rounded text-xs font-medium text-amber-800">
+                            Agendada
+                          </View>
+                        )}
                       </View>
                       <View className="flex-row items-center gap-2">
                         <TouchableOpacity
