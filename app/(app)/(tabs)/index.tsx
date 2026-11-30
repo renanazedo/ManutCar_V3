@@ -26,7 +26,7 @@ import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import DailyEarning from '@/database/models/DailyEarning';
 import { findVehicleTco } from '@/constants/vehicleCatalog';
 import { exportToCsv } from '@/utils/exportCsv';
-import { parseManutCarCsv, getCsvTemplateContent, ParsedCsvRow } from '@/utils/csvImporter';
+import { parseManutCarCsv, getCsvTemplateContent, ParsedCsvRow, CsvImportResult } from '@/src/utils/csvImporter';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
@@ -222,6 +222,7 @@ export default function Dashboard() {
   const [importModalVisible, setImportModalVisible] = useState(false);
   const [importText, setImportText] = useState('');
   const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<CsvImportResult | null>(null);
 
   const vehiclesQuery = useMemo(
     () =>
@@ -753,6 +754,7 @@ export default function Dashboard() {
       input.click();
     } else {
       setImportText('');
+      setImportResult(null);
       setImportModalVisible(true);
     }
   };
@@ -763,6 +765,7 @@ export default function Dashboard() {
     setImporting(true);
     try {
       const result = parseManutCarCsv(text);
+      setImportResult(result);
       
       if (result.validRows.length === 0) {
         Alert.alert(
@@ -774,9 +777,9 @@ export default function Dashboard() {
       }
 
       await database.write(async () => {
-        const now = new Date();
         const userId = user.id;
         const vehicleId = selectedVehicle.id;
+        const farFutureDate = new Date('2099-12-31');
 
         for (const row of result.validRows) {
           const date = new Date(row.date);
@@ -810,7 +813,7 @@ export default function Dashboard() {
               record.cost = row.totalCost ?? 0;
               record.workshopName = '';
               record.nextDueOdometer = 0;
-              record.nextDueDate = null;
+              record.nextDueDate = farFutureDate;
               record.notes = '';
             });
           } else if (row.type === 'earning') {
@@ -836,12 +839,24 @@ export default function Dashboard() {
 
       if (Platform.OS !== 'web') {
         setImportModalVisible(false);
+        setImportText('');
+        setImportResult(null);
       }
     } catch (error) {
       console.error('Erro ao importar CSV:', error);
       Alert.alert('Erro', 'Não foi possível importar os dados. Verifique o formato do arquivo.');
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleImportTextChange = (text: string) => {
+    setImportText(text);
+    if (text.trim()) {
+      const result = parseManutCarCsv(text);
+      setImportResult(result);
+    } else {
+      setImportResult(null);
     }
   };
 
@@ -1297,15 +1312,15 @@ export default function Dashboard() {
                         multiline
                         numberOfLines={15}
                         value={importText}
-                        onChangeText={setImportText}
+                        onChangeText={handleImportTextChange}
                         placeholder="tipo;data;km;litros;valor;categoria_combustivel;descricao_posto&#10;ABASTECIMENTO;15/11/2026;45200;38,5;225,50;Gasolina;Posto Shell Centro"
                         className="bg-white border border-slate-300 rounded-lg p-3 text-sm font-mono min-h-[200px] text-text"
                         placeholderTextColor="#9CA3AF"
                       />
-                      {result?.errors.length && (
+                      {importResult?.errors.length && (
                         <View className="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg">
                           <Text className="text-sm font-medium text-red-800 mb-1">Erros encontrados no preview:</Text>
-                          <Text className="text-xs text-red-700">{result.errors.slice(0, 3).join('\n')}</Text>
+                          <Text className="text-xs text-red-700">{importResult.errors.slice(0, 3).join('\n')}</Text>
                         </View>
                       )}
                     </ScrollView>
