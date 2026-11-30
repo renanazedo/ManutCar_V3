@@ -8,6 +8,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
 import Vehicle from '@/database/models/Vehicle';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
+import { scheduleDocumentReminder } from '@/src/utils/notifications';
 
 const SERVICE_TYPES = [
   'Óleo',
@@ -517,6 +518,18 @@ export default function Maintenance() {
             record.nextDueOdometer = nextDueOdometer;
             record.nextDueDate = isDoc ? parseBrazilianDate(formData.dueDate) : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
           });
+
+          // Agendar lembrete se for documento com data de vencimento válida
+          if (isDoc && editingRecord.nextDueDate && toTimestamp(editingRecord.nextDueDate) > 0) {
+            const dueDate = new Date(toTimestamp(editingRecord.nextDueDate));
+            if (dueDate.getFullYear() >= 2000) {
+              scheduleDocumentReminder({
+                title: `Vencimento próximo: ${editingRecord.serviceType}`,
+                body: `${selectedVehicle.name} - ${editingRecord.description || editingRecord.serviceType}`,
+                dueDate,
+              });
+            }
+          }
         } else if (isInstallment && installmentCount > 1) {
           const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
           const baseDescription = formData.insuranceNote.trim();
@@ -532,7 +545,7 @@ export default function Maintenance() {
 
             const recordMainDate = i === 1 ? launchDate : parcelDueDate;
 
-            await maintenanceCollection.create((record: MaintenanceRecord) => {
+            const newRecord = await maintenanceCollection.create((record: MaintenanceRecord) => {
               record.userId = user.id;
               record.vehicleId = selectedVehicle.id;
               record.date = recordMainDate;
@@ -545,11 +558,20 @@ export default function Maintenance() {
               record.nextDueDate = parcelDueDate;
               record.notes = '';
             });
+
+            // Agendar lembrete para cada parcela/cota
+            if (parcelDueDate.getFullYear() >= 2000) {
+              scheduleDocumentReminder({
+                title: `Vencimento próximo: ${formData.serviceType}`,
+                body: `${selectedVehicle.name} - ${description}`,
+                dueDate: parcelDueDate,
+              });
+            }
           }
         } else {
           const description = buildDescription();
           const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
-          await maintenanceCollection.create((record: MaintenanceRecord) => {
+          const newRecord = await maintenanceCollection.create((record: MaintenanceRecord) => {
             record.userId = user.id;
             record.vehicleId = selectedVehicle.id;
             record.date = new Date();
@@ -562,6 +584,18 @@ export default function Maintenance() {
             record.nextDueDate = isDoc ? parseBrazilianDate(formData.dueDate) : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
             record.notes = '';
           });
+
+          // Agendar lembrete se for documento com data de vencimento válida
+          if (isDoc && newRecord.nextDueDate && toTimestamp(newRecord.nextDueDate) > 0) {
+            const dueDate = new Date(toTimestamp(newRecord.nextDueDate));
+            if (dueDate.getFullYear() >= 2000) {
+              scheduleDocumentReminder({
+                title: `Vencimento próximo: ${formData.serviceType}`,
+                body: `${selectedVehicle.name} - ${description}`,
+                dueDate,
+              });
+            }
+          }
         }
 
         if (!isDoc && odometer > selectedVehicle.currentOdometer) {

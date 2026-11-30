@@ -7,6 +7,22 @@ export interface ScheduleDocumentReminderParams {
   dueDate: Date;
 }
 
+if (Platform.OS !== 'web') {
+  try {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+        shouldShowBanner: true,
+        shouldShowList: true,
+      }),
+    });
+  } catch {
+    // Silenciosamente ignora erro de configuração do handler
+  }
+}
+
 async function requestPermissionIfNeeded(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
 
@@ -31,44 +47,48 @@ function isValidFutureDate(date: Date): boolean {
   return date.getTime() > Date.now();
 }
 
-function createTrigger(secondsFromNow: number): Notifications.TimeIntervalTriggerInput {
+function createDateTrigger(date: Date): Notifications.DateTriggerInput {
   return {
-    seconds: Math.max(1, Math.floor(secondsFromNow)),
-    repeats: false,
+    type: Notifications.SchedulableTriggerInputTypes.DATE,
+    date,
   };
+}
+
+function setToMorning(date: Date): Date {
+  const result = new Date(date);
+  result.setHours(9, 0, 0, 0);
+  return result;
 }
 
 export async function scheduleDocumentReminder(params: ScheduleDocumentReminderParams): Promise<void> {
   if (Platform.OS === 'web') return;
 
   try {
+    const { title, body, dueDate } = params;
+
+    if (!(dueDate instanceof Date) || isNaN(dueDate.getTime())) return;
+
     const hasPermission = await requestPermissionIfNeeded();
     if (!hasPermission) return;
 
-    const { title, body, dueDate } = params;
-
-    if (!isValidFutureDate(dueDate)) return;
-
-    const now = Date.now();
+    const now = new Date();
     const dueTime = dueDate.getTime();
 
-    const sevenDaysBefore = new Date(dueTime - 7 * 24 * 60 * 60 * 1000);
-    const oneDayBefore = new Date(dueTime - 1 * 24 * 60 * 60 * 1000);
+    const sevenDaysBefore = setToMorning(new Date(dueTime - 7 * 24 * 60 * 60 * 1000));
+    const oneDayBefore = setToMorning(new Date(dueTime - 1 * 24 * 60 * 60 * 1000));
 
-    const notificationsToSchedule: Array<{ trigger: Notifications.TimeIntervalTriggerInput; identifier: string }> = [];
+    const notificationsToSchedule: Array<{ trigger: Notifications.DateTriggerInput; identifier: string }> = [];
 
-    if (isValidFutureDate(sevenDaysBefore) && sevenDaysBefore.getTime() > now) {
-      const seconds = Math.floor((sevenDaysBefore.getTime() - now) / 1000);
+    if (isValidFutureDate(sevenDaysBefore) && sevenDaysBefore > now) {
       notificationsToSchedule.push({
-        trigger: createTrigger(seconds),
+        trigger: createDateTrigger(sevenDaysBefore),
         identifier: `doc-reminder-7d-${dueTime}`,
       });
     }
 
-    if (isValidFutureDate(oneDayBefore) && oneDayBefore.getTime() > now) {
-      const seconds = Math.floor((oneDayBefore.getTime() - now) / 1000);
+    if (isValidFutureDate(oneDayBefore) && oneDayBefore > now) {
       notificationsToSchedule.push({
-        trigger: createTrigger(seconds),
+        trigger: createDateTrigger(oneDayBefore),
         identifier: `doc-reminder-1d-${dueTime}`,
       });
     }
