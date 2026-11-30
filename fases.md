@@ -40,9 +40,12 @@
   - Parcela 1 registrada na data atual; Parcelas 2..N agendadas nos respectivos meses futuros.
   - Parcelas futuras ocultas por padrão atrás do botão `"Mostrar parcelas futuras (X)"` (com etiqueta `"Agendada"` ao expandir) e excluídas do gasto do mês e do Lucro Líquido Real até vencerem.
 - [x] **Modal Multiplataforma de Exclusão (`maintenance.tsx`):** Substituição do `Alert.alert` nativo por modal visual compatível com PWA (celular e PC), permitindo excluir item individual ou toda a série de parcelas de uma vez.
+- [x] **Notificações Locais Offline (`src/utils/notifications.ts`):** Alertas automáticos no dispositivo para fim de turno diário e vencimentos de Seguro, IPVA, CRLV e troca de óleo — compatível com Web/PWA sem dependências nativas externas.
+- [x] **Campo "Posto" no Abastecimento (`database/models/FuelRecord.ts` + `app/(app)/(tabs)/fuel.tsx`):** Campo `stationName` (nullable) com chips de postos recentes e detecção automática via GPS/OpenStreetMap (`src/utils/gasStationFinder.ts`) com memória offline de coordenadas.
+- [x] **Remoção do Botão Redundante "Adicionar Abastecimento" no Dashboard (`app/(app)/(tabs)/index.tsx`):** Interface mais limpa, acesso rápido mantido apenas na aba Abastecimento.
+- [x] **Correção de Roteamento SPA na Vercel (`vercel.json` + `app.json` output 'single`):** Rewrite configurado e build single-page eliminam erros 404 no refresh do navegador em todas as abas.
 
 ### Pendente para Fechar a Fase 3 ⏳
-- [ ] **Notificações Locais Offline (`expo-notifications`):** Alertas automáticos no dispositivo para vencimentos de Seguro, IPVA, CRLV e troca de óleo sem depender de servidor.
 - [ ] **Importação Rápida de Histórico via CSV:** Parser nativo leve (sem dependências pesadas) para migrar abastecimentos e manutenções de planilhas antigas.
 - [ ] **Semente do Sistema de Indicações — MVP Padrinho (Etapa 1):**
   - Acesso aberto a todos os usuários, capturando automaticamente o código de indicação via link ou QR Code (`?ref=CODIGO`).
