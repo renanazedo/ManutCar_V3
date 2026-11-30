@@ -25,6 +25,9 @@ const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
 const FUEL_TYPES_GNV = ['GNV'];
 const FUEL_TYPES_ELECTRIC = ['Elétrico'];
 
+// Tipos de documentos críticos que merecem destaque especial
+const CRITICAL_DOCUMENT_TYPES = ['Seguro', 'IPVA', 'CRLV', 'Vistoria GNV', 'Licenciamento', 'DPVAT'];
+
 function formatCurrency(value: number): string {
   return (value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
@@ -69,6 +72,100 @@ function isValidDueDate(date: Date | null | undefined): boolean {
 function isValidDueOdometer(odometer: number | null | undefined): boolean {
   if (odometer === null || odometer === undefined) return false;
   return odometer > 0;
+}
+
+function isCriticalDocumentType(type: string): boolean {
+  return CRITICAL_DOCUMENT_TYPES.includes(type);
+}
+
+function getCriticalDocumentAlert(type: string, daysDiff: number): { message: string; status: 'urgent' | 'attention' } | null {
+  if (!isCriticalDocumentType(type)) return null;
+
+  const absDays = Math.abs(daysDiff);
+  const isOverdue = daysDiff < 0;
+  const isDueSoon = daysDiff >= 0 && daysDiff <= 5;
+
+  if (!isOverdue && !isDueSoon) return null;
+
+  switch (type) {
+    case 'Seguro':
+      if (isOverdue) {
+        return {
+          message: `RISCO DE COBERTURA: Seguro vencido há ${absDays} dia${absDays !== 1 ? 's' : ''} (pode estar descoberto em caso de sinistro)`,
+          status: 'urgent',
+        };
+      }
+      if (isDueSoon) {
+        return {
+          message: `Seguro vence em ${daysDiff} dia${daysDiff !== 1 ? 's' : ''} - evite atraso para manter a cobertura ativa`,
+          status: 'attention',
+        };
+      }
+      break;
+
+    case 'IPVA':
+      if (isOverdue) {
+        return {
+          message: `IPVA vencido há ${absDays} dia${absDays !== 1 ? 's' : ''} (sujeito a multa e juros)`,
+          status: 'urgent',
+        };
+      }
+      if (isDueSoon) {
+        return {
+          message: `Cota do IPVA vence em ${daysDiff} dia${daysDiff !== 1 ? 's' : ''}`,
+          status: 'attention',
+        };
+      }
+      break;
+
+    case 'CRLV':
+    case 'Licenciamento':
+      if (isOverdue) {
+        return {
+          message: `CRLV/Licenciamento vencido há ${absDays} dia${absDays !== 1 ? 's' : ''} (veículo irregular para circulação)`,
+          status: 'urgent',
+        };
+      }
+      if (isDueSoon) {
+        return {
+          message: `CRLV/Licenciamento vence em ${daysDiff} dia${daysDiff !== 1 ? 's' : ''}`,
+          status: 'attention',
+        };
+      }
+      break;
+
+    case 'Vistoria GNV':
+      if (isOverdue) {
+        return {
+          message: `Vistoria GNV vencida há ${absDays} dia${absDays !== 1 ? 's' : ''} (obrigatória para abastecer GNV)`,
+          status: 'urgent',
+        };
+      }
+      if (isDueSoon) {
+        return {
+          message: `Vistoria GNV vence em ${daysDiff} dia${daysDiff !== 1 ? 's' : ''}`,
+          status: 'attention',
+        };
+      }
+      break;
+
+    case 'DPVAT':
+      if (isOverdue) {
+        return {
+          message: `DPVAT vencido há ${absDays} dia${absDays !== 1 ? 's' : ''}`,
+          status: 'urgent',
+        };
+      }
+      if (isDueSoon) {
+        return {
+          message: `DPVAT vence em ${daysDiff} dia${daysDiff !== 1 ? 's' : ''}`,
+          status: 'attention',
+        };
+      }
+      break;
+  }
+
+  return null;
 }
 
 export default function Dashboard() {
@@ -320,6 +417,7 @@ export default function Dashboard() {
       message: string;
       kmDiff?: number;
       daysDiff?: number;
+      isCriticalDocument?: boolean;
     }> = [];
 
     for (const [type, record] of latestByType.entries()) {
@@ -360,6 +458,29 @@ export default function Dashboard() {
         }
       }
 
+      // Verificar alertas especiais para documentos críticos (Seguro, IPVA, CRLV, Vistoria GNV, etc.)
+      let criticalAlert = null;
+      if (isValidDueDate(record.nextDueDate)) {
+        const dueDate = new Date(record.nextDueDate);
+        const criticalDaysDiff = daysUntil(dueDate);
+        criticalAlert = getCriticalDocumentAlert(type, criticalDaysDiff);
+      }
+
+      // Se houver alerta crítico de documento, ele tem prioridade
+      if (criticalAlert) {
+        alerts.push({
+          type,
+          label: type,
+          description: record.description || undefined,
+          status: criticalAlert.status,
+          message: criticalAlert.message,
+          kmDiff,
+          daysDiff: criticalDaysDiff,
+          isCriticalDocument: true,
+        });
+        continue;
+      }
+
       if (hasAlert) {
         // Priorizar o mais urgente
         const overallStatus = kmStatus === 'urgent' || dateStatus === 'urgent' ? 'urgent' : 'attention';
@@ -372,14 +493,22 @@ export default function Dashboard() {
           message: messages.join(' • '),
           kmDiff,
           daysDiff,
+          isCriticalDocument: false,
         });
       }
     }
 
     // Ordenar: urgentes primeiro, depois por proximidade
+    // Documentos críticos urgentes vêm primeiro
     return alerts.sort((a, b) => {
+      // Críticos urgentes primeiro
+      if (a.isCriticalDocument && a.status === 'urgent' && (!b.isCriticalDocument || b.status !== 'urgent')) return -1;
+      if (b.isCriticalDocument && b.status === 'urgent' && (!a.isCriticalDocument || a.status !== 'urgent')) return 1;
+      
+      // Depois urgentes normais
       if (a.status === 'urgent' && b.status !== 'urgent') return -1;
       if (a.status !== 'urgent' && b.status === 'urgent') return 1;
+      
       // Se ambos mesmo status, ordenar por kmDiff ou daysDiff menor
       const aVal = a.kmDiff ?? a.daysDiff ?? Infinity;
       const bVal = b.kmDiff ?? b.daysDiff ?? Infinity;
@@ -652,7 +781,13 @@ export default function Dashboard() {
                           <View className="flex-1 min-w-0">
                             <View className="flex-row items-center gap-2 flex-wrap">
                               <Text className="font-medium text-text">{alert.label}</Text>
-                              {alert.description && (
+                              {alert.isCriticalDocument && (
+                                <View className="flex-row items-center gap-1 bg-red-50 border border-red-200 px-2 py-0.5 rounded">
+                                  <Ionicons name="shield-outline" size={12} color="#DC2626" />
+                                  <Text className="text-xs font-semibold text-red-700">CRÍTICO</Text>
+                                </View>
+                              )}
+                              {alert.description && !alert.isCriticalDocument && (
                                 <Text className="text-xs text-textSecondary bg-slate-100 px-2 py-0.5 rounded">
                                   {alert.description}
                                 </Text>
