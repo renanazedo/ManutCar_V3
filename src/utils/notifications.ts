@@ -47,10 +47,9 @@ function isValidFutureDate(date: Date): boolean {
   return date.getTime() > Date.now();
 }
 
-function createDateTrigger(date: Date): Notifications.DateTriggerInput {
+function createDateTrigger(date: Date): Notifications.NotificationTriggerInput {
   return {
-    type: Notifications.SchedulableTriggerInputTypes.DATE,
-    date,
+    date: date.getTime(),
   };
 }
 
@@ -77,7 +76,7 @@ export async function scheduleDocumentReminder(params: ScheduleDocumentReminderP
     const sevenDaysBefore = setToMorning(new Date(dueTime - 7 * 24 * 60 * 60 * 1000));
     const oneDayBefore = setToMorning(new Date(dueTime - 1 * 24 * 60 * 60 * 1000));
 
-    const notificationsToSchedule: Array<{ trigger: Notifications.DateTriggerInput; identifier: string }> = [];
+    const notificationsToSchedule: Array<{ trigger: Notifications.NotificationTriggerInput; identifier: string }> = [];
 
     if (isValidFutureDate(sevenDaysBefore) && sevenDaysBefore > now) {
       notificationsToSchedule.push({
