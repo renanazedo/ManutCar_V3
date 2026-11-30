@@ -33,7 +33,6 @@ function isValidFutureDate(date: Date): boolean {
 
 function createTrigger(secondsFromNow: number): Notifications.TimeIntervalTriggerInput {
   return {
-    type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
     seconds: Math.max(1, Math.floor(secondsFromNow)),
     repeats: false,
   };
