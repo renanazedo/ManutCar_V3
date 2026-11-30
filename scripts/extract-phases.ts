@@ -36,23 +36,30 @@ const STATUS_KEYWORDS = {
 };
 
 // ============================================
-// LÓGICA DE EXTRAÇÃO
+// TIPOS
 // ============================================
+
+type PhaseStatus = 'Concluído' | 'Em andamento' | 'Planejado' | 'Bloqueado' | 'Desconhecido';
 
 interface Phase {
   title: string;
-  status: 'Concluído' | 'Em andamento' | 'Planejado' | 'Bloqueado' | 'Desconhecido';
+  status: PhaseStatus;
   description: string;
   date?: string;
   rawStatusText: string;
 }
 
-function detectStatus(text: string): Phase['status'] {
+// ============================================
+// LÓGICA DE EXTRAÇÃO
+// ============================================
+
+function detectStatus(text: string): PhaseStatus {
   const lower = text.toLowerCase();
   
   for (const [status, keywords] of Object.entries(STATUS_KEYWORDS)) {
     if (keywords.some(k => lower.includes(k))) {
-      return status.charAt(0).toUpperCase() + status.slice(1).replace('Andamento', ' andamento') as Phase['status'];
+      const formatted = status.charAt(0).toUpperCase() + status.slice(1).replace('Andamento', ' andamento');
+      return formatted as PhaseStatus;
     }
   }
   return 'Desconhecido';
@@ -73,7 +80,10 @@ function extractPhases(html: string): Phase[] {
     const headings = document.querySelectorAll('h1, h2, h3');
     let currentPhase: Phase | null = null;
     
-    for (const node of Array.from(document.body.querySelectorAll('*'))) {
+    // Iterar sobre todos os elementos do body em ordem
+    const allElements = Array.from(document.body.querySelectorAll('*'));
+    
+    for (const node of allElements) {
       if (['H1', 'H2', 'H3'].includes(node.tagName)) {
         if (currentPhase) phases.push(currentPhase);
         currentPhase = {
@@ -137,7 +147,7 @@ function generateMarkdown(phases: Phase[]): string {
   md += `\n---\n\n`;
 
   // Detalhamento por status
-  const statusOrder = ['Concluído', 'Em andamento', 'Planejado', 'Bloqueado', 'Desconhecido'];
+  const statusOrder: PhaseStatus[] = ['Concluído', 'Em andamento', 'Planejado', 'Bloqueado', 'Desconhecido'];
   
   for (const status of statusOrder) {
     const statusPhases = phases.filter(p => p.status === status);
