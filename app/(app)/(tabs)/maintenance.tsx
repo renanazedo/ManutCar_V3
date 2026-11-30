@@ -87,8 +87,25 @@ function parseInstallmentCount(value: string): number {
   return Math.min(parsed, 12);
 }
 
+function parseBrazilianDate(value: string): Date {
+  const trimmed = value.trim();
+  const parts = trimmed.split('/');
+  if (parts.length !== 3) return new Date(0);
+
+  const day = parseInt(parts[0], 10);
+  const month = parseInt(parts[1], 10) - 1;
+  const year = parseInt(parts[2], 10);
+
+  if (isNaN(day) || isNaN(month) || isNaN(year)) return new Date(0);
+
+  const fullYear = year < 100 ? year + 2000 : year;
+  const date = new Date(fullYear, month, day, 12, 0, 0, 0);
+  return isNaN(date.getTime()) ? new Date(0) : date;
+}
+
 function addMonths(date: Date, months: number): Date {
-  const result = new Date(date);
+  const base = (date instanceof Date && date.getTime() > 0) ? date : new Date();
+  const result = new Date(base);
   const day = result.getDate();
   result.setMonth(result.getMonth() + months);
   if (result.getDate() !== day) {
@@ -115,19 +132,16 @@ function toTimestamp(value: unknown): number {
   }
   if (typeof value === 'number') {
     if (isNaN(value) || value <= 0) return 0;
-    // WatermelonDB / SQLite armazena timestamps em segundos; converter para ms se < 1e12
     if (value < 1e12) return value * 1000;
     return value;
   }
   if (typeof value === 'string') {
-    // String numérica pura (ex: "1704067200" ou "1704067200.123")
     if (/^\d+(\.\d+)?$/.test(value)) {
       const num = Number(value);
       if (isNaN(num) || num <= 0) return 0;
       if (num < 1e12) return num * 1000;
       return num;
     }
-    // String de data ISO ou outro formato parseável
     const parsed = Date.parse(value);
     return isNaN(parsed) ? 0 : parsed;
   }
@@ -153,13 +167,13 @@ function isInstallmentRecord(record: MaintenanceRecord): boolean {
 
 function findInstallmentGroup(records: MaintenanceRecord[], targetRecord: MaintenanceRecord): MaintenanceRecord[] {
   if (!isInstallmentRecord(targetRecord)) return [targetRecord];
-  
+
   const baseDesc = targetRecord.description?.split(' - ')[1] || '';
   const serviceType = targetRecord.serviceType;
   const cost = targetRecord.cost;
   const vehicleId = targetRecord.vehicleId;
-  
-  return records.filter(r => 
+
+  return records.filter(r =>
     r.vehicleId === vehicleId &&
     r.serviceType === serviceType &&
     r.cost === cost &&
@@ -487,7 +501,6 @@ export default function Maintenance() {
     const odometer = isDoc ? 0 : parseNumber(formData.odometer);
     const totalAmount = parseCurrency(formData.totalAmount);
     const nextDueOdometer = isDoc ? 0 : (formData.nextDueOdometer ? parseNumber(formData.nextDueOdometer) : 0);
-    const dueDate = formData.dueDate ? new Date(formData.dueDate + 'T00:00:00') : new Date(0);
     const installmentCount = isInstallment ? parseInstallmentCount(formData.installment) : 1;
     const installmentValue = installmentCount > 1 ? totalAmount / installmentCount : totalAmount;
 
@@ -502,24 +515,27 @@ export default function Maintenance() {
             record.cost = totalAmount;
             record.workshopName = isDoc ? '' : formData.workshopName.trim();
             record.nextDueOdometer = nextDueOdometer;
-            record.nextDueDate = isDoc ? dueDate : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
+            record.nextDueDate = isDoc ? parseBrazilianDate(formData.dueDate) : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
           });
         } else if (isInstallment && installmentCount > 1) {
           const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
           const baseDescription = formData.insuranceNote.trim();
           const launchDate = new Date();
 
+          const parsedBaseDueDate = parseBrazilianDate(formData.dueDate);
+          const baseDueDate = parsedBaseDueDate.getTime() > 0 ? parsedBaseDueDate : launchDate;
+
           for (let i = 1; i <= installmentCount; i++) {
             const installmentLabel = formData.serviceType === 'IPVA' ? `Cota ${i}/${installmentCount}` : `Parcela ${i}/${installmentCount}`;
             const description = baseDescription ? `${installmentLabel} - ${baseDescription}` : installmentLabel;
-            const parcelDueDate = addMonths(dueDate, i - 1);
+            const parcelDueDate = addMonths(baseDueDate, i - 1);
 
-            const recordDate = i === 1 ? launchDate : parcelDueDate;
+            const recordMainDate = i === 1 ? launchDate : parcelDueDate;
 
             await maintenanceCollection.create((record: MaintenanceRecord) => {
               record.userId = user.id;
               record.vehicleId = selectedVehicle.id;
-              record.date = recordDate;
+              record.date = recordMainDate;
               record.serviceType = formData.serviceType;
               record.description = description;
               record.odometer = 0;
@@ -543,7 +559,7 @@ export default function Maintenance() {
             record.cost = totalAmount;
             record.workshopName = isDoc ? '' : formData.workshopName.trim();
             record.nextDueOdometer = nextDueOdometer;
-            record.nextDueDate = isDoc ? dueDate : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
+            record.nextDueDate = isDoc ? parseBrazilianDate(formData.dueDate) : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
             record.notes = '';
           });
         }
