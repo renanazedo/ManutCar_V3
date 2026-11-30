@@ -1,4 +1,4 @@
-import { View, Text, TouchableOpacity, TextInput, ScrollView, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, KeyboardAvoidingView, Platform, Alert, Modal } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useDatabase } from '@nozbe/watermelondb/react';
@@ -135,6 +135,28 @@ function getEndOfTodayTimestamp(): number {
   return today.getTime();
 }
 
+function isInstallmentRecord(record: MaintenanceRecord): boolean {
+  const desc = record.description || '';
+  return desc.includes('Parcela ') || desc.includes('Cota ');
+}
+
+function findInstallmentGroup(records: MaintenanceRecord[], targetRecord: MaintenanceRecord): MaintenanceRecord[] {
+  if (!isInstallmentRecord(targetRecord)) return [targetRecord];
+  
+  const baseDesc = targetRecord.description?.split(' - ')[1] || '';
+  const serviceType = targetRecord.serviceType;
+  const cost = targetRecord.cost;
+  const vehicleId = targetRecord.vehicleId;
+  
+  return records.filter(r => 
+    r.vehicleId === vehicleId &&
+    r.serviceType === serviceType &&
+    r.cost === cost &&
+    (r.description?.includes('Parcela ') || r.description?.includes('Cota ')) &&
+    (!baseDesc || r.description?.includes(baseDesc))
+  );
+}
+
 export default function Maintenance() {
   const router = useRouter();
   const database = useDatabase();
@@ -148,6 +170,7 @@ export default function Maintenance() {
   const [maintenanceRecords, setMaintenanceRecords] = useState<MaintenanceRecord[]>([]);
   const [editingRecord, setEditingRecord] = useState<MaintenanceRecord | null>(null);
   const [showFutureInstallments, setShowFutureInstallments] = useState(false);
+  const [recordToDelete, setRecordToDelete] = useState<MaintenanceRecord | null>(null);
   const [formData, setFormData] = useState({
     serviceType: 'Óleo' as ServiceType,
     description: '',
@@ -178,6 +201,11 @@ export default function Maintenance() {
     () => maintenanceRecords.filter((record) => toTimestamp(record.date) > endOfToday).length,
     [maintenanceRecords]
   );
+
+  const installmentGroup = useMemo(() => {
+    if (!recordToDelete) return [];
+    return findInstallmentGroup(maintenanceRecords, recordToDelete);
+  }, [recordToDelete, maintenanceRecords]);
 
   useEffect(() => {
     if (!user) return;
@@ -521,32 +549,35 @@ export default function Maintenance() {
     clearForm();
   };
 
-  const handleDelete = async (record: MaintenanceRecord) => {
-    Alert.alert(
-      'Excluir manutenção',
-      'Tem certeza que deseja excluir este registro?',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Excluir',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await database.write(async () => {
-                await record.update((r: MaintenanceRecord) => {
-                  r.deletedAt = new Date();
-                });
-              });
-              syncNow();
-            } catch (error) {
-              console.error('Erro ao excluir:', error);
-              Alert.alert('Erro', 'Não foi possível excluir');
-            }
-          },
-        },
-      ]
-    );
-  }
+  const handleDeletePress = (record: MaintenanceRecord) => {
+    setRecordToDelete(record);
+  };
+
+  const handleConfirmDelete = async (deleteAll: boolean = false) => {
+    if (!recordToDelete) return;
+
+    const recordsToDelete = deleteAll ? installmentGroup : [recordToDelete];
+    const targetRecord = recordToDelete;
+    setRecordToDelete(null);
+
+    try {
+      await database.write(async () => {
+        for (const record of recordsToDelete) {
+          await record.update((r: MaintenanceRecord) => {
+            r.deletedAt = new Date();
+          });
+        }
+      });
+      syncNow();
+    } catch (error) {
+      console.error('Erro ao excluir:', error);
+      Alert.alert('Erro', 'Não foi possível excluir o(s) registro(s)');
+    }
+  };
+
+  const handleCancelDelete = () => {
+    setRecordToDelete(null);
+  };
 
   return (
     <KeyboardAvoidingView
@@ -905,7 +936,8 @@ export default function Maintenance() {
                           <Text className="text-slate-900 font-semibold text-sm">Editar</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
-                          onPress={() => handleDelete(record)}
+                          onPress={() => handleDeletePress(record)}
+                          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                           className="p-1 rounded"
                         >
                           <Ionicons name="trash-outline" size={20} color="#EF4444" />
@@ -963,6 +995,57 @@ export default function Maintenance() {
           </View>
         </View>
       </ScrollView>
+
+      <Modal
+        visible={recordToDelete !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={handleCancelDelete}
+      >
+        <View className="flex-1 bg-black/50 justify-center items-center p-4">
+          <View className="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
+            <View className="flex-row items-center gap-3 mb-4">
+              <View className={`w-10 h-10 rounded-full bg-red-100 flex items-center justify-center`}>
+                <Ionicons name="trash-outline" size={28} color="#EF4444" />
+              </View>
+              <View className="flex-1">
+                <Text className="text-lg font-bold text-text">Confirmar exclusão</Text>
+                <Text className="text-sm text-textSecondary mt-1">
+                  {recordToDelete?.serviceType || 'Manutenção'} - {recordToDelete?.description || 'Sem descrição'}
+                </Text>
+              </View>
+            </View>
+
+            <View className="space-y-2">
+              <TouchableOpacity
+                onPress={() => handleConfirmDelete(false)}
+                className="bg-red-50 border border-red-200 p-3 rounded-lg flex-row items-center justify-center gap-2"
+              >
+                <Ionicons name="trash-outline" size={20} color="#EF4444" />
+                <Text className="text-red-700 font-medium">Excluir somente esta</Text>
+              </TouchableOpacity>
+
+              {installmentGroup.length > 1 && (
+                <TouchableOpacity
+                  onPress={() => handleConfirmDelete(true)}
+                  className="bg-red-100 border border-red-300 p-3 rounded-lg flex-row items-center justify-center gap-2"
+                >
+                  <Ionicons name="trash-bin-outline" size={20} color="#DC2626" />
+                  <Text className="text-red-800 font-medium">Excluir todas as parcelas ({installmentGroup.length})</Text>
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                onPress={handleCancelDelete}
+                className="bg-slate-100 border border-slate-200 p-3 rounded-lg flex-row items-center justify-center gap-2 mt-2"
+              >
+                <Ionicons name="close-outline" size={20} color="#64748B" />
+                <Text className="text-slate-700 font-medium">Cancelar</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
