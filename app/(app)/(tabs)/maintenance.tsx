@@ -107,10 +107,33 @@ function getInstallmentNote(type: ServiceType): string {
   return '';
 }
 
-function isDateTodayOrPast(date: Date): boolean {
+// Safe timestamp helper - handles Date, number, ISO string, null/undefined
+function toTimestamp(value: unknown): number {
+  if (value === null || value === undefined) return 0;
+  if (value instanceof Date) {
+    const time = value.getTime();
+    return isNaN(time) ? 0 : time;
+  }
+  if (typeof value === 'number') {
+    return isNaN(value) ? 0 : value;
+  }
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return isNaN(parsed) ? 0 : parsed;
+  }
+  return 0;
+}
+
+function isDateTodayOrPast(dateValue: unknown): boolean {
   const today = new Date();
   today.setHours(23, 59, 59, 999);
-  return new Date(date) <= today;
+  return toTimestamp(dateValue) <= today.getTime();
+}
+
+function getEndOfTodayTimestamp(): number {
+  const today = new Date();
+  today.setHours(23, 59, 59, 999);
+  return today.getTime();
 }
 
 export default function Maintenance() {
@@ -196,13 +219,13 @@ export default function Maintenance() {
 
       setFormData({
         serviceType: editingRecord.serviceType as ServiceType,
-        description: isDoc ? '' : editingRecord.description,
-        odometer: isDoc ? '' : String(editingRecord.odometer),
-        totalAmount: editingRecord.cost.toFixed(2).replace('.', ','),
+        description: isDoc ? '' : (editingRecord.description || ''),
+        odometer: isDoc ? '' : String(editingRecord.odometer || 0),
+        totalAmount: (editingRecord.cost || 0).toFixed(2).replace('.', ','),
         nextDueOdometer: isDoc ? '' : (editingRecord.nextDueOdometer > 0 ? String(editingRecord.nextDueOdometer) : ''),
         workshopName: isDoc ? '' : (editingRecord.workshopName || ''),
-        dueDate: isDoc && editingRecord.nextDueDate && editingRecord.nextDueDate.getTime() > 0 
-          ? editingRecord.nextDueDate.toISOString().split('T')[0] 
+        dueDate: isDoc && editingRecord.nextDueDate && toTimestamp(editingRecord.nextDueDate) > 0 
+          ? new Date(toTimestamp(editingRecord.nextDueDate)).toISOString().split('T')[0] 
           : '',
         installment: installmentStr,
         insuranceNote: insuranceNoteStr,
@@ -390,15 +413,16 @@ export default function Maintenance() {
         } else if (isInstallment && installmentCount > 1) {
           const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
           const baseDescription = formData.insuranceNote.trim();
+          const launchDate = new Date(); // Data de lançamento (hoje)
           
           for (let i = 1; i <= installmentCount; i++) {
             const installmentLabel = formData.serviceType === 'IPVA' ? `Cota ${i}/${installmentCount}` : `Parcela ${i}/${installmentCount}`;
             const description = baseDescription ? `${installmentLabel} - ${baseDescription}` : installmentLabel;
             const parcelDueDate = addMonths(dueDate, i - 1);
             
-            // Para a primeira parcela (i === 1), date = hoje
+            // Para a primeira parcela (i === 1), date = data de lançamento (hoje)
             // Para parcelas futuras (i > 1), date = data de vencimento da parcela
-            const recordDate = i === 1 ? new Date() : parcelDueDate;
+            const recordDate = i === 1 ? launchDate : parcelDueDate;
             
             await maintenanceCollection.create((record: MaintenanceRecord) => {
               record.userId = user.id;
@@ -514,12 +538,13 @@ export default function Maintenance() {
   const isInstallmentCategory = selectedVehicle ? isInstallmentType(formData.serviceType) : false;
 
   // Filtrar registros: por padrão ocultar parcelas futuras (date > hoje)
+  const endOfToday = getEndOfTodayTimestamp();
   const filteredRecords = useMemo(() => {
     if (showFutureInstallments) return maintenanceRecords;
-    return maintenanceRecords.filter(record => isDateTodayOrPast(record.date));
+    return maintenanceRecords.filter(record => toTimestamp(record.date) <= endOfToday);
   }, [maintenanceRecords, showFutureInstallments]);
 
-  const futureInstallmentsCount = maintenanceRecords.filter(record => !isDateTodayOrPast(record.date)).length;
+  const futureRecordsCount = maintenanceRecords.filter(record => toTimestamp(record.date) > endOfToday).length;
 
   return (
     <KeyboardAvoidingView
@@ -572,7 +597,7 @@ export default function Maintenance() {
                 Selecionado: {selectedVehicle.name} - {selectedVehicle.plate}
               </Text>
               <Text className="text-sm text-textSecondary">
-                Hodômetro atual: {formatNumber(selectedVehicle.currentOdometer)} km
+                Hodômetro atual: {formatNumber(selectedVehicle.currentOdometer || 0)} km
               </Text>
             </View>
           )}
@@ -750,7 +775,7 @@ export default function Maintenance() {
 
                   <View className="mb-3">
                     <Text className="text-sm font-medium text-textSecondary mb-1">
-                      Quilometragem * (Atual: {formatNumber(selectedVehicle.currentOdometer)} km)
+                      Quilometragem * (Atual: {formatNumber(selectedVehicle.currentOdometer || 0)} km)
                     </Text>
                     <TextInput
                       value={formData.odometer}
@@ -824,14 +849,14 @@ export default function Maintenance() {
                     <Text className="text-xs text-primary">Sincronizando...</Text>
                   </View>
                 )}
-                {futureInstallmentsCount > 0 && (
+                {futureRecordsCount > 0 && (
                   <TouchableOpacity
                     onPress={() => setShowFutureInstallments(!showFutureInstallments)}
                     className="flex-row items-center gap-1 px-2 py-1 bg-amber-50 border border-amber-200 rounded-lg"
                   >
                     <Ionicons name={showFutureInstallments ? 'eye-off-outline' : 'eye-outline'} size={16} color="#F59E0B" />
                     <Text className="text-xs font-medium text-amber-800">
-                      {showFutureInstallments ? 'Ocultar' : 'Mostrar'} parcelas futuras ({futureInstallmentsCount})
+                      {showFutureInstallments ? 'Ocultar' : 'Mostrar'} parcelas futuras ({futureRecordsCount})
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -843,9 +868,9 @@ export default function Maintenance() {
                 <Text className="text-textSecondary text-center">
                   {showFutureInstallments ? 'Nenhuma manutenção registrada' : 'Nenhuma manutenção realizada até hoje'}
                 </Text>
-                {!showFutureInstallments && futureInstallmentsCount > 0 && (
+                {!showFutureInstallments && futureRecordsCount > 0 && (
                   <Text className="text-xs text-textSecondary text-center mt-1">
-                    {futureInstallmentsCount} parcela{futureInstallmentsCount !== 1 ? 's' : ''} futura{futureInstallmentsCount !== 1 ? 's' : ''} agendada{futureInstallmentsCount !== 1 ? 's' : ''}
+                    {futureRecordsCount} parcela{futureRecordsCount !== 1 ? 's' : ''} futura{futureRecordsCount !== 1 ? 's' : ''} agendada{futureRecordsCount !== 1 ? 's' : ''}
                   </Text>
                 )}
                 <TouchableOpacity
@@ -863,7 +888,7 @@ export default function Maintenance() {
                     <View className="flex-row justify-between items-start mb-2">
                       <View className="flex-row items-center gap-2">
                         <View className={`w-2 h-2 rounded-full ${getServiceTypeColor(record.serviceType as ServiceType)}`} />
-                        <Text className="font-medium text-text">{record.serviceType}</Text>
+                        <Text className="font-medium text-text">{record.serviceType || 'Manutenção'}</Text>
                         {!isDateTodayOrPast(record.date) && (
                           <View className="px-1.5 py-0.5 bg-amber-100 border border-amber-200 rounded text-xs font-medium text-amber-800">
                             Agendada
@@ -886,7 +911,7 @@ export default function Maintenance() {
                       </View>
                     </View>
 
-                    <Text className="text-textSecondary text-sm mb-1">{record.description}</Text>
+                    <Text className="text-textSecondary text-sm mb-1">{record.description || ''}</Text>
 
                     {record.workshopName && (
                       <View className="flex-row items-center gap-1 text-xs text-primary mb-1">
@@ -898,7 +923,7 @@ export default function Maintenance() {
                     <View className="flex-row flex-wrap gap-4 text-xs text-textSecondary">
                       <View className="flex-row items-center gap-1">
                         <Ionicons name="calendar-outline" size={14} />
-                        <Text>{formatDate(record.date)}</Text>
+                        <Text>{formatDate(toTimestamp(record.date) || new Date())}</Text>
                       </View>
                       {record.odometer > 0 && (
                         <View className="flex-row items-center gap-1">
@@ -908,7 +933,7 @@ export default function Maintenance() {
                       )}
                       <View className="flex-row items-center gap-1">
                         <Ionicons name="cash-outline" size={14} />
-                        <Text>{formatCurrency(record.cost)}</Text>
+                        <Text>{formatCurrency(record.cost || 0)}</Text>
                       </View>
                     </View>
 
@@ -921,11 +946,11 @@ export default function Maintenance() {
                       </View>
                     )}
 
-                    {isDocumentCategory(record.serviceType as ServiceType) && record.nextDueDate && record.nextDueDate.getTime() > 0 && (
+                    {isDocumentCategory(record.serviceType as ServiceType) && record.nextDueDate && toTimestamp(record.nextDueDate) > 0 && (
                       <View className="mt-2 pt-2 border-t border-slate-200">
                         <View className="flex-row items-center gap-1 text-xs text-primary">
                           <Ionicons name="alert-circle-outline" size={14} />
-                          <Text>Vencimento: {formatDate(record.nextDueDate)}</Text>
+                          <Text>Vencimento: {formatDate(toTimestamp(record.nextDueDate))}</Text>
                         </View>
                       </View>
                     )}
