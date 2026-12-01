@@ -36,13 +36,11 @@ function toISOString(value: Date | number | null | undefined): string | null {
 }
 
 function toValidUuid(id: string): string {
-  // RFC 4122 UUID v1-v5: version digit [1-5], variant bits 10xx (8,9,a,b)
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   if (uuidRegex.test(id)) {
     return id.toLowerCase();
   }
 
-  // Deterministic fallback for legacy non-UUID strings
   let hex = '';
   for (let i = 0; i < id.length; i++) {
     hex += id.charCodeAt(i).toString(16).padStart(2, '0');
@@ -173,7 +171,6 @@ async function pullChanges(
 
   const typedChanges = changes as Record<TableName, { created: RawRecord[]; updated: RawRecord[]; deleted: string[] }>;
 
-  // Build local vehicle map: supabaseId -> localId
   const localVehicleMap = new Map<string, string>();
   const localVehicles = await database.collections.get('vehicles').query().fetch();
   for (const v of localVehicles) {
@@ -182,7 +179,6 @@ async function pullChanges(
     localVehicleMap.set(supabaseId, localId);
   }
 
-  // Track deleted vehicle local IDs for cascade deletion
   const deletedVehicleLocalIds = new Set<string>();
 
   for (const table of TABLES) {
@@ -196,7 +192,6 @@ async function pullChanges(
     try {
       let query = supabase.from(table).select('*').eq('user_id', userId);
       if (effectiveLastPulledAt > 0) {
-        // 5-minute clock-skew safety buffer (300000ms)
         const skewBufferMs = 300000;
         const adjustedLastPulledAt = Math.max(0, effectiveLastPulledAt - skewBufferMs);
         query = query.gt('updated_at', new Date(adjustedLastPulledAt).toISOString());
@@ -225,7 +220,6 @@ async function pullChanges(
       let updatedCount = 0;
       let deletedCount = 0;
 
-      // First pass: identify deleted vehicles and collect their local IDs
       if (table === 'vehicles') {
         for (const record of records) {
           const deletedAt = toTimestamp(record.deleted_at as string | null);
@@ -239,9 +233,7 @@ async function pullChanges(
         }
       }
 
-      // Remove deleted vehicles from active map so they're never treated as valid parents
       for (const deletedLocalId of deletedVehicleLocalIds) {
-        // Find and remove the supabaseId mapping for this localId
         for (const [supabaseId, localId] of localVehicleMap.entries()) {
           if (localId === deletedLocalId) {
             localVehicleMap.delete(supabaseId);
@@ -250,7 +242,6 @@ async function pullChanges(
         }
       }
 
-      // Ensure deleted vehicle local IDs are in vehicles deleted array (no duplicates)
       if (table === 'vehicles') {
         for (const localId of deletedVehicleLocalIds) {
           if (!typedChanges.vehicles.deleted.includes(localId)) {
@@ -260,7 +251,6 @@ async function pullChanges(
         }
       }
 
-      // For child tables: query local records belonging to deleted vehicles and add to deleted arrays
       if (CHILD_TABLES.includes(table)) {
         for (const deletedVehicleLocalId of deletedVehicleLocalIds) {
           const localCollection = database.collections.get(table);
@@ -277,7 +267,6 @@ async function pullChanges(
         }
       }
 
-      // Second pass: process all records
       for (const record of records) {
         let converted = { ...record };
         for (const field of DATE_FIELDS[table]) {
@@ -298,7 +287,6 @@ async function pullChanges(
         const normalizedSupabaseId = toValidUuid(supabaseId);
 
         if (isDeleted) {
-          // Resolve local ID for deleted records so WatermelonDB can delete locally
           let localId: string | undefined;
           if (table === 'vehicles') {
             localId = localVehicleMap.get(normalizedSupabaseId);
@@ -313,34 +301,40 @@ async function pullChanges(
               if (match) localId = match.id;
             }
           }
-          // Use resolved localId if found, otherwise fallback to supabaseId
           const finalId = localId ?? supabaseId;
           if (!typedChanges[table].deleted.includes(finalId)) {
             typedChanges[table].deleted.push(finalId);
             deletedCount++;
           }
         } else {
-          // For child tables, validate that parent vehicle exists locally and is not deleted
-          if (table !== 'vehicles') {
+          if (table === 'vehicles') {
+            if (!typedChanges.vehicles.deleted.includes(normalizedSupabaseId)) {
+              let localId = localVehicleMap.get(normalizedSupabaseId);
+              if (localId) {
+                converted.id = localId;
+                typedChanges.vehicles.updated.push(converted as RawRecord);
+                updatedCount++;
+              } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
+                typedChanges.vehicles.created.push(converted as RawRecord);
+                createdCount++;
+              } else {
+                typedChanges.vehicles.updated.push(converted as RawRecord);
+                updatedCount++;
+              }
+            }
+          } else {
             const vehicleId = (converted as Record<string, unknown>).vehicle_id as string | undefined;
             if (vehicleId) {
               const normalizedVehicleId = toValidUuid(vehicleId);
               const localVehicleId = localVehicleMap.get(normalizedVehicleId);
               if (!localVehicleId || deletedVehicleLocalIds.has(localVehicleId)) {
-                // Parent vehicle was deleted or doesn't exist locally - skip this orphaned record
                 console.log(`[Sync] Skipping orphaned ${table} record ${supabaseId} - parent vehicle ${normalizedVehicleId} not found locally or deleted`);
                 continue;
               }
-              // Fix vehicle_id to point to local vehicle id
               (converted as Record<string, unknown>).vehicle_id = localVehicleId;
             }
-          }
 
-          // Check if local record exists with same id or matching normalized id
-          let localId: string | undefined;
-          if (table === 'vehicles') {
-            localId = localVehicleMap.get(normalizedSupabaseId);
-          } else {
+            let localId: string | undefined;
             const localCollection = database.collections.get(table);
             const localRecord = await localCollection.find(supabaseId).catch(() => null);
             if (localRecord) {
@@ -350,25 +344,23 @@ async function pullChanges(
               const match = allLocal.find(r => toValidUuid(r.id) === normalizedSupabaseId);
               if (match) localId = match.id;
             }
-          }
 
-          if (localId) {
-            converted.id = localId;
-            typedChanges[table].updated.push(converted as RawRecord);
-            updatedCount++;
-          } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
-            typedChanges[table].created.push(converted as RawRecord);
-            createdCount++;
-          } else {
-            typedChanges[table].updated.push(converted as RawRecord);
-            updatedCount++;
+            if (localId) {
+              converted.id = localId;
+              typedChanges[table].updated.push(converted as RawRecord);
+              updatedCount++;
+            } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
+              typedChanges[table].created.push(converted as RawRecord);
+              createdCount++;
+            } else {
+              typedChanges[table].updated.push(converted as RawRecord);
+              updatedCount++;
+            }
           }
         }
       }
 
-      // Fix vehicle_id in child records to point to local vehicle id (for vehicles table updates)
       if (table === 'vehicles') {
-        // After processing vehicles, rebuild localVehicleMap with any new/updated vehicles
         for (const changeType of ['created', 'updated'] as const) {
           for (const record of typedChanges[table][changeType]) {
             const supabaseId = (record as Record<string, unknown>).id as string;
@@ -377,8 +369,6 @@ async function pullChanges(
             localVehicleMap.set(normalizedSupabaseId, localId);
           }
         }
-      } else {
-        // For child tables, vehicle_id was already fixed above during record processing
       }
 
       const duration = Date.now() - tableStartTime;
@@ -443,7 +433,6 @@ async function pushChanges(
             converted[field] = toISOString(converted[field] as Date | number | null | undefined);
           }
           
-          // Ensure updated_at is current for this sync push (clock-skew safety)
           if (!converted.updated_at || new Date(converted.updated_at as string).getTime() < Date.now() - 60000) {
             converted.updated_at = nowIso;
           }
@@ -502,20 +491,12 @@ async function pushChanges(
         
         await withRetry(
           async () => {
-            // Soft-delete: set deleted_at and updated_at instead of hard delete
-            // Defense-in-depth: explicitly scope to authenticated user
             const { error } = await supabase
               .from(table)
               .update({ deleted_at: nowIso, updated_at: nowIso })
               .eq('user_id', user.id)
               .in('id', deletedIds);
             if (error) {
-              const msg = `${error.code ?? ''} ${error.message ?? ''}`;
-              if (msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
-                console.warn(`[Sync] Tabela ${table} ausente no Supabase, pulando delete.`);
-                callbacks.onTableSkipped(table, 'Tabela não existe no servidor');
-                return;
-              }
               throw error;
             }
           },

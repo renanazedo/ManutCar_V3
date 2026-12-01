@@ -26,7 +26,6 @@ export default function Vehicles() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
 
-  // Brand/Model selection state
   const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
   const [customBrand, setCustomBrand] = useState('');
@@ -35,7 +34,6 @@ export default function Vehicles() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
 
-  // FIPE override state
   const [fipeOverrides, setFipeOverrides] = useState<Record<string, number>>({});
   const [buscarLoading, setBuscarLoading] = useState<Record<string, boolean>>({});
   const [editFipeModalVisible, setEditFipeModalVisible] = useState(false);
@@ -150,7 +148,6 @@ export default function Vehicles() {
     return { tco, uberLabel, modelData };
   }, [customBrand, customModel, vehicleYear, fuelType]);
 
-  // Load saved FIPE overrides for all vehicles
   useEffect(() => {
     if (!user?.id || vehicles.length === 0) return;
     
@@ -252,26 +249,39 @@ export default function Vehicles() {
     if (confirmDeleteId === vehicle.id) {
       try {
         await database.write(async () => {
-          // Cascade delete: mark all child records as deleted first
+          const now = new Date();
+          
+          await vehicle.update((v) => {
+            v.deletedAt = now;
+          });
+
           const fuelRecords = await database.get('fuel_records').query(Q.where('vehicle_id', vehicle.id)).fetch();
           for (const record of fuelRecords) {
+            await record.update((r) => {
+              r.deletedAt = now;
+            });
             await record.markAsDeleted();
           }
 
           const maintenanceRecords = await database.get('maintenance_records').query(Q.where('vehicle_id', vehicle.id)).fetch();
           for (const record of maintenanceRecords) {
+            await record.update((r) => {
+              r.deletedAt = now;
+            });
             await record.markAsDeleted();
           }
 
           const dailyEarnings = await database.get('daily_earnings').query(Q.where('vehicle_id', vehicle.id)).fetch();
           for (const record of dailyEarnings) {
+            await record.update((r) => {
+              r.deletedAt = now;
+            });
             await record.markAsDeleted();
           }
 
-          // Then mark the vehicle itself as deleted
           await vehicle.markAsDeleted();
         });
-        void syncNow();
+        await syncNow();
       } catch (error) {
         console.error('Erro ao excluir veículo:', error);
       } finally {
