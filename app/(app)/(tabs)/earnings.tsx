@@ -8,6 +8,7 @@ import {
   Alert,
   Keyboard,
   FlatList,
+  Platform,
 } from 'react-native';
 import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
@@ -42,6 +43,19 @@ function formatDate(date: Date): string {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
+  });
+}
+
+// Cross-platform confirmation helper
+function confirmDelete(message: string): Promise<boolean> {
+  if (Platform.OS === 'web') {
+    return Promise.resolve(window.confirm(message));
+  }
+  return new Promise((resolve) => {
+    Alert.alert('Confirmar exclusão', message, [
+      { text: 'Cancelar', style: 'cancel', onPress: () => resolve(false) },
+      { text: 'Excluir', style: 'destructive', onPress: () => resolve(true) },
+    ]);
   });
 }
 
@@ -248,31 +262,27 @@ export default function Earnings() {
   }, [amount, kmDriven, notes, platform, editingRecord, selectedVehicleId, user?.id, database]);
 
   const handleDelete = async (record: DailyEarning) => {
-    Alert.alert(
-      'Excluir ganho',
-      'Tem certeza que deseja excluir este lançamento?',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Excluir',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await database.write(async () => {
-                await record.update((r) => {
-                  r.deletedAt = new Date();
-                  r.updatedAt = new Date();
-                });
-              });
-            } catch (error) {
-              const errorMessage = error instanceof Error ? error.message : String(error);
-              console.error('[Earnings] Erro ao excluir ganho:', error);
-              Alert.alert('Erro ao Excluir', `Não foi possível excluir: ${errorMessage}`, [{ text: 'OK' }]);
-            }
-          },
-        },
-      ]
-    );
+    const confirmed = await confirmDelete('Deseja realmente excluir este registro de ganho?');
+    if (!confirmed) return;
+
+    try {
+      // Optimistic update - remove from local list immediately
+      setEarningsList(prev => prev.filter(e => e.id !== record.id));
+
+      await database.write(async () => {
+        await record.markAsDeleted();
+      });
+
+      // Trigger sync after deletion
+      if (isOnline) {
+        await syncNow();
+      }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      console.error('[Earnings] Erro ao excluir ganho:', error);
+      Alert.alert('Erro ao Excluir', `Não foi possível excluir: ${errorMessage}`, [{ text: 'OK' }]);
+      // Re-fetch would happen via subscription, but we could also re-add optimistically if needed
+    }
   };
 
   const getPlatformColor = (platform: string): string => {
@@ -561,6 +571,7 @@ export default function Earnings() {
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => handleDelete(item)}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                     className="bg-red-50 px-3 py-1.5 rounded-lg border border-red-200"
                   >
                     <Text className="text-red-600 font-semibold text-sm">Excluir</Text>
