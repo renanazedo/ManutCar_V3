@@ -243,7 +243,7 @@ async function pullChanges(
               localId = localRecord.id;
             } else {
               const allLocal = await localCollection.query().fetch();
-              const match = allLocal.find(r => toValidUuid(r.id) === normalizedSupabaseId);
+              const match = allLocal.find(r => toValidUuid(r.id).toLowerCase() === normalizedSupabaseId);
               if (match) localId = match.id;
             }
           }
@@ -288,7 +288,7 @@ async function pullChanges(
               localId = localRecord.id;
             } else {
               const allLocal = await localCollection.query().fetch();
-              const match = allLocal.find(r => toValidUuid(r.id) === normalizedSupabaseId);
+              const match = allLocal.find(r => toValidUuid(r.id).toLowerCase() === normalizedSupabaseId);
               if (match) localId = match.id;
             }
           }

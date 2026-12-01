@@ -50,6 +50,11 @@ export async function ensureDatabaseReady(): Promise<void> {
   }
 
   databaseReadyPromise = (async () => {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(WEB_BACKUP_KEY)) {
+      await restorePendingWebBackup();
+      return;
+    }
+
     try {
       // Tenta consultar a tabela daily_earnings
       const collection = database.collections.get<DailyEarning>('daily_earnings');
@@ -87,9 +92,66 @@ function isRecoverableDatabaseError(error: unknown): boolean {
     : '';
   const normalized = `${code} ${message}`.toLowerCase();
   return (
-    /(?:no such table|unknown table|missing table|table .*? (?:not found|does not exist))/.test(normalized) ||
-    /(?:collection .*? (?:not found|does not exist)|schema .*? (?:missing|incompatible))/.test(normalized)
+    /(?:no such table.*?(?:daily_earnings|vehicles|fuel_records|maintenance_records)|unknown table.*?(?:daily_earnings|vehicles|fuel_records|maintenance_records)|missing table.*?(?:daily_earnings|vehicles|fuel_records|maintenance_records))/.test(normalized) ||
+    /(?:table.*?(?:daily_earnings|vehicles|fuel_records|maintenance_records).*?(?:not found|does not exist))/.test(normalized) ||
+    /(?:collection.*?(?:daily_earnings|vehicles|fuel_records|maintenance_records).*?(?:not found|does not exist))/.test(normalized) ||
+    /schema.*?(?:daily_earnings|vehicles|fuel_records|maintenance_records).*?(?:missing|incompatible)/.test(normalized)
   );
+}
+
+async function restorePendingWebBackup(): Promise<void> {
+  const backupJson = localStorage.getItem(WEB_BACKUP_KEY);
+  if (!backupJson) return;
+
+  let backup: { version?: number; status?: string; collections?: Record<string, Record<string, unknown>[]> };
+  try {
+    backup = JSON.parse(backupJson);
+  } catch (error) {
+    console.error('[DB] Falha ao interpretar backup persistente:', error);
+    throw new Error('[DB] Backup persistente inválido; não sobrescrever cópia');
+  }
+
+  if (backup.version !== 1 || !backup.collections) {
+    throw new Error('[DB] Versão ou conteúdo do backup persistente inválido');
+  }
+
+  if (backup.status !== 'reset-started') {
+    await database.write(async () => {
+      await database.unsafeResetDatabase();
+    });
+  }
+
+  const tablesToRestore = ['vehicles', 'fuel_records', 'maintenance_records', 'daily_earnings'] as const;
+  for (const tableName of tablesToRestore) {
+    const records = backup.collections[tableName] ?? [];
+    const collection = database.collections.get(tableName);
+
+    await database.write(async () => {
+      for (const raw of records) {
+        const id = raw.id as string | undefined;
+        if (id) {
+          const existing = await collection.find(id).catch(() => null);
+          if (existing) continue;
+        }
+        await collection.create((record) => {
+          for (const [key, value] of Object.entries(raw)) {
+            (record._raw as unknown as Record<string, unknown>)[key] = value;
+          }
+        });
+      }
+    });
+  }
+
+  for (const tableName of tablesToRestore) {
+    const collection = database.collections.get(tableName);
+    const restoredCount = await collection.query().fetchCount();
+    if (restoredCount !== (backup.collections[tableName] ?? []).length) {
+      throw new Error(`[DB] Validação da restauração pendente falhou em ${tableName}`);
+    }
+  }
+
+  localStorage.removeItem(WEB_BACKUP_KEY);
+  console.log('[DB] Backup pendente restaurado e validado');
 }
 
 async function recoverMissingTable(): Promise<void> {
@@ -97,7 +159,8 @@ async function recoverMissingTable(): Promise<void> {
     throw new Error('[DB] localStorage indisponível; backup persistente obrigatório');
   }
   if (localStorage.getItem(WEB_BACKUP_KEY)) {
-    throw new Error('[DB] Existe um backup pendente; não iniciar novo reset');
+    await restorePendingWebBackup();
+    return;
   }
 
   const tablesToBackup = ['vehicles', 'fuel_records', 'maintenance_records', 'daily_earnings'] as const;
@@ -114,12 +177,21 @@ async function recoverMissingTable(): Promise<void> {
 
   const backupJson = JSON.stringify({
     version: 1,
+    status: 'backup-created',
     createdAt: new Date().toISOString(),
     collections: backupData,
   });
   localStorage.setItem(WEB_BACKUP_KEY, backupJson);
   if (localStorage.getItem(WEB_BACKUP_KEY) !== backupJson) {
     throw new Error('[DB] Falha ao confirmar gravação do backup');
+  }
+
+  const resetStartedBackup = JSON.parse(backupJson);
+  resetStartedBackup.status = 'reset-started';
+  const resetStartedJson = JSON.stringify(resetStartedBackup);
+  localStorage.setItem(WEB_BACKUP_KEY, resetStartedJson);
+  if (localStorage.getItem(WEB_BACKUP_KEY) !== resetStartedJson) {
+    throw new Error('[DB] Falha ao persistir o estado antes do reset');
   }
 
   await database.write(async () => {
