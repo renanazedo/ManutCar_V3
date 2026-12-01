@@ -17,8 +17,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
 import Vehicle from '@/database/models/Vehicle';
 import DailyEarning from '@/database/models/DailyEarning';
-import { database } from '@/database';
-import { ensureDatabaseReady } from '@/database/index.web';
 
 const PLATFORMS = ['Uber', '99', 'InDrive', 'Particular'] as const;
 type PlatformType = typeof PLATFORMS[number];
@@ -94,37 +92,26 @@ export default function Earnings() {
       'id', 'name', 'plate'
     ]).subscribe((vehicles) => {
       setVehiclesList(vehicles);
-      if (vehicles.length > 0 && !selectedVehicleId) {
-        setSelectedVehicleId(vehicles[0].id);
-      }
     });
     return () => subscription.unsubscribe();
-  }, [vehiclesQuery, selectedVehicleId]);
+  }, [vehiclesQuery]);
 
-  // Aguarda database pronto e depois subscreve earnings
+  // Sync selectedVehicleId with vehicles list
   useEffect(() => {
-    let mounted = true;
+    if (vehiclesList.length === 0) {
+      setSelectedVehicleId(null);
+    } else if (!selectedVehicleId || !vehiclesList.some((v) => v.id === selectedVehicleId)) {
+      setSelectedVehicleId(vehiclesList[0].id);
+    }
+  }, [vehiclesList, selectedVehicleId]);
 
-    const initializeEarnings = async () => {
-      try {
-        await ensureDatabaseReady();
-        if (!mounted) return;
-        setDbReady(true);
-      } catch (error) {
-        console.error('[Earnings] Falha ao inicializar database:', error);
-        if (mounted) {
-          setErrorMsg('Erro ao preparar banco de dados. Reinicie o app.');
-          setLoading(false);
-        }
-      }
-    };
-
-    initializeEarnings();
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  // Check daily_earnings collection availability
+  useEffect(() => {
+    const collection = database.collections.get<DailyEarning>('daily_earnings');
+    if (collection) {
+      setDbReady(true);
+    }
+  }, [database]);
 
   // Reactive earnings query for selected vehicle
   const earningsQuery = useMemo(() => {
