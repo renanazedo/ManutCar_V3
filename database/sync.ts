@@ -157,7 +157,7 @@ interface RawRecordWithDeleted extends RawRecord {
 
 async function getLocalTombstoneIds(table: TableName): Promise<Set<string>> {
   const collection = database.collections.get(table);
-  // Use type assertion to bypass TS check - Q.experimentalIncludeDeleted exists at runtime
+  // Use type assertion to bypass TS check - experimentalIncludeDeleted exists at runtime
   const allLocal = await collection.query(Q.experimentalIncludeDeleted() as any).fetch();
   const tombstoneIds = new Set<string>();
   
