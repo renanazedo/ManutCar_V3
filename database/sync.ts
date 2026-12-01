@@ -1,5 +1,5 @@
-import { synchronize, SyncDatabaseChangeSet, SyncPullArgs, SyncPushArgs, Q } from '@nozbe/watermelondb/sync';
-import { RawRecord } from '@nozbe/watermelondb';
+import { synchronize, SyncDatabaseChangeSet, SyncPullArgs, SyncPushArgs } from '@nozbe/watermelondb/sync';
+import { RawRecord, Q } from '@nozbe/watermelondb';
 import { database } from './index';
 import { supabase } from '@/lib/supabase';
 
