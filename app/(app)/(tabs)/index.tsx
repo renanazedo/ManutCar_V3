@@ -252,6 +252,12 @@ export default function Dashboard() {
   const [showEarningsList, setShowEarningsList] = useState(false);
   const [referralData, setReferralData] = useState<{ code: string; total: number; active: number; proUntil: string | null } | null>(null);
 
+  // ScrollView ref for PRO badge navigation
+  const scrollViewRef = useRef<ScrollView>(null);
+
+  // Derived PRO status
+  const isProActive = Boolean(referralData?.proUntil && Date.parse(referralData.proUntil) > Date.now());
+
   const vehiclesQuery = useMemo(
     () =>
       database.collections.get<Vehicle>('vehicles').query(
@@ -1135,7 +1141,7 @@ export default function Dashboard() {
       }
 
       const confirmed = await confirmDelete(`Desfazer o último registro?\n\n${detailMessage}`);
-      if (!confirmed) return;
+      if (!confirmed) return.
 
       await database.write(async () => {
         const collection = database.collections.get(table);
@@ -1211,9 +1217,6 @@ export default function Dashboard() {
 
   const profitMarginOptions = [50, 80, 100];
 
-  // Derived variable for Pro plan status
-  const isProActive = Boolean(referralData?.proUntil && new Date(referralData.proUntil) > new Date());
-
   // ── Early return BELOW all hooks ──
   if (!user) {
     return (
@@ -1224,13 +1227,27 @@ export default function Dashboard() {
   }
 
   return (
-    <ScrollView className="flex-1 bg-background" contentContainerStyle={styles.content}>
+    <ScrollView
+      ref={scrollViewRef}
+      className="flex-1 bg-background"
+      contentContainerStyle={styles.content}
+    >
       <View className="flex-row items-center justify-between p-4 border-b border-border">
         <View className="flex-1">
           <Text className="text-2xl font-bold text-text">Dashboard</Text>
           <Text className="text-sm text-textSecondary">{user.email}</Text>
         </View>
         <View className="flex-row items-center gap-2">
+          {isProActive && (
+            <TouchableOpacity
+              onPress={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
+              className="bg-amber-500/20 border border-amber-400/60 rounded-full px-2.5 py-1 flex-row items-center gap-1.5"
+              accessibilityLabel="Plano Pro ativo - toque para ver detalhes"
+            >
+              <Ionicons name="medal" size={14} color="#FBBF24" />
+              <Text className="text-amber-400 text-xs font-bold tracking-wider">PRO</Text>
+            </TouchableOpacity>
+          )}
           <View className="flex-row items-center gap-1">
             <View
               className={`w-2 h-2 rounded-full ${
