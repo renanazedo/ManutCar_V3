@@ -212,6 +212,19 @@ function getCriticalDocumentAlert(type: string, daysDiff: number): { message: st
   return null;
 }
 
+// Cross-platform confirmation helper
+function confirmDelete(message: string): Promise<boolean> {
+  if (Platform.OS === 'web') {
+    return Promise.resolve(window.confirm(message));
+  }
+  return new Promise((resolve) => {
+    Alert.alert('Confirmar exclusão', message, [
+      { text: 'Cancelar', style: 'cancel', onPress: () => resolve(false) },
+      { text: 'Excluir', style: 'destructive', onPress: () => resolve(true) },
+    ]);
+  });
+}
+
 export default function Dashboard() {
   const router = useRouter();
   const database = useDatabase();
@@ -233,6 +246,7 @@ export default function Dashboard() {
   const [lastImportBatch, setLastImportBatch] = useState<ImportBatchRecord[] | null>(null);
   const [showOdometerWarning, setShowOdometerWarning] = useState(false);
   const [pendingImportRows, setPendingImportRows] = useState<ParsedCsvRow[] | null>(null);
+  const [showEarningsList, setShowEarningsList] = useState(false);
 
   const vehiclesQuery = useMemo(
     () =>
@@ -692,7 +706,7 @@ export default function Dashboard() {
       return;
     }
     const subscription = earningsQuery.observeWithColumns([
-      'id', 'platform', 'amount', 'km_driven', 'date'
+      'id', 'platform', 'amount', 'km_driven', 'date', 'created_at'
     ]).subscribe(setEarningsList);
     return () => subscription.unsubscribe();
   }, [earningsQuery]);
@@ -950,44 +964,139 @@ export default function Dashboard() {
   };
 
   const handleUndoImport = async () => {
-    if (!lastImportBatch || lastImportBatch.length === 0) return;
+    if (!selectedVehicle) return;
 
-    Alert.alert(
-      'Desfazer Importação',
-      `Tem certeza que deseja desfazer a última importação? ${lastImportBatch.length} registro${lastImportBatch.length !== 1 ? 's' : ''} será${lastImportBatch.length !== 1 ? 'ão' : ''} removido${lastImportBatch.length !== 1 ? 's' : ''}.`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        { 
-          text: 'Confirmar', 
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await database.write(async () => {
-                for (const batchRecord of lastImportBatch) {
-                  const collection = database.collections.get(batchRecord.table);
-                  const record = await collection.find(batchRecord.id);
-                  await record.markAsDeleted();
-                }
-              });
+    // If there's a recent import batch, use it
+    if (lastImportBatch && lastImportBatch.length > 0) {
+      const confirmed = await confirmDelete(
+        `Tem certeza que deseja desfazer a última importação? ${lastImportBatch.length} registro${lastImportBatch.length !== 1 ? 's' : ''} será${lastImportBatch.length !== 1 ? 'ão' : ''} removido${lastImportBatch.length !== 1 ? 's' : ''}.`
+      );
+      if (!confirmed) return;
 
-              // Clear the undo batch
-              setLastImportBatch(null);
-              await saveLastImportBatch(null);
-
-              // Trigger sync after undo
-              if (isOnline) {
-                await syncNow();
-              }
-
-              Alert.alert('Importação desfeita', 'Os registros importados foram removidos com sucesso.');
-            } catch (error) {
-              console.error('Erro ao desfazer importação:', error);
-              Alert.alert('Erro', 'Não foi possível desfazer a importação. Tente novamente.');
-            }
+      try {
+        await database.write(async () => {
+          for (const batchRecord of lastImportBatch) {
+            const collection = database.collections.get(batchRecord.table);
+            const record = await collection.find(batchRecord.id);
+            await record.markAsDeleted();
           }
+        });
+
+        // Clear the undo batch
+        setLastImportBatch(null);
+        await saveLastImportBatch(null);
+
+        // Trigger sync after undo
+        if (isOnline) {
+          await syncNow();
         }
-      ]
+
+        Alert.alert('Importação desfeita', 'Os registros importados foram removidos com sucesso.');
+      } catch (error) {
+        console.error('Erro ao desfazer importação:', error);
+        Alert.alert('Erro', 'Não foi possível desfazer a importação. Tente novamente.');
+      }
+      return;
+    }
+
+    // Fallback: find the single most recent record across all three tables for the active vehicle
+    try {
+      const fuelCollection = database.collections.get<FuelRecord>('fuel_records');
+      const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
+      const earningsCollection = database.collections.get<DailyEarning>('daily_earnings');
+
+      const [latestFuel, latestMaintenance, latestEarning] = await Promise.all([
+        fuelCollection.query(
+          Q.where('vehicle_id', selectedVehicle.id),
+          Q.where('deleted_at', null),
+          Q.sortBy('created_at', Q.desc),
+          Q.take(1)
+        ).fetch(),
+        maintenanceCollection.query(
+          Q.where('vehicle_id', selectedVehicle.id),
+          Q.where('deleted_at', null),
+          Q.sortBy('created_at', Q.desc),
+          Q.take(1)
+        ).fetch(),
+        earningsCollection.query(
+          Q.where('vehicle_id', selectedVehicle.id),
+          Q.where('deleted_at', null),
+          Q.sortBy('created_at', Q.desc),
+          Q.take(1)
+        ).fetch(),
+      ]);
+
+      const candidates: Array<{ record: any; type: string; table: string }> = [];
+      if (latestFuel.length > 0) candidates.push({ record: latestFuel[0], type: 'Abastecimento', table: 'fuel_records' });
+      if (latestMaintenance.length > 0) candidates.push({ record: latestMaintenance[0], type: 'Manutenção', table: 'maintenance_records' });
+      if (latestEarning.length > 0) candidates.push({ record: latestEarning[0], type: 'Ganho', table: 'daily_earnings' });
+
+      if (candidates.length === 0) {
+        Alert.alert('Nada para desfazer', 'Não há registros para este veículo.');
+        return;
+      }
+
+      // Find the most recent by created_at
+      const mostRecent = candidates.reduce((latest, current) => {
+        const latestTime = toTimestamp(latest.record.createdAt);
+        const currentTime = toTimestamp(current.record.createdAt);
+        return currentTime > latestTime ? current : latest;
+      });
+
+      const record = mostRecent.record;
+      const type = mostRecent.type;
+      const table = mostRecent.table;
+
+      let detailMessage = '';
+      if (type === 'Abastecimento') {
+        detailMessage = `${type} de ${formatCurrency(record.totalCost || 0)} em ${new Date(record.date).toLocaleDateString('pt-BR')}`;
+      } else if (type === 'Manutenção') {
+        detailMessage = `${type} de ${formatCurrency(record.cost || 0)} em ${new Date(record.date).toLocaleDateString('pt-BR')}`;
+      } else if (type === 'Ganho') {
+        detailMessage = `${type} de ${formatCurrency(record.amount || 0)} em ${new Date(record.date).toLocaleDateString('pt-BR')}`;
+      }
+
+      const confirmed = await confirmDelete(`Desfazer o último registro?\n\n${detailMessage}`);
+      if (!confirmed) return;
+
+      await database.write(async () => {
+        const collection = database.collections.get(table);
+        const recordToDelete = await collection.find(record.id);
+        await recordToDelete.markAsDeleted();
+      });
+
+      if (isOnline) {
+        await syncNow();
+      }
+
+      Alert.alert('Registro removido', 'O último registro foi desfeito com sucesso.');
+    } catch (error) {
+      console.error('Erro ao desfazer último registro:', error);
+      Alert.alert('Erro', 'Não foi possível desfazer o último registro. Tente novamente.');
+    }
+  };
+
+  const handleDeleteEarning = async (earning: DailyEarning) => {
+    const confirmed = await confirmDelete(
+      `Excluir este ganho?\n\n${earning.platform || 'App'} - ${formatCurrency(earning.amount || 0)} em ${new Date(earning.date).toLocaleDateString('pt-BR')}`
     );
+    if (!confirmed) return;
+
+    try {
+      await database.write(async () => {
+        await earning.markAsDeleted();
+      });
+
+      if (isOnline) {
+        await syncNow();
+      }
+
+      // Optimistic update - remove from local list immediately
+      setEarningsList(prev => prev.filter(e => e.id !== earning.id));
+    } catch (error) {
+      console.error('Erro ao excluir ganho:', error);
+      Alert.alert('Erro', 'Não foi possível excluir o ganho. Tente novamente.');
+    }
   };
 
   const handleImportTextChange = (text: string) => {
@@ -1365,6 +1474,56 @@ export default function Dashboard() {
                 </View>
               </View>
 
+              {/* Daily Earnings List */}
+              <View className="px-4 pb-4">
+                <View className="flex-row items-center justify-between mb-3">
+                  <Text className="text-lg font-semibold text-text">Ganhos Diários</Text>
+                  <TouchableOpacity
+                    onPress={() => setShowEarningsList(!showEarningsList)}
+                    className="flex-row items-center gap-1 text-sm text-primary"
+                  >
+                    <Text>{showEarningsList ? 'Ocultar' : 'Mostrar'} lista</Text>
+                    <Ionicons name={showEarningsList ? 'chevron-up' : 'chevron-down'} size={20} color="#1E3A8A" />
+                  </TouchableOpacity>
+                </View>
+
+                {showEarningsList && earningsList.length > 0 && (
+                  <View className="bg-surface rounded-xl border border-border divide-y divide-border">
+                    {earningsList.map((earning) => (
+                      <View key={earning.id} className="p-3 flex-row items-center justify-between">
+                        <View className="flex-1">
+                          <View className="flex-row items-center gap-2 flex-wrap">
+                            <Text className="font-medium text-text">{earning.platform || 'App'}</Text>
+                            <Text className="text-xs text-textSecondary bg-slate-100 px-2 py-0.5 rounded">
+                              {new Date(earning.date).toLocaleDateString('pt-BR')}
+                            </Text>
+                          </View>
+                          <View className="flex-row items-center gap-3 mt-1 text-sm">
+                            <Text className="text-emerald-700 font-semibold">{formatCurrency(earning.amount || 0)}</Text>
+                            {earning.kmDriven > 0 && (
+                              <Text className="text-textSecondary">{formatNumber(earning.kmDriven)} km</Text>
+                            )}
+                          </View>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => handleDeleteEarning(earning)}
+                          className="p-2 text-red-500"
+                        >
+                          <Ionicons name="trash-outline" size={24} />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {showEarningsList && earningsList.length === 0 && (
+                  <View className="bg-surface rounded-xl border border-border p-6 items-center">
+                    <Ionicons name="cash-outline" size={32} color="#9CA3AF" className="mb-2" />
+                    <Text className="text-textSecondary text-center">Nenhum ganho cadastrado para este veículo</Text>
+                  </View>
+                )}
+              </View>
+
               <View className="px-4 pb-6 space-y-3">
                 <TouchableOpacity
                   onPress={handleExportCsv}
@@ -1416,21 +1575,17 @@ export default function Dashboard() {
                       {importing ? 'Importando...' : 'Importar CSV'}
                     </Text>
                   </TouchableOpacity>
-                </View>
 
-                {/* Undo Import Button */}
-                {lastImportBatch && lastImportBatch.length > 0 && (
+                  {/* Undo Button - Always Visible */}
                   <TouchableOpacity
                     onPress={handleUndoImport}
                     disabled={importing}
-                    className="w-full py-3 rounded-xl border border-red-300 bg-red-50 flex-row items-center justify-center gap-2"
+                    className="py-3 rounded-xl border border-amber-300 bg-amber-50 flex-row items-center justify-center gap-2 min-w-[100px]"
                   >
-                    <Ionicons name="refresh-circle" size={22} color="#DC2626" />
-                    <Text className="font-medium text-red-700">
-                      Desfazer Importação ({lastImportBatch.length} registro{lastImportBatch.length !== 1 ? 's' : ''})
-                    </Text>
+                    <Ionicons name="refresh-circle" size={22} color="#F59E0B" />
+                    <Text className="font-medium text-amber-700">Desfazer</Text>
                   </TouchableOpacity>
-                )}
+                </View>
 
                 {(fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0 && earningsList.length === 0) && (
                   <Text className="text-xs text-textSecondary text-center mt-2">
