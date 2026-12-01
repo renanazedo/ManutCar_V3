@@ -109,6 +109,15 @@ export default function Fuel() {
     return () => subscription.unsubscribe();
   }, [database, user?.id]);
 
+  // Ensure selectedVehicleId stays valid after vehicle deletion or sync
+  useEffect(() => {
+    if (vehicles.length === 0) {
+      setSelectedVehicleId(null);
+    } else if (!selectedVehicleId || !vehicles.some((v) => v.id === selectedVehicleId)) {
+      setSelectedVehicleId(vehicles[0].id);
+    }
+  }, [vehicles, selectedVehicleId]);
+
   useEffect(() => {
     if (!selectedVehicleId) {
       setFuelRecords([]);

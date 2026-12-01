@@ -246,6 +246,15 @@ export default function Maintenance() {
     return () => subscription.unsubscribe();
   }, [user?.id, selectedVehicleId]);
 
+  // Ensure selectedVehicleId stays valid after vehicle deletion or sync
+  useEffect(() => {
+    if (vehicles.length === 0) {
+      setSelectedVehicleId(null);
+    } else if (!selectedVehicleId || !vehicles.some((v) => v.id === selectedVehicleId)) {
+      setSelectedVehicleId(vehicles[0].id);
+    }
+  }, [vehicles, selectedVehicleId]);
+
   useEffect(() => {
     if (!selectedVehicleId) {
       setMaintenanceRecords([]);
