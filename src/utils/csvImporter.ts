@@ -73,12 +73,20 @@ function normalizeType(rawType: string): 'fuel' | 'maintenance' | 'earning' | nu
   return null;
 }
 
-export function getCsvTemplateContent(): string {
+export function getCsvTemplateContent(baseOdometer?: number): string {
   const header = 'tipo;data;km;litros;valor;categoria_combustivel;descricao_posto';
+  
+  // Use provided baseOdometer or default to 0
+  const base = baseOdometer && baseOdometer > 0 ? baseOdometer : 0;
+  const today = new Date();
+  const dateStr = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
+  const dateStr2 = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
+  const dateStr3 = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
+  
   const examples = [
-    'ABASTECIMENTO;15/11/2026;45200;38,5;225,50;Gasolina;Posto Shell Centro',
-    'MANUTENCAO;10/11/2026;45000;;180,00;Oleo;Troca de oleo e filtro',
-    'GANHO;15/11/2026;45350;;340,00;Uber;Turno manha e tarde',
+    `ABASTECIMENTO;${dateStr};${base};38,5;225,50;Gasolina;Posto Shell Centro`,
+    `MANUTENCAO;${dateStr2};${base + 150};;180,00;Oleo;Troca de oleo e filtro`,
+    `GANHO;${dateStr3};${base + 300};;340,00;Uber;Turno manha e tarde`,
   ];
   return [header, ...examples].join('\n');
 }

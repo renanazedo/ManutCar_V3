@@ -35,6 +35,13 @@ const FUEL_TYPES_ELECTRIC = ['Elétrico'];
 
 const CRITICAL_DOCUMENT_TYPES = ['Seguro', 'IPVA', 'CRLV', 'Vistoria GNV', 'Licenciamento', 'DPVAT'];
 
+const UNDO_BATCH_STORAGE_KEY = '@manutcar:last_import_batch';
+
+interface ImportBatchRecord {
+  id: string;
+  table: 'fuel_records' | 'maintenance_records' | 'daily_earnings';
+}
+
 function formatCurrency(value: number): string {
   return (value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
@@ -223,6 +230,9 @@ export default function Dashboard() {
   const [importText, setImportText] = useState('');
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<CsvImportResult | null>(null);
+  const [lastImportBatch, setLastImportBatch] = useState<ImportBatchRecord[] | null>(null);
+  const [showOdometerWarning, setShowOdometerWarning] = useState(false);
+  const [pendingImportRows, setPendingImportRows] = useState<ParsedCsvRow[] | null>(null);
 
   const vehiclesQuery = useMemo(
     () =>
@@ -608,6 +618,37 @@ export default function Dashboard() {
     };
   }, [earningsList, fuelRecordsList, realizedMaintenanceRecords, tcoData]);
 
+  // Load last import batch from AsyncStorage on mount
+  useEffect(() => {
+    const loadLastImportBatch = async () => {
+      try {
+        const stored = await AsyncStorage.getItem(UNDO_BATCH_STORAGE_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setLastImportBatch(parsed);
+          }
+        }
+      } catch (error) {
+        console.warn('Failed to load last import batch:', error);
+      }
+    };
+    loadLastImportBatch();
+  }, []);
+
+  // Save last import batch to AsyncStorage
+  const saveLastImportBatch = async (batch: ImportBatchRecord[] | null) => {
+    try {
+      if (batch && batch.length > 0) {
+        await AsyncStorage.setItem(UNDO_BATCH_STORAGE_KEY, JSON.stringify(batch));
+      } else {
+        await AsyncStorage.removeItem(UNDO_BATCH_STORAGE_KEY);
+      }
+    } catch (error) {
+      console.warn('Failed to save last import batch:', error);
+    }
+  };
+
   useEffect(() => {
     const subscription = vehiclesQuery.observeWithColumns([
       'id', 'name', 'brand', 'model', 'plate', 'current_odometer', 'fuel_type'
@@ -697,7 +738,8 @@ export default function Dashboard() {
   };
 
   const handleDownloadTemplate = () => {
-    const content = getCsvTemplateContent();
+    const baseOdometer = selectedVehicle?.currentOdometer || 0;
+    const content = getCsvTemplateContent(baseOdometer);
     const filename = 'modelo_manutcar.csv';
 
     if (Platform.OS === 'web') {
@@ -759,29 +801,61 @@ export default function Dashboard() {
     }
   };
 
+  const checkOdometerMismatch = (rows: ParsedCsvRow[], currentOdometer: number): boolean => {
+    if (currentOdometer <= 0) return false;
+    
+    for (const row of rows) {
+      if (row.odometer !== undefined && row.odometer !== null) {
+        const diff = Math.abs(row.odometer - currentOdometer);
+        if (diff > 10000) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
   const processCsvText = async (text: string) => {
+    if (!selectedVehicle || !user) return;
+
+    const result = parseManutCarCsv(text);
+    setImportResult(result);
+    
+    if (result.validRows.length === 0) {
+      Alert.alert(
+        'Nenhum dado válido',
+        result.errors.slice(0, 5).join('\n') || 'O arquivo não contém linhas válidas para importação.',
+        [{ text: 'OK' }]
+      );
+      return;
+    }
+
+    // Check for odometer mismatch
+    const currentOdometer = selectedVehicle.currentOdometer || 0;
+    const hasMismatch = checkOdometerMismatch(result.validRows, currentOdometer);
+    
+    if (hasMismatch) {
+      setPendingImportRows(result.validRows);
+      setShowOdometerWarning(true);
+      return;
+    }
+
+    await performImport(result.validRows);
+  };
+
+  const performImport = async (rows: ParsedCsvRow[]) => {
     if (!selectedVehicle || !user) return;
 
     setImporting(true);
     try {
-      const result = parseManutCarCsv(text);
-      setImportResult(result);
-      
-      if (result.validRows.length === 0) {
-        Alert.alert(
-          'Nenhum dado válido',
-          result.errors.slice(0, 5).join('\n') || 'O arquivo não contém linhas válidas para importação.',
-          [{ text: 'OK' }]
-        );
-        return;
-      }
+      const newBatch: ImportBatchRecord[] = [];
+      const farFutureDate = new Date('2099-12-31');
 
       await database.write(async () => {
         const userId = user.id;
         const vehicleId = selectedVehicle.id;
-        const farFutureDate = new Date('2099-12-31');
 
-        for (const row of result.validRows) {
+        for (const row of rows) {
           const date = new Date(row.date);
           
           if (row.type === 'fuel') {
@@ -789,7 +863,7 @@ export default function Dashboard() {
             const totalCost = row.totalCost ?? 0;
             const pricePerLiter = liters > 0 ? totalCost / liters : 0;
             
-            await database.collections.get<FuelRecord>('fuel_records').create((record) => {
+            const record = await database.collections.get<FuelRecord>('fuel_records').create((record) => {
               record.userId = userId;
               record.vehicleId = vehicleId;
               record.date = date;
@@ -802,8 +876,9 @@ export default function Dashboard() {
               record.stationName = row.stationName ?? null;
               record.notes = '';
             });
+            newBatch.push({ id: record.id, table: 'fuel_records' });
           } else if (row.type === 'maintenance') {
-            await database.collections.get<MaintenanceRecord>('maintenance_records').create((record) => {
+            const record = await database.collections.get<MaintenanceRecord>('maintenance_records').create((record) => {
               record.userId = userId;
               record.vehicleId = vehicleId;
               record.date = date;
@@ -816,8 +891,9 @@ export default function Dashboard() {
               record.nextDueDate = farFutureDate;
               record.notes = '';
             });
+            newBatch.push({ id: record.id, table: 'maintenance_records' });
           } else if (row.type === 'earning') {
-            await database.collections.get<DailyEarning>('daily_earnings').create((record) => {
+            const record = await database.collections.get<DailyEarning>('daily_earnings').create((record) => {
               record.userId = userId;
               record.vehicleId = vehicleId;
               record.platform = row.description ?? 'App';
@@ -826,16 +902,26 @@ export default function Dashboard() {
               record.date = date;
               record.notes = row.description ?? '';
             });
+            newBatch.push({ id: record.id, table: 'daily_earnings' });
           }
         }
       });
 
+      // Save the import batch for undo functionality
+      setLastImportBatch(newBatch);
+      await saveLastImportBatch(newBatch);
+
       const errorCount = result.errors.length;
       Alert.alert(
         'Importação concluída',
-        `${result.validRows.length} registro${result.validRows.length !== 1 ? 's' : ''} importado${result.validRows.length !== 1 ? 's' : ''} com sucesso.${errorCount > 0 ? `\n${errorCount} linha${errorCount !== 1 ? 's' : ''} ignorada${errorCount !== 1 ? 's' : ''} com erro.` : ''}`,
+        `${rows.length} registro${rows.length !== 1 ? 's' : ''} importado${rows.length !== 1 ? 's' : ''} com sucesso.${errorCount > 0 ? `\n${errorCount} linha${errorCount !== 1 ? 's' : ''} ignorada${errorCount !== 1 ? 's' : ''} com erro.` : ''}`,
         [{ text: 'OK' }]
       );
+
+      // Trigger sync after import
+      if (isOnline) {
+        await syncNow();
+      }
 
       if (Platform.OS !== 'web') {
         setImportModalVisible(false);
@@ -847,7 +933,61 @@ export default function Dashboard() {
       Alert.alert('Erro', 'Não foi possível importar os dados. Verifique o formato do arquivo.');
     } finally {
       setImporting(false);
+      setPendingImportRows(null);
     }
+  };
+
+  const handleConfirmImportDespiteMismatch = async () => {
+    setShowOdometerWarning(false);
+    if (pendingImportRows) {
+      await performImport(pendingImportRows);
+    }
+  };
+
+  const handleCancelImport = () => {
+    setShowOdometerWarning(false);
+    setPendingImportRows(null);
+  };
+
+  const handleUndoImport = async () => {
+    if (!lastImportBatch || lastImportBatch.length === 0) return;
+
+    Alert.alert(
+      'Desfazer Importação',
+      `Tem certeza que deseja desfazer a última importação? ${lastImportBatch.length} registro${lastImportBatch.length !== 1 ? 's' : ''} será${lastImportBatch.length !== 1 ? 'ão' : ''} removido${lastImportBatch.length !== 1 ? 's' : ''}.`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { 
+          text: 'Confirmar', 
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await database.write(async () => {
+                for (const batchRecord of lastImportBatch) {
+                  const collection = database.collections.get(batchRecord.table);
+                  const record = await collection.find(batchRecord.id);
+                  await record.markAsDeleted();
+                }
+              });
+
+              // Clear the undo batch
+              setLastImportBatch(null);
+              await saveLastImportBatch(null);
+
+              // Trigger sync after undo
+              if (isOnline) {
+                await syncNow();
+              }
+
+              Alert.alert('Importação desfeita', 'Os registros importados foram removidos com sucesso.');
+            } catch (error) {
+              console.error('Erro ao desfazer importação:', error);
+              Alert.alert('Erro', 'Não foi possível desfazer a importação. Tente novamente.');
+            }
+          }
+        }
+      ]
+    );
   };
 
   const handleImportTextChange = (text: string) => {
@@ -1278,6 +1418,20 @@ export default function Dashboard() {
                   </TouchableOpacity>
                 </View>
 
+                {/* Undo Import Button */}
+                {lastImportBatch && lastImportBatch.length > 0 && (
+                  <TouchableOpacity
+                    onPress={handleUndoImport}
+                    disabled={importing}
+                    className="w-full py-3 rounded-xl border border-red-300 bg-red-50 flex-row items-center justify-center gap-2"
+                  >
+                    <Ionicons name="undo-outline" size={22} color="#DC2626" />
+                    <Text className="font-medium text-red-700">
+                      Desfazer Importação ({lastImportBatch.length} registro{lastImportBatch.length !== 1 ? 's' : ''})
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
                 {(fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0 && earningsList.length === 0) && (
                   <Text className="text-xs text-textSecondary text-center mt-2">
                     Nenhum lançamento para exportar. Cadastre abastecimentos, manutenções ou ganhos.
@@ -1341,6 +1495,74 @@ export default function Dashboard() {
                     </View>
                   </View>
                 </KeyboardAvoidingView>
+              </Modal>
+
+              {/* Odometer Mismatch Warning Modal */}
+              <Modal
+                visible={showOdometerWarning}
+                animationType="slide"
+                transparent={false}
+                onRequestClose={handleCancelImport}
+              >
+                <View className="flex-1 bg-background">
+                  <View className="p-4 border-b border-border flex-row items-center justify-between">
+                    <Text className="text-lg font-semibold text-text">Atenção: Quilometragem Divergente</Text>
+                    <TouchableOpacity onPress={handleCancelImport}>
+                      <Ionicons name="close-outline" size={28} color="#6B7280" />
+                    </TouchableOpacity>
+                  </View>
+                  <ScrollView className="flex-1 p-4">
+                    <View className="bg-amber-50 border border-amber-200 rounded-lg p-4 mb-4">
+                      <View className="flex-row items-start gap-3">
+                        <Ionicons name="alert-circle-outline" size={28} color="#F59E0B" />
+                        <View className="flex-1">
+                          <Text className="text-lg font-semibold text-amber-900 mb-2">Quilometragem incompatível detectada</Text>
+                          <Text className="text-amber-800 mb-3">
+                            Um ou mais registros do CSV possuem quilometragem que difere em mais de <strong>10.000 km</strong> da quilometragem atual do veículo ({formatNumber(selectedVehicle?.currentOdometer || 0)} km).
+                          </Text>
+                          <Text className="text-amber-800 mb-3">
+                            Importar esses dados <strong>distorcerá os cálculos de consumo, custo por km e TCO</strong>, pois o sistema usa a diferença entre odômetros para calcular distâncias percorridas.
+                          </Text>
+                          <Text className="text-amber-800">
+                            Deseja prosseguir mesmo assim? Recomendamos cancelar e ajustar o CSV com quilometragens próximas à realidade do veículo.
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                    
+                    <View className="bg-white border border-slate-200 rounded-lg p-3 max-h-40">
+                      <Text className="text-xs font-medium text-slate-600 mb-2">Registros com quilometragem divergente:</Text>
+                      {pendingImportRows?.map((row, index) => {
+                        if (row.odometer !== undefined && row.odometer !== null) {
+                          const currentOdo = selectedVehicle?.currentOdometer || 0;
+                          const diff = Math.abs(row.odometer - currentOdo);
+                          if (diff > 10000) {
+                            return (
+                              <View key={index} className="text-xs text-red-700 mb-1 font-mono">
+                                Linha {index + 1}: {row.type} - {formatNumber(row.odometer)} km (diferença: {formatNumber(diff)} km)
+                              </View>
+                            );
+                          }
+                        }
+                        return null;
+                      })}
+                    </View>
+                  </ScrollView>
+                  <View className="p-4 border-t border-border bg-white flex-row gap-3">
+                    <TouchableOpacity
+                      onPress={handleCancelImport}
+                      className="flex-1 py-3 rounded-lg items-center justify-center font-semibold border border-slate-300 bg-white text-slate-700"
+                    >
+                      <Text>Cancelar Importação</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={handleConfirmImportDespiteMismatch}
+                      className="flex-1 py-3 rounded-lg items-center justify-center font-semibold bg-amber-500 text-white"
+                    >
+                      <Text>Importar Mesmo Assim</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
               </Modal>
             </>
           )}
