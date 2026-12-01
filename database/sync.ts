@@ -151,24 +151,13 @@ function mapVehicleFromSupabase(record: Record<string, unknown>): Record<string,
   };
 }
 
-interface RawRecordWithDeleted extends RawRecord {
-  deleted_at?: number | null;
-}
-
-async function getLocalTombstoneIds(table: TableName): Promise<Set<string>> {
-  const collection = database.collections.get(table);
-  // Use type assertion to bypass TS check - experimentalIncludeDeleted exists at runtime
-  const allLocal = await collection.query(Q.experimentalIncludeDeleted() as any).fetch();
-  const tombstoneIds = new Set<string>();
-  
-  for (const record of allLocal) {
-    const raw = record._raw as RawRecordWithDeleted;
-    if (raw.deleted_at !== null && raw.deleted_at !== undefined) {
-      tombstoneIds.add(toValidUuid(raw.id));
-    }
+async function findLocalRecordId(collection: any, supabaseId: string): Promise<string | undefined> {
+  try {
+    const record = await collection.find(supabaseId);
+    return record.id;
+  } catch {
+    return undefined;
   }
-  
-  return tombstoneIds;
 }
 
 async function pullChanges(
@@ -210,7 +199,7 @@ async function pullChanges(
     const tableStartTime = Date.now();
     
     try {
-      const localTombstoneIds = await getLocalTombstoneIds(table);
+      const localCollection = database.collections.get(table);
       
       let query = supabase.from(table).select('*').eq('user_id', userId);
       if (effectiveLastPulledAt > 0) {
@@ -275,7 +264,6 @@ async function pullChanges(
 
       if (CHILD_TABLES.includes(table)) {
         for (const deletedVehicleLocalId of deletedVehicleLocalIds) {
-          const localCollection = database.collections.get(table);
           const childRecords = await localCollection
             .query(Q.where('vehicle_id', deletedVehicleLocalId))
             .fetch();
@@ -313,15 +301,7 @@ async function pullChanges(
           if (table === 'vehicles') {
             localId = localVehicleMap.get(normalizedSupabaseId);
           } else {
-            const localCollection = database.collections.get(table);
-            const localRecord = await localCollection.find(supabaseId).catch(() => null);
-            if (localRecord) {
-              localId = localRecord.id;
-            } else {
-              const allLocal = await localCollection.query().fetch();
-              const match = allLocal.find(r => toValidUuid(r.id) === normalizedSupabaseId);
-              if (match) localId = match.id;
-            }
+            localId = await findLocalRecordId(localCollection, supabaseId);
           }
           const finalId = localId ?? supabaseId;
           if (!typedChanges[table].deleted.includes(finalId)) {
@@ -329,24 +309,20 @@ async function pullChanges(
             deletedCount++;
           }
         } else {
-          const hasLocalTombstone = localTombstoneIds.has(normalizedSupabaseId);
-          
+          let localId: string | undefined;
+          if (table === 'vehicles') {
+            localId = localVehicleMap.get(normalizedSupabaseId);
+          } else {
+            localId = await findLocalRecordId(localCollection, supabaseId);
+          }
+
           if (table === 'vehicles') {
             if (!typedChanges.vehicles.deleted.includes(normalizedSupabaseId)) {
-              let localId = localVehicleMap.get(normalizedSupabaseId);
-              if (localId || hasLocalTombstone) {
-                if (localId) {
-                  converted.id = localId;
-                }
-                typedChanges.vehicles.updated.push(converted as RawRecord);
-                updatedCount++;
-              } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
-                typedChanges.vehicles.created.push(converted as RawRecord);
-                createdCount++;
-              } else {
-                typedChanges.vehicles.updated.push(converted as RawRecord);
-                updatedCount++;
+              if (localId) {
+                converted.id = localId;
               }
+              typedChanges.vehicles.updated.push(converted as RawRecord);
+              updatedCount++;
             }
           } else {
             const vehicleId = (converted as Record<string, unknown>).vehicle_id as string | undefined;
@@ -360,30 +336,11 @@ async function pullChanges(
               (converted as Record<string, unknown>).vehicle_id = localVehicleId;
             }
 
-            let localId: string | undefined;
-            const localCollection = database.collections.get(table);
-            const localRecord = await localCollection.find(supabaseId).catch(() => null);
-            if (localRecord) {
-              localId = localRecord.id;
-            } else {
-              const allLocal = await localCollection.query().fetch();
-              const match = allLocal.find(r => toValidUuid(r.id) === normalizedSupabaseId);
-              if (match) localId = match.id;
+            if (localId) {
+              converted.id = localId;
             }
-
-            if (localId || hasLocalTombstone) {
-              if (localId) {
-                converted.id = localId;
-              }
-              typedChanges[table].updated.push(converted as RawRecord);
-              updatedCount++;
-            } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
-              typedChanges[table].created.push(converted as RawRecord);
-              createdCount++;
-            } else {
-              typedChanges[table].updated.push(converted as RawRecord);
-              updatedCount++;
-            }
+            typedChanges[table].updated.push(converted as RawRecord);
+            updatedCount++;
           }
         }
       }
