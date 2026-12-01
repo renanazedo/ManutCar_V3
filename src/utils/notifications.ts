@@ -7,7 +7,15 @@ export interface DocumentReminderItem {
   dueDate: Date;
 }
 
+interface StoredDocumentReminder {
+  id: string;
+  title: string;
+  body: string;
+  dueDate: number; // timestamp
+}
+
 const WEB_NOTIF_STORAGE_KEY = '@manutcar_notified_reminders';
+const SCHEDULED_REMINDERS_KEY = '@manutcar_scheduled_reminders';
 
 function getTodayLocalDateString(): string {
   const now = new Date();
@@ -57,6 +65,25 @@ async function cleanupStaleEntries(map: Record<string, string>, today: string): 
   return cleaned;
 }
 
+async function getScheduledReminders(): Promise<StoredDocumentReminder[]> {
+  try {
+    const stored = await AsyncStorage.getItem(SCHEDULED_REMINDERS_KEY);
+    if (!stored) return [];
+    const parsed = JSON.parse(stored);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveScheduledReminders(reminders: StoredDocumentReminder[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(SCHEDULED_REMINDERS_KEY, JSON.stringify(reminders));
+  } catch {
+    // Silenciosamente ignora erros de storage
+  }
+}
+
 function isWebWithNotificationSupport(): boolean {
   return (
     Platform.OS === 'web' &&
@@ -95,6 +122,26 @@ function fireNotification(title: string, body: string): void {
   }
 }
 
+export async function scheduleDocumentReminder(params: {
+  title: string;
+  body: string;
+  dueDate: Date;
+}): Promise<void> {
+  try {
+    const reminders = await getScheduledReminders();
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    reminders.push({
+      id,
+      title: params.title,
+      body: params.body,
+      dueDate: params.dueDate.getTime(),
+    });
+    await saveScheduledReminders(reminders);
+  } catch {
+    // Silenciosamente ignora erros
+  }
+}
+
 export async function checkAndNotifyDocumentReminders(items: DocumentReminderItem[]): Promise<void> {
   try {
     if (!isWebWithNotificationSupport()) return;
@@ -106,7 +153,18 @@ export async function checkAndNotifyDocumentReminders(items: DocumentReminderIte
     let notifiedMap = await getNotifiedMap();
     notifiedMap = await cleanupStaleEntries(notifiedMap, today);
 
-    for (const item of items) {
+    // Combinar itens passados com lembretes agendados armazenados
+    const scheduledReminders = await getScheduledReminders();
+    const allItems: DocumentReminderItem[] = [
+      ...items,
+      ...scheduledReminders.map((r) => ({
+        id: r.id,
+        title: r.title,
+        dueDate: new Date(r.dueDate),
+      })),
+    ];
+
+    for (const item of allItems) {
       const daysUntilDue = getDaysUntilDue(item.dueDate);
       if (daysUntilDue > 7) continue;
 
