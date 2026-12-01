@@ -252,9 +252,24 @@ export default function Vehicles() {
     if (confirmDeleteId === vehicle.id) {
       try {
         await database.write(async () => {
-          await vehicle.update((v) => {
-            v.deletedAt = new Date();
-          });
+          // Cascade delete: mark all child records as deleted first
+          const fuelRecords = await database.get('fuel_records').query(Q.where('vehicle_id', vehicle.id)).fetch();
+          for (const record of fuelRecords) {
+            await record.markAsDeleted();
+          }
+
+          const maintenanceRecords = await database.get('maintenance_records').query(Q.where('vehicle_id', vehicle.id)).fetch();
+          for (const record of maintenanceRecords) {
+            await record.markAsDeleted();
+          }
+
+          const dailyEarnings = await database.get('daily_earnings').query(Q.where('vehicle_id', vehicle.id)).fetch();
+          for (const record of dailyEarnings) {
+            await record.markAsDeleted();
+          }
+
+          // Then mark the vehicle itself as deleted
+          await vehicle.markAsDeleted();
         });
         void syncNow();
       } catch (error) {

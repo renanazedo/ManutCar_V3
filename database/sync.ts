@@ -257,6 +257,22 @@ async function pullChanges(
           typedChanges[table].deleted.push(localId ?? supabaseId);
           deletedCount++;
         } else {
+          // For child tables, validate that parent vehicle exists locally
+          if (table !== 'vehicles') {
+            const vehicleId = (converted as Record<string, unknown>).vehicle_id as string | undefined;
+            if (vehicleId) {
+              const normalizedVehicleId = toValidUuid(vehicleId);
+              const localVehicleId = localVehicleMap.get(normalizedVehicleId);
+              if (!localVehicleId) {
+                // Parent vehicle was deleted or doesn't exist locally - skip this orphaned record
+                console.log(`[Sync] Skipping orphaned ${table} record ${supabaseId} - parent vehicle ${normalizedVehicleId} not found locally`);
+                continue;
+              }
+              // Fix vehicle_id to point to local vehicle id
+              (converted as Record<string, unknown>).vehicle_id = localVehicleId;
+            }
+          }
+
           // Check if local record exists with same id or matching normalized id
           let localId: string | undefined;
           if (table === 'vehicles') {
@@ -287,20 +303,19 @@ async function pullChanges(
         }
       }
 
-      // Fix vehicle_id in child records to point to local vehicle id
-      if (table !== 'vehicles') {
+      // Fix vehicle_id in child records to point to local vehicle id (for vehicles table updates)
+      if (table === 'vehicles') {
+        // After processing vehicles, rebuild localVehicleMap with any new/updated vehicles
         for (const changeType of ['created', 'updated'] as const) {
           for (const record of typedChanges[table][changeType]) {
-            const vehicleId = (record as Record<string, unknown>).vehicle_id as string | undefined;
-            if (vehicleId) {
-              const normalizedVehicleId = toValidUuid(vehicleId);
-              const localVehicleId = localVehicleMap.get(normalizedVehicleId);
-              if (localVehicleId) {
-                (record as Record<string, unknown>).vehicle_id = localVehicleId;
-              }
-            }
+            const supabaseId = (record as Record<string, unknown>).id as string;
+            const localId = (record as Record<string, unknown>).id as string;
+            const normalizedSupabaseId = toValidUuid(supabaseId);
+            localVehicleMap.set(normalizedSupabaseId, localId);
           }
         }
+      } else {
+        // For child tables, vehicle_id was already fixed above during record processing
       }
 
       const duration = Date.now() - tableStartTime;
