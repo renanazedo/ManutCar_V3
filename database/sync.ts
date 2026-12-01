@@ -151,6 +151,21 @@ function mapVehicleFromSupabase(record: Record<string, unknown>): Record<string,
   };
 }
 
+async function getLocalTombstoneIds(table: TableName): Promise<Set<string>> {
+  const collection = database.collections.get(table);
+  const allLocal = await collection.query(Q.experimentalIncludeDeleted(true)).fetch();
+  const tombstoneIds = new Set<string>();
+  
+  for (const record of allLocal) {
+    const raw = record._raw;
+    if (raw.deleted_at !== null && raw.deleted_at !== undefined) {
+      tombstoneIds.add(toValidUuid(raw.id));
+    }
+  }
+  
+  return tombstoneIds;
+}
+
 async function pullChanges(
   { lastPulledAt }: SyncPullArgs,
   callbacks: SyncCallbacks
@@ -190,6 +205,8 @@ async function pullChanges(
     const tableStartTime = Date.now();
     
     try {
+      const localTombstoneIds = await getLocalTombstoneIds(table);
+      
       let query = supabase.from(table).select('*').eq('user_id', userId);
       if (effectiveLastPulledAt > 0) {
         const skewBufferMs = 300000;
@@ -307,11 +324,15 @@ async function pullChanges(
             deletedCount++;
           }
         } else {
+          const hasLocalTombstone = localTombstoneIds.has(normalizedSupabaseId);
+          
           if (table === 'vehicles') {
             if (!typedChanges.vehicles.deleted.includes(normalizedSupabaseId)) {
               let localId = localVehicleMap.get(normalizedSupabaseId);
-              if (localId) {
-                converted.id = localId;
+              if (localId || hasLocalTombstone) {
+                if (localId) {
+                  converted.id = localId;
+                }
                 typedChanges.vehicles.updated.push(converted as RawRecord);
                 updatedCount++;
               } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
@@ -345,8 +366,10 @@ async function pullChanges(
               if (match) localId = match.id;
             }
 
-            if (localId) {
-              converted.id = localId;
+            if (localId || hasLocalTombstone) {
+              if (localId) {
+                converted.id = localId;
+              }
               typedChanges[table].updated.push(converted as RawRecord);
               updatedCount++;
             } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
