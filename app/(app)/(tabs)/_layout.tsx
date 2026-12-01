@@ -1,9 +1,65 @@
 import { Tabs } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useColorScheme } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { useSync } from '@/contexts/SyncContext';
+import { AppState, Platform } from 'react-native';
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();
+  const { isOnline, isSyncing, syncNow } = useSync();
+  const syncingRef = useRef(false);
+
+  // Auto-sync on reconnect and foreground resume
+  useEffect(() => {
+    const triggerSync = async () => {
+      // Guard against concurrent sync calls
+      if (syncingRef.current || !isOnline || isSyncing) return;
+      
+      syncingRef.current = true;
+      try {
+        await syncNow();
+      } finally {
+        syncingRef.current = false;
+      }
+    };
+
+    // Web: online event
+    const handleOnline = () => {
+      triggerSync();
+    };
+
+    // Web: visibility change (tab becomes visible)
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        triggerSync();
+      }
+    };
+
+    // Mobile: AppState change (app becomes active)
+    const handleAppStateChange = (nextState: string) => {
+      if (nextState === 'active') {
+        triggerSync();
+      }
+    };
+
+    if (Platform.OS === 'web') {
+      window.addEventListener('online', handleOnline);
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    } else {
+      const subscription = AppState.addEventListener('change', handleAppStateChange);
+      return () => {
+        subscription.remove();
+      };
+    }
+
+    return () => {
+      if (Platform.OS === 'web') {
+        window.removeEventListener('online', handleOnline);
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
+  }, [isOnline, isSyncing, syncNow]);
 
   return (
     <Tabs

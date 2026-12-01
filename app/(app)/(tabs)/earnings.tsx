@@ -239,10 +239,16 @@ export default function Earnings() {
           Alert.alert('Erro', msg);
           return;
         }
+        // Ensure vehicleId is set to the active vehicle's exact local id
+        const vehicleId = selectedVehicleId!;
+        if (!vehicleId) {
+          setErrorMsg('Veículo não selecionado.');
+          return;
+        }
         await database.write(async () => {
           await earningsCollection.create((record) => {
             record.userId = user!.id;
-            record.vehicleId = selectedVehicleId!;
+            record.vehicleId = vehicleId;
             record.platform = platform;
             record.amount = amountValue;
             record.kmDriven = kmValue;

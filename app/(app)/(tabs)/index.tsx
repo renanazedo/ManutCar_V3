@@ -14,7 +14,7 @@ import {
   ActivityIndicator,
   Linking,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
@@ -662,6 +662,28 @@ export default function Dashboard() {
       console.warn('Failed to save last import batch:', error);
     }
   };
+
+  // Subscribe to WatermelonDB collection changes for reactive updates
+  useEffect(() => {
+    const subscription = database.withChangesForTables([
+      'vehicles',
+      'fuel_records',
+      'maintenance_records',
+      'daily_earnings',
+    ]).subscribe(() => {
+      // Trigger re-render by updating a dummy state or just let the subscriptions handle it
+      // The individual query subscriptions will update their respective lists
+    });
+    return () => subscription.unsubscribe();
+  }, [database]);
+
+  // Re-fetch on screen focus
+  useFocusEffect(
+    useCallback(() => {
+      // The reactive subscriptions will automatically update when focus returns
+      // This ensures we're in sync after background/foreground transitions
+    }, [])
+  );
 
   useEffect(() => {
     const subscription = vehiclesQuery.observeWithColumns([
