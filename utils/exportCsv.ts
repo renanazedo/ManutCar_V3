@@ -2,11 +2,13 @@ import { Platform, Share } from 'react-native';
 import Vehicle from '@/database/models/Vehicle';
 import FuelRecord from '@/database/models/FuelRecord';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
+import DailyEarning from '@/database/models/DailyEarning';
 
 interface ExportData {
   vehicle: Vehicle;
   fuelRecords: FuelRecord[];
   maintenanceRecords: MaintenanceRecord[];
+  dailyEarnings: DailyEarning[];
 }
 
 function formatDateForCsv(date: Date): string {
@@ -22,14 +24,14 @@ function formatNumberForCsv(value: number): string {
 }
 
 function escapeCsvField(field: string): string {
-  if (field.includes(';') || field.includes('"') || field.includes('\n')) {
+  if (field.includes(';') || field.includes('"') || field.includes('\n') || field.includes('\r')) {
     return `"${field.replace(/"/g, '""')}"`;
   }
   return field;
 }
 
 function generateCsvContent(data: ExportData): string {
-  const { vehicle, fuelRecords, maintenanceRecords } = data;
+  const { vehicle, fuelRecords, maintenanceRecords, dailyEarnings } = data;
 
   // Combine and sort by date descending
   const combined: Array<{
@@ -38,20 +40,22 @@ function generateCsvContent(data: ExportData): string {
     type: string;
     description: string;
     workshop: string;
-    odometer: number;
-    quantity: number;
+    odometer: number | null;
+    kmDriven: number | null;
+    quantity: number | null;
     totalCost: number;
-    unitCost: number;
+    unitCost: number | null;
   }> = [];
 
   fuelRecords.forEach((record) => {
     combined.push({
       date: record.date,
-      category: 'Abastecimento',
+      category: 'ABASTECIMENTO',
       type: record.fuelType,
       description: record.stationName || '-',
       workshop: '',
       odometer: record.odometer,
+      kmDriven: null,
       quantity: record.liters,
       totalCost: record.totalCost,
       unitCost: record.pricePerLiter,
@@ -61,43 +65,57 @@ function generateCsvContent(data: ExportData): string {
   maintenanceRecords.forEach((record) => {
     combined.push({
       date: record.date,
-      category: 'Manutenção',
+      category: 'MANUTENCAO',
       type: record.serviceType,
       description: record.description || '-',
       workshop: record.workshopName || '',
       odometer: record.odometer,
-      quantity: 0,
+      kmDriven: null,
+      quantity: null,
       totalCost: record.cost,
-      unitCost: 0,
+      unitCost: null,
+    });
+  });
+
+  dailyEarnings.forEach((record) => {
+    combined.push({
+      date: record.date,
+      category: 'GANHO',
+      type: record.platform,
+      description: record.notes || '-',
+      workshop: '',
+      odometer: record.odometer ?? null,
+      kmDriven: record.kmDriven ?? null,
+      quantity: record.tripsCount ?? null,
+      totalCost: record.grossAmount,
+      unitCost: null,
     });
   });
 
   // Sort by date descending
   combined.sort((a, b) => b.date.getTime() - a.date.getTime());
 
-  // Header
+  // Header - unified format
   const headers = [
-    'Data',
-    'Categoria',
-    'Tipo/Combustivel',
-    'Descricao',
-    'Oficina/Local',
-    'Hodometro (km)',
-    'Quantidade',
-    'Valor Total (R$)',
-    'Custo Unitario',
+    'tipo',
+    'data',
+    'hodometro',
+    'km_rodados',
+    'litros',
+    'valor',
+    'categoria_combustivel',
+    'descricao_posto',
   ];
 
   const rows = combined.map((item) => [
-    formatDateForCsv(item.date),
     item.category,
-    item.type,
-    escapeCsvField(item.description),
-    escapeCsvField(item.workshop),
-    item.odometer.toString(),
-    item.quantity > 0 ? formatNumberForCsv(item.quantity) : '-',
+    formatDateForCsv(item.date),
+    item.odometer !== null ? item.odometer.toString() : '',
+    item.kmDriven !== null ? item.kmDriven.toString() : '',
+    item.quantity !== null && item.quantity > 0 ? formatNumberForCsv(item.quantity) : '',
     formatNumberForCsv(item.totalCost),
-    item.unitCost > 0 ? formatNumberForCsv(item.unitCost) : '-',
+    escapeCsvField(item.type),
+    escapeCsvField(item.description),
   ]);
 
   const csvLines = [headers.join(';'), ...rows.map((row) => row.join(';'))];
