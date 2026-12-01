@@ -6,6 +6,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Vehicle from '@/database/models/Vehicle';
+import FuelRecord from '@/database/models/FuelRecord';
+import MaintenanceRecord from '@/database/models/MaintenanceRecord';
+import DailyEarning from '@/database/models/DailyEarning';
 import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
 import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeBrasilApi } from '../../../src/utils/vehicleTaxes';
 import { useRouter } from 'expo-router';
@@ -255,26 +258,26 @@ export default function Vehicles() {
             v.deletedAt = now;
           });
 
-          const fuelRecords = await database.get('fuel_records').query(Q.where('vehicle_id', vehicle.id)).fetch();
+          const fuelRecords = await database.get<FuelRecord>('fuel_records').query(Q.where('vehicle_id', vehicle.id)).fetch();
           for (const record of fuelRecords) {
             await record.update((r) => {
-              r.deletedAt = now;
+              (r as any).deletedAt = now;
             });
             await record.markAsDeleted();
           }
 
-          const maintenanceRecords = await database.get('maintenance_records').query(Q.where('vehicle_id', vehicle.id)).fetch();
+          const maintenanceRecords = await database.get<MaintenanceRecord>('maintenance_records').query(Q.where('vehicle_id', vehicle.id)).fetch();
           for (const record of maintenanceRecords) {
             await record.update((r) => {
-              r.deletedAt = now;
+              (r as any).deletedAt = now;
             });
             await record.markAsDeleted();
           }
 
-          const dailyEarnings = await database.get('daily_earnings').query(Q.where('vehicle_id', vehicle.id)).fetch();
+          const dailyEarnings = await database.get<DailyEarning>('daily_earnings').query(Q.where('vehicle_id', vehicle.id)).fetch();
           for (const record of dailyEarnings) {
             await record.update((r) => {
-              r.deletedAt = now;
+              (r as any).deletedAt = now;
             });
             await record.markAsDeleted();
           }
