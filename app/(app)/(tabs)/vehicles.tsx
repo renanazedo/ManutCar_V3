@@ -12,6 +12,8 @@ import DailyEarning from '@/database/models/DailyEarning';
 import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
 import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeBrasilApi } from '../../../src/utils/vehicleTaxes';
 import { useRouter } from 'expo-router';
+import { supabase } from '@/lib/supabase';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function Vehicles() {
   const database = useDatabase();
@@ -42,6 +44,9 @@ export default function Vehicles() {
   const [editFipeModalVisible, setEditFipeModalVisible] = useState(false);
   const [editFipeVehicleId, setEditFipeVehicleId] = useState<string | null>(null);
   const [editFipeValue, setEditFipeValue] = useState('');
+
+  // Referral / Pro plan data
+  const [referralData, setReferralData] = useState<{ code: string; total: number; active: number; proUntil: string | null } | null>(null);
 
   const scrollRef = useRef<ScrollView>(null);
 
@@ -151,6 +156,21 @@ export default function Vehicles() {
     return { tco, uberLabel, modelData };
   }, [customBrand, customModel, vehicleYear, fuelType]);
 
+  // Check if Pro plan is active
+  const isProActive = useMemo(() => {
+    if (!referralData?.proUntil) return false;
+    return new Date(referralData.proUntil) > new Date();
+  }, [referralData?.proUntil]);
+
+  // Check if user can add more vehicles (Freemium limit: 1 vehicle on free plan)
+  const canAddVehicle = useMemo(() => {
+    if (isProActive) return true;
+    return vehicles.length < 1;
+  }, [isProActive, vehicles.length]);
+
+  const vehiclesCount = vehicles.length;
+  const maxVehiclesFree = 1;
+
   useEffect(() => {
     if (!user?.id || vehicles.length === 0) return;
     
@@ -167,6 +187,57 @@ export default function Vehicles() {
     
     loadFipeOverrides();
   }, [vehicles, user?.id]);
+
+  // Fetch referral data (similar to index.tsx)
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const loadReferralData = async () => {
+      // Load from local cache first
+      try {
+        const cached = await AsyncStorage.getItem(`@manutcar_referral_${user.id}`);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed && parsed.code) {
+            setReferralData({
+              code: parsed.code,
+              total: Number(parsed.total || 0),
+              active: Number(parsed.active || 0),
+              proUntil: parsed.proUntil || null,
+            });
+          }
+        }
+      } catch (error) {
+        console.warn('Failed to load referral cache:', error);
+      }
+
+      // Fetch fresh data if online
+      if (isOnline) {
+        try {
+          const { data, error } = await supabase.rpc('get_my_referral_summary');
+          if (!error && Array.isArray(data) && data.length > 0) {
+            const row = data[0];
+            const fresh = {
+              code: row.referral_code,
+              total: Number(row.total_referrals || 0),
+              active: Number(row.active_referrals || 0),
+              proUntil: row.pro_until || null,
+            };
+            setReferralData(fresh);
+            try {
+              await AsyncStorage.setItem(`@manutcar_referral_${user.id}`, JSON.stringify(fresh));
+            } catch (e) {
+              console.warn('Failed to save referral cache:', e);
+            }
+          }
+        } catch (error) {
+          console.warn('Failed to fetch referral data:', error);
+        }
+      }
+    };
+
+    loadReferralData();
+  }, [user?.id, isOnline]);
 
   const resetForm = () => {
     setName('');
@@ -211,6 +282,16 @@ export default function Vehicles() {
     if (isNaN(odometer) || odometer < 0) return;
     if (!finalBrand) return;
     if (!finalModel) return;
+
+    // Freemium check: block saving new vehicle if not Pro and already at limit
+    if (!editingVehicle && !canAddVehicle) {
+      Alert.alert(
+        'Limite do Plano Grátis',
+        `Você atingiu o limite de ${maxVehiclesFree} veículo no plano gratuito.\n\nAtive o Plano Pro (indicando motoristas ou assinando) para cadastrar veículos ilimitados.`,
+        [{ text: 'OK' }]
+      );
+      return;
+    }
 
     setSaving(true);
     try {
@@ -734,8 +815,10 @@ export default function Vehicles() {
         <View className="flex-row gap-2 mt-2">
           <TouchableOpacity
             onPress={handleSave}
-            disabled={saving}
-            className="flex-1 bg-primary py-3 rounded-lg flex-row items-center justify-center gap-2"
+            disabled={saving || (!editingVehicle && !canAddVehicle)}
+            className={`flex-1 py-3 rounded-lg flex-row items-center justify-center gap-2 ${
+              saving || (!editingVehicle && !canAddVehicle) ? 'bg-slate-300' : 'bg-primary'
+            }`}
           >
             {saving ? (
               <ActivityIndicator size="small" color="#fff" />
@@ -849,9 +932,23 @@ export default function Vehicles() {
                 </Text>
               </View>
             </View>
+            
+            {/* Add Vehicle Button with Freemium logic */}
             <TouchableOpacity
-              onPress={() => { resetForm(); setShowForm(!showForm); }}
-              className="bg-primary p-3 rounded-full shadow-lg"
+              onPress={() => {
+                if (!canAddVehicle && !editingVehicle) {
+                  Alert.alert(
+                    'Limite do Plano Grátis',
+                    `Você já tem ${vehiclesCount} veículo cadastrado.\n\nO plano gratuito permite apenas ${maxVehiclesFree} veículo.\n\nAtive o Plano Pro indicando motoristas (1 mês grátis por motorista ativo) ou assinando para ter veículos ilimitados.`,
+                    [{ text: 'Entendi' }]
+                  );
+                  return;
+                }
+                resetForm();
+                setShowForm(!showForm);
+              }}
+              className={`bg-primary p-3 rounded-full shadow-lg ${!canAddVehicle && !editingVehicle ? 'opacity-50' : ''}`}
+              disabled={!canAddVehicle && !editingVehicle}
             >
               <Ionicons name={showForm ? 'remove' : 'add'} size={24} color="#fff" />
             </TouchableOpacity>
@@ -859,13 +956,51 @@ export default function Vehicles() {
 
           {showForm && renderForm()}
 
+          {/* Freemium Info Banner */}
+          {!isProActive && vehiclesCount > 0 && (
+            <View className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg flex-row items-center gap-3">
+              <Ionicons name="information-circle-outline" size={24} color="#F59E0B" />
+              <View className="flex-1">
+                <Text className="text-sm font-medium text-amber-900">Plano Grátis Ativo</Text>
+                <Text className="text-xs text-amber-800 mt-0.5">
+                  {vehiclesCount} de {maxVehiclesFree} veículo usado. 
+                  {canAddVehicle ? 'Pode adicionar mais 1.' : 'Limite atingido.'}
+                  <Text className="text-amber-700 font-medium ml-1"> Indique motoristas para ganhar Plano Pro grátis.</Text>
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {isProActive && referralData?.proUntil && (
+            <View className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex-row items-center gap-3">
+              <Ionicons name="checkmark-circle-outline" size={24} color="#059669" />
+              <View className="flex-1">
+                <Text className="text-sm font-medium text-emerald-900">Plano Pro Ativo</Text>
+                <Text className="text-xs text-emerald-800 mt-0.5">
+                  Válido até {new Date(referralData.proUntil).toLocaleDateString('pt-BR')}. Veículos ilimitados liberados.
+                </Text>
+              </View>
+            </View>
+          )}
+
           {vehicles.length === 0 ? (
             <View className="bg-surface rounded-xl p-4 border border-border">
               <Text className="text-textSecondary text-center py-8">
                 Nenhum veículo cadastrado ainda
               </Text>
               <TouchableOpacity
-                onPress={() => { resetForm(); setShowForm(true); }}
+                onPress={() => {
+                  if (!canAddVehicle) {
+                    Alert.alert(
+                      'Limite do Plano Grátis',
+                      `O plano gratuito permite apenas ${maxVehiclesFree} veículo.\n\nAtive o Plano Pro indicando motoristas ou assinando para cadastrar veículos.`,
+                      [{ text: 'OK' }]
+                    );
+                    return;
+                  }
+                  resetForm();
+                  setShowForm(true);
+                }}
                 className="mt-4 flex-row items-center justify-center gap-2 bg-primary/10 p-3 rounded-lg border border-primary"
               >
                 <Ionicons name="add-circle-outline" size={20} color="#1E3A8A" />
