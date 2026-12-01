@@ -41,85 +41,119 @@ export const database = new Database({
   modelClasses: [Vehicle, FuelRecord, MaintenanceRecord, DailyEarning],
 });
 
-// Função para verificar integridade e corrigir tabela daily_earnings ausente
-let databaseReadyPromise: Promise<void> | null = null;
+const BACKUP_KEY = '@manutcar_web_recovery_backup';
 
-export async function ensureDatabaseReady(): Promise<void> {
-  if (databaseReadyPromise) {
-    return databaseReadyPromise;
-  }
-
-  databaseReadyPromise = (async () => {
-    try {
-      // Tenta consultar a tabela daily_earnings
-      const collection = database.collections.get<DailyEarning>('daily_earnings');
-      if (!collection) {
-        throw new Error('Collection daily_earnings not found');
-      }
-      await collection.query().fetchCount();
-      console.log('[DB] Tabela daily_earnings verificada com sucesso');
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      console.warn('[DB] Tabela daily_earnings não encontrada ou erro:', errorMessage);
-      
-      // Verifica se é erro de tabela não existente no LokiJS/IndexedDB
-      const isTableMissing = 
-        errorMessage.includes('table') && 
-        (errorMessage.includes('daily_earnings') || errorMessage.includes('not found') || errorMessage.includes('does not exist'));
-      
-      if (isTableMissing) {
-        console.log('[DB] Iniciando recuperação: backup -> reset -> restore');
-        await recoverMissingTable();
-      } else {
-        // Re-lança erros não relacionados à tabela ausente
-        throw error;
-      }
-    }
-  })();
-
-  return databaseReadyPromise;
+interface BackupData {
+  vehicles: Record<string, any>[];
+  fuel_records: Record<string, any>[];
+  maintenance_records: Record<string, any>[];
+  daily_earnings: Record<string, any>[];
+  timestamp: number;
 }
 
-async function recoverMissingTable(): Promise<void> {
-  const tablesToBackup = ['vehicles', 'fuel_records', 'maintenance_records'] as const;
-  const backupData: Record<string, any[]> = {};
+function isMissingTableError(error: unknown): boolean {
+  if (!error) return false;
+  const message = error instanceof Error ? error.message : String(error);
+  const lowerMessage = message.toLowerCase();
+  
+  const missingTablePatterns = [
+    'no such table',
+    'table.*daily_earnings',
+    'daily_earnings.*not found',
+    'daily_earnings.*does not exist',
+    'cannot read properties of undefined',
+    'collection.*not found',
+    'schema.*mismatch',
+    'adapter.*incompatible',
+  ];
+  
+  return missingTablePatterns.some(pattern => {
+    const regex = new RegExp(pattern, 'i');
+    return regex.test(lowerMessage);
+  });
+}
 
-  // 1. Backup dos dados existentes
-  for (const tableName of tablesToBackup) {
+function saveBackupToLocalStorage(data: BackupData): boolean {
+  try {
+    const jsonString = JSON.stringify(data);
+    if (!jsonString || jsonString === '{}') {
+      console.error('[DB] Backup serialization resulted in empty data');
+      return false;
+    }
+    localStorage.setItem(BACKUP_KEY, jsonString);
+    const saved = localStorage.getItem(BACKUP_KEY);
+    if (!saved || saved !== jsonString) {
+      console.error('[DB] localStorage verification failed');
+      return false;
+    }
+    console.log('[DB] Backup salvo no localStorage com sucesso');
+    return true;
+  } catch (e) {
+    console.error('[DB] Falha ao salvar backup no localStorage:', e);
+    return false;
+  }
+}
+
+function loadBackupFromLocalStorage(): BackupData | null {
+  try {
+    const saved = localStorage.getItem(BACKUP_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved) as BackupData;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return parsed;
+  } catch (e) {
+    console.error('[DB] Falha ao ler backup do localStorage:', e);
+    return null;
+  }
+}
+
+function clearBackupFromLocalStorage(): void {
+  try {
+    localStorage.removeItem(BACKUP_KEY);
+    console.log('[DB] Backup removido do localStorage após restauração bem-sucedida');
+  } catch (e) {
+    console.warn('[DB] Falha ao remover backup do localStorage:', e);
+  }
+}
+
+async function backupAllTables(): Promise<BackupData> {
+  const tables = ['vehicles', 'fuel_records', 'maintenance_records', 'daily_earnings'] as const;
+  const backup: BackupData = {
+    vehicles: [],
+    fuel_records: [],
+    maintenance_records: [],
+    daily_earnings: [],
+    timestamp: Date.now(),
+  };
+
+  for (const tableName of tables) {
     try {
       const collection = database.collections.get(tableName);
       if (collection) {
         const records = await collection.query().fetch();
-        backupData[tableName] = records.map((record: any) => {
-          // Extrai campos brutos preservando ID e timestamps
+        backup[tableName] = records.map((record: any) => {
           const raw: Record<string, any> = { id: record.id };
           for (const key of Object.keys(record._raw)) {
             raw[key] = record._raw[key];
           }
           return raw;
         });
-        console.log(`[DB] Backup ${tableName}: ${backupData[tableName].length} registros`);
+        console.log(`[DB] Backup ${tableName}: ${backup[tableName].length} registros`);
       }
     } catch (e) {
       console.warn(`[DB] Falha ao fazer backup de ${tableName}:`, e);
-      backupData[tableName] = [];
+      backup[tableName] = [];
     }
   }
 
-  // 2. Reset do database (recria todas as tabelas conforme schema atual)
-  try {
-    await database.write(async () => {
-      await database.unsafeResetDatabase();
-    });
-    console.log('[DB] Database resetado com sucesso');
-  } catch (e) {
-    console.error('[DB] Erro ao resetar database:', e);
-    throw e;
-  }
+  return backup;
+}
 
-  // 3. Restaura os dados preservando IDs originais
-  for (const tableName of tablesToBackup) {
-    const records = backupData[tableName] || [];
+async function restoreAllTables(backup: BackupData): Promise<void> {
+  const tables = ['vehicles', 'fuel_records', 'maintenance_records', 'daily_earnings'] as const;
+
+  for (const tableName of tables) {
+    const records = backup[tableName] || [];
     if (records.length === 0) continue;
 
     try {
@@ -131,19 +165,15 @@ async function recoverMissingTable(): Promise<void> {
 
       await database.write(async () => {
         for (const raw of records) {
-          // Prepara dados para create preservando ID
           const { id, created_at, updated_at, deleted_at, ...fields } = raw;
           
           await collection.create((record: any) => {
-            // @ts-ignore - _raw é interno mas necessário para preservar ID
             record._raw.id = id;
             for (const [key, value] of Object.entries(fields)) {
               if (value !== undefined && value !== null) {
-                // @ts-ignore
                 record._raw[key] = value;
               }
             }
-            // Preserva timestamps originais se existirem
             if (created_at) record._raw.created_at = created_at;
             if (updated_at) record._raw.updated_at = updated_at;
             if (deleted_at) record._raw.deleted_at = deleted_at;
@@ -153,16 +183,82 @@ async function recoverMissingTable(): Promise<void> {
       console.log(`[DB] Restaurados ${records.length} registros em ${tableName}`);
     } catch (e) {
       console.error(`[DB] Erro ao restaurar ${tableName}:`, e);
+      throw e;
+    }
+  }
+}
+
+let databaseReadyPromise: Promise<void> | null = null;
+
+export async function ensureDatabaseReady(): Promise<void> {
+  if (databaseReadyPromise) {
+    return databaseReadyPromise;
+  }
+
+  databaseReadyPromise = (async () => {
+    try {
+      const collection = database.collections.get<DailyEarning>('daily_earnings');
+      if (!collection) {
+        throw new Error('Collection daily_earnings not found');
+      }
+      await collection.query().fetchCount();
+      console.log('[DB] Tabela daily_earnings verificada com sucesso');
+    } catch (error) {
+      if (!isMissingTableError(error)) {
+        console.error('[DB] Erro não relacionado a tabela ausente, não iniciando recuperação:', error);
+        throw error;
+      }
+
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      console.warn('[DB] Tabela daily_earnings não encontrada ou erro de schema:', errorMessage);
+      console.log('[DB] Iniciando recuperação: backup -> reset -> restore');
+      
+      await recoverMissingTable();
+    }
+  })();
+
+  return databaseReadyPromise;
+}
+
+async function recoverMissingTable(): Promise<void> {
+  console.log('[DB] Iniciando backup atômico antes do reset...');
+  const backup = await backupAllTables();
+
+  const totalRecords = backup.vehicles.length + backup.fuel_records.length + 
+                       backup.maintenance_records.length + backup.daily_earnings.length;
+  
+  if (totalRecords === 0) {
+    console.warn('[DB] Nenhum dado para backup, prosseguindo com reset limpo');
+  } else {
+    console.log(`[DB] Total de registros para backup: ${totalRecords}`);
+    const backupSaved = saveBackupToLocalStorage(backup);
+    if (!backupSaved) {
+      throw new Error('Falha ao persistir backup no localStorage. Abortando reset para evitar perda de dados.');
     }
   }
 
-  console.log('[DB] Recuperação concluída');
+  try {
+    await database.write(async () => {
+      await database.unsafeResetDatabase();
+    });
+    console.log('[DB] Database resetado com sucesso');
+  } catch (e) {
+    console.error('[DB] Erro ao resetar database:', e);
+    throw e;
+  }
+
+  try {
+    await restoreAllTables(backup);
+    clearBackupFromLocalStorage();
+    console.log('[DB] Recuperação concluída com sucesso');
+  } catch (e) {
+    console.error('[DB] Falha na restauração. Backup mantido no localStorage para recuperação manual:', e);
+    throw e;
+  }
 }
 
-// Exporta também uma flag síncrona para verificação rápida (opcional)
 export let isDatabaseReady = false;
 
-// Inicia a verificação imediatamente
 ensureDatabaseReady().then(() => {
   isDatabaseReady = true;
   console.log('[DB] Database pronto para uso');
