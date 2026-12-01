@@ -151,13 +151,17 @@ function mapVehicleFromSupabase(record: Record<string, unknown>): Record<string,
   };
 }
 
+interface RawRecordWithDeleted extends RawRecord {
+  deleted_at?: number | null;
+}
+
 async function getLocalTombstoneIds(table: TableName): Promise<Set<string>> {
   const collection = database.collections.get(table);
-  const allLocal = await collection.query(Q.experimentalIncludeDeleted(true)).fetch();
+  const allLocal = await collection.query(Q.includeDeleted()).fetch();
   const tombstoneIds = new Set<string>();
   
   for (const record of allLocal) {
-    const raw = record._raw;
+    const raw = record._raw as RawRecordWithDeleted;
     if (raw.deleted_at !== null && raw.deleted_at !== undefined) {
       tombstoneIds.add(toValidUuid(raw.id));
     }
