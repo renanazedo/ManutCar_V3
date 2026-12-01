@@ -9,6 +9,7 @@ import { useSync } from '@/contexts/SyncContext';
 import Vehicle from '@/database/models/Vehicle';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import { scheduleDocumentReminder } from '@/src/utils/notifications';
+import { formatDateDigitsInput, parseBrDateToTimestamp, formatTimestampToBrDate } from '@/src/utils/dateMask';
 
 const SERVICE_TYPES = [
   'Óleo',
@@ -86,22 +87,6 @@ function parseInstallmentCount(value: string): number {
   const parsed = parseInt(cleaned, 10);
   if (isNaN(parsed) || parsed < 1) return 1;
   return Math.min(parsed, 12);
-}
-
-function parseBrazilianDate(value: string): Date {
-  const trimmed = value.trim();
-  const parts = trimmed.split('/');
-  if (parts.length !== 3) return new Date(0);
-
-  const day = parseInt(parts[0], 10);
-  const month = parseInt(parts[1], 10) - 1;
-  const year = parseInt(parts[2], 10);
-
-  if (isNaN(day) || isNaN(month) || isNaN(year)) return new Date(0);
-
-  const fullYear = year < 100 ? year + 2000 : year;
-  const date = new Date(fullYear, month, day, 12, 0, 0, 0);
-  return isNaN(date.getTime()) ? new Date(0) : date;
 }
 
 function addMonths(date: Date, months: number): Date {
@@ -305,7 +290,7 @@ export default function Maintenance() {
         nextDueOdometer: isDoc ? '' : (editingRecord.nextDueOdometer > 0 ? String(editingRecord.nextDueOdometer) : ''),
         workshopName: isDoc ? '' : (editingRecord.workshopName || ''),
         dueDate: isDoc && editingRecord.nextDueDate && toTimestamp(editingRecord.nextDueDate) > 0
-          ? new Date(toTimestamp(editingRecord.nextDueDate)).toISOString().split('T')[0]
+          ? formatTimestampToBrDate(editingRecord.nextDueDate)
           : '',
         installment: installmentStr,
         insuranceNote: insuranceNoteStr,
@@ -354,7 +339,7 @@ export default function Maintenance() {
       }
 
       if (presetDueDate) {
-        updates.dueDate = presetDueDate;
+        updates.dueDate = formatDateDigitsInput(presetDueDate);
       }
 
       if (isDocType) {
@@ -413,7 +398,11 @@ export default function Maintenance() {
   };
 
   const handleInputChange = (field: string, value: string) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
+    if (field === 'dueDate') {
+      setFormData((prev) => ({ ...prev, [field]: formatDateDigitsInput(value) }));
+    } else {
+      setFormData((prev) => ({ ...prev, [field]: value }));
+    }
   };
 
   const parseCurrency = (value: string): number => {
@@ -451,6 +440,11 @@ export default function Maintenance() {
     if (isDoc) {
       if (!formData.dueDate) {
         Alert.alert('Atenção', 'Data de vencimento é obrigatória para documentos/taxas');
+        return false;
+      }
+      const dueDateTs = parseBrDateToTimestamp(formData.dueDate);
+      if (dueDateTs === 0) {
+        Alert.alert('Atenção', 'Data de vencimento inválida. Use DD/MM/AAAA');
         return false;
       }
       const totalAmount = parseCurrency(formData.totalAmount);
@@ -504,6 +498,7 @@ export default function Maintenance() {
     const nextDueOdometer = isDoc ? 0 : (formData.nextDueOdometer ? parseNumber(formData.nextDueOdometer) : 0);
     const installmentCount = isInstallment ? parseInstallmentCount(formData.installment) : 1;
     const installmentValue = installmentCount > 1 ? totalAmount / installmentCount : totalAmount;
+    const dueDateTimestamp = isDoc ? parseBrDateToTimestamp(formData.dueDate) : 0;
 
     try {
       await database.write(async () => {
@@ -516,7 +511,7 @@ export default function Maintenance() {
             record.cost = totalAmount;
             record.workshopName = isDoc ? '' : formData.workshopName.trim();
             record.nextDueOdometer = nextDueOdometer;
-            record.nextDueDate = isDoc ? parseBrazilianDate(formData.dueDate) : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
+            record.nextDueDate = isDoc && dueDateTimestamp > 0 ? new Date(dueDateTimestamp) : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
           });
 
           // Agendar lembrete se for documento com data de vencimento válida
@@ -535,8 +530,7 @@ export default function Maintenance() {
           const baseDescription = formData.insuranceNote.trim();
           const launchDate = new Date();
 
-          const parsedBaseDueDate = parseBrazilianDate(formData.dueDate);
-          const baseDueDate = parsedBaseDueDate.getTime() > 0 ? parsedBaseDueDate : launchDate;
+          const baseDueDate = dueDateTimestamp > 0 ? new Date(dueDateTimestamp) : launchDate;
 
           for (let i = 1; i <= installmentCount; i++) {
             const installmentLabel = formData.serviceType === 'IPVA' ? `Cota ${i}/${installmentCount}` : `Parcela ${i}/${installmentCount}`;
@@ -581,7 +575,7 @@ export default function Maintenance() {
             record.cost = totalAmount;
             record.workshopName = isDoc ? '' : formData.workshopName.trim();
             record.nextDueOdometer = nextDueOdometer;
-            record.nextDueDate = isDoc ? parseBrazilianDate(formData.dueDate) : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
+            record.nextDueDate = isDoc && dueDateTimestamp > 0 ? new Date(dueDateTimestamp) : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
             record.notes = '';
           });
 
@@ -777,11 +771,6 @@ export default function Maintenance() {
                       maxLength={10}
                       placeholderTextColor="#64748B"
                       style={{ color: '#0F172A' }}
-                      onFocus={() => {
-                        if (formData.dueDate.length === 2 || formData.dueDate.length === 5) {
-                          handleInputChange('dueDate', formData.dueDate + '/');
-                        }
-                      }}
                     />
                   </View>
 

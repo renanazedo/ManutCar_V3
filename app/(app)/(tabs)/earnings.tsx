@@ -228,7 +228,7 @@ export default function Earnings() {
             record.amount = amountValue;
             record.kmDriven = kmValue;
             record.notes = notes.trim() || '';
-            record.updatedAt = now;
+            // updatedAt is @readonly - managed automatically by WatermelonDB
           });
         });
       } else {
@@ -248,6 +248,7 @@ export default function Earnings() {
             record.kmDriven = kmValue;
             record.date = now;
             record.notes = notes.trim() || '';
+            // createdAt and updatedAt are @readonly - managed automatically
           });
         });
       }
