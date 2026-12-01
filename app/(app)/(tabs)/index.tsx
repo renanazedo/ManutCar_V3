@@ -250,7 +250,7 @@ export default function Dashboard() {
   const [showOdometerWarning, setShowOdometerWarning] = useState(false);
   const [pendingImportRows, setPendingImportRows] = useState<ParsedCsvRow[] | null>(null);
   const [showEarningsList, setShowEarningsList] = useState(false);
-  const [referralData, setReferralData] = useState<{ code: string; total: number; proUntil: string | null } | null>(null);
+  const [referralData, setReferralData] = useState<{ code: string; total: number; active: number; proUntil: string | null } | null>(null);
 
   const vehiclesQuery = useMemo(
     () =>
@@ -678,7 +678,12 @@ export default function Dashboard() {
         if (cached) {
           const parsed = JSON.parse(cached);
           if (parsed && parsed.code) {
-            setReferralData(parsed);
+            setReferralData({
+              code: parsed.code,
+              total: Number(parsed.total || 0),
+              active: Number(parsed.active || 0),
+              proUntil: parsed.proUntil || null,
+            });
           }
         }
       } catch (error) {
@@ -694,6 +699,7 @@ export default function Dashboard() {
             const fresh = {
               code: row.referral_code,
               total: Number(row.total_referrals || 0),
+              active: Number(row.active_referrals || 0),
               proUntil: row.pro_until || null,
             };
             setReferralData(fresh);
@@ -1129,7 +1135,7 @@ export default function Dashboard() {
       }
 
       const confirmed = await confirmDelete(`Desfazer o último registro?\n\n${detailMessage}`);
-      if (!confirmed) return;
+      if (!confirmed) return.
 
       await database.write(async () => {
         const collection = database.collections.get(table);
@@ -1204,6 +1210,9 @@ export default function Dashboard() {
   };
 
   const profitMarginOptions = [50, 80, 100];
+
+  // Derived variable for Pro plan status
+  const isProActive = Boolean(referralData?.proUntil && new Date(referralData.proUntil) > new Date());
 
   // ── Early return BELOW all hooks ──
   if (!user) {
@@ -1839,9 +1848,17 @@ export default function Dashboard() {
             <Text className="text-xl font-bold text-text font-mono">{referralData.code}</Text>
           </View>
           <View className="w-full items-center mb-4">
-            <Text className="text-sm text-textSecondary">Motoristas indicados:</Text>
-            <Text className="text-lg font-semibold text-text">{referralData.total}</Text>
+            <Text className="text-sm text-textSecondary">Indicados: {referralData.total} ({referralData.active} ativos)</Text>
           </View>
+          {isProActive && referralData.proUntil && (
+            <View className="w-full items-center mb-4">
+              <View className="bg-emerald-50 border border-emerald-200 rounded-full px-3 py-1">
+                <Text className="text-sm font-medium text-emerald-700">
+                  Plano Pro ativo até {new Date(referralData.proUntil).toLocaleDateString('pt-BR')}
+                </Text>
+              </View>
+            </View>
+          )}
           <TouchableOpacity
             onPress={handleShareReferral}
             className="w-full mt-4 py-3 rounded-xl bg-primary flex-row items-center justify-center gap-2"
