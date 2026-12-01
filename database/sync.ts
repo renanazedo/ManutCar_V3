@@ -1,4 +1,4 @@
-import { synchronize, SyncDatabaseChangeSet, SyncPullArgs, SyncPushArgs } from '@nozbe/watermelondb/sync';
+import { synchronize, SyncDatabaseChangeSet, SyncPullArgs, SyncPushArgs, Q } from '@nozbe/watermelondb/sync';
 import { RawRecord } from '@nozbe/watermelondb';
 import { database } from './index';
 import { supabase } from '@/lib/supabase';
@@ -265,8 +265,7 @@ async function pullChanges(
         for (const deletedVehicleLocalId of deletedVehicleLocalIds) {
           const localCollection = database.collections.get(table);
           const childRecords = await localCollection
-            .query()
-            .where('vehicle_id', deletedVehicleLocalId)
+            .query(Q.where('vehicle_id', deletedVehicleLocalId))
             .fetch();
           
           for (const childRecord of childRecords) {
