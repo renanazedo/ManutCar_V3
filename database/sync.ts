@@ -155,6 +155,11 @@ async function pullChanges(
   if (!userId) throw new Error('Usuario nao autenticado');
 
   const typedChanges = changes as Record<TableName, { created: RawRecord[]; updated: RawRecord[]; deleted: string[] }>;
+  const locallyDeletedIds = new Map<TableName, Map<string, string>>();
+  for (const table of TABLES) {
+    const deletedIds = await database.adapter.getDeletedRecords(table);
+    locallyDeletedIds.set(table, new Map(deletedIds.map(id => [id.toLowerCase(), id])));
+  }
 
   // Build local vehicle map: supabaseId -> localId
   const localVehicleMap = new Map<string, string>();
@@ -222,7 +227,6 @@ async function pullChanges(
         }
 
         const isDeleted = converted.deleted_at !== null && converted.deleted_at !== undefined;
-        const createdAt = converted.created_at as number;
         const supabaseId = converted.id as string;
         const normalizedSupabaseId = toValidUuid(supabaseId).toLowerCase();
 
@@ -250,6 +254,10 @@ async function pullChanges(
           // Use resolved localId if found, otherwise fallback to supabaseId
           typedChanges[table].deleted.push(localId ?? supabaseId);
           deletedCount++;
+        } else if (locallyDeletedIds.get(table)?.has(normalizedSupabaseId)) {
+          converted.id = locallyDeletedIds.get(table)?.get(normalizedSupabaseId) ?? supabaseId;
+          typedChanges[table].updated.push(converted as RawRecord);
+          updatedCount++;
         } else {
           // For child tables, validate that parent vehicle exists locally
           if (table !== 'vehicles') {
@@ -297,9 +305,6 @@ async function pullChanges(
             converted.id = localId;
             typedChanges[table].updated.push(converted as RawRecord);
             updatedCount++;
-          } else if (!effectiveLastPulledAt || createdAt > effectiveLastPulledAt) {
-            typedChanges[table].created.push(converted as RawRecord);
-            createdCount++;
           } else {
             typedChanges[table].updated.push(converted as RawRecord);
             updatedCount++;
@@ -315,6 +320,7 @@ async function pullChanges(
             const supabaseId = (record as Record<string, unknown>).id as string;
             const localId = (record as Record<string, unknown>).id as string;
             const normalizedSupabaseId = toValidUuid(supabaseId).toLowerCase();
+            if (locallyDeletedIds.get(table)?.has(normalizedSupabaseId)) continue;
             localVehicleMap.set(normalizedSupabaseId, localId);
           }
         }
