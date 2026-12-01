@@ -8,7 +8,7 @@ interface ExportData {
   vehicle: Vehicle;
   fuelRecords: FuelRecord[];
   maintenanceRecords: MaintenanceRecord[];
-  dailyEarnings: DailyEarning[];
+  dailyEarnings?: DailyEarning[];
 }
 
 function formatDateForCsv(date: Date): string {
@@ -30,8 +30,30 @@ function escapeCsvField(field: string): string {
   return field;
 }
 
+// Helper to safely extract numeric value from DailyEarning with multiple possible property names
+function getEarningNumber(record: DailyEarning, ...keys: string[]): number | null {
+  for (const key of keys) {
+    const value = (record as any)[key];
+    if (typeof value === 'number' && !isNaN(value)) return value;
+    if (typeof value === 'string') {
+      const parsed = parseFloat(value.replace(',', '.'));
+      if (!isNaN(parsed)) return parsed;
+    }
+  }
+  return null;
+}
+
+// Helper to safely extract string value from DailyEarning
+function getEarningString(record: DailyEarning, ...keys: string[]): string {
+  for (const key of keys) {
+    const value = (record as any)[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
 function generateCsvContent(data: ExportData): string {
-  const { vehicle, fuelRecords, maintenanceRecords, dailyEarnings } = data;
+  const { vehicle, fuelRecords, maintenanceRecords, dailyEarnings = [] } = data;
 
   // Combine and sort by date descending
   const combined: Array<{
@@ -78,16 +100,24 @@ function generateCsvContent(data: ExportData): string {
   });
 
   dailyEarnings.forEach((record) => {
+    // Try multiple possible property names for compatibility with model
+    const grossAmount = getEarningNumber(record, 'grossAmount', 'amount', 'value', 'total') ?? 0;
+    const kmDriven = getEarningNumber(record, 'kmDriven', 'km', 'distance');
+    const odometer = getEarningNumber(record, 'odometer');
+    const tripsCount = getEarningNumber(record, 'tripsCount', 'trips', 'tripCount');
+    const description = getEarningString(record, 'notes', 'description', 'note') || '-';
+    const platform = getEarningString(record, 'platform') || 'Ganho';
+
     combined.push({
       date: record.date,
       category: 'GANHO',
-      type: record.platform,
-      description: record.notes || '-',
+      type: platform,
+      description,
       workshop: '',
-      odometer: record.odometer ?? null,
-      kmDriven: record.kmDriven ?? null,
-      quantity: record.tripsCount ?? null,
-      totalCost: record.grossAmount,
+      odometer,
+      kmDriven,
+      quantity: tripsCount,
+      totalCost: grossAmount,
       unitCost: null,
     });
   });
