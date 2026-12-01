@@ -764,6 +764,7 @@ export default function Dashboard() {
         vehicle: selectedVehicle,
         fuelRecords: fuelRecordsList || [],
         maintenanceRecords: maintenanceRecordsList || [],
+        dailyEarnings: earningsList || [],
       });
     } catch (error) {
       console.error('Erro ao exportar CSV:', error);
@@ -932,9 +933,9 @@ export default function Dashboard() {
             const record = await database.collections.get<DailyEarning>('daily_earnings').create((record) => {
               record.userId = userId;
               record.vehicleId = vehicleId;
-              record.platform = row.description ?? 'App';
+              record.platform = row.category ?? 'Outros';
               record.amount = row.grossAmount ?? 0;
-              record.kmDriven = row.odometer ?? 0;
+              record.kmDriven = row.kmDriven ?? 0;
               record.date = date;
               record.notes = row.description ?? '';
             });
@@ -1644,7 +1645,7 @@ export default function Dashboard() {
                         numberOfLines={15}
                         value={importText}
                         onChangeText={handleImportTextChange}
-                        placeholder="tipo;data;km;litros;valor;categoria_combustivel;descricao_posto&#10;ABASTECIMENTO;15/11/2026;45200;38,5;225,50;Gasolina;Posto Shell Centro"
+                        placeholder="tipo;data;hodometro;km_rodados;litros;valor;categoria_combustivel;descricao_posto&#10;ABASTECIMENTO;15/11/2026;45200;;38,5;225,50;Gasolina;Posto Shell Centro"
                         className="bg-white border border-slate-300 rounded-lg p-3 text-sm font-mono min-h-[200px] text-text"
                         placeholderTextColor="#9CA3AF"
                       />
