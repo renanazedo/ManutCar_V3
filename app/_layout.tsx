@@ -53,10 +53,17 @@ function RootLayoutNav() {
 
   // Captura silenciosa do código de indicação (?ref)
   useEffect(() => {
-    let rawRef: string | null = ref;
+    const rawRef = ref ?? null;
 
     if (!rawRef && Platform.OS === 'web' && typeof window !== 'undefined') {
-      rawRef = new URLSearchParams(window.location.search).get('ref');
+      const webRef = new URLSearchParams(window.location.search).get('ref');
+      if (webRef) {
+        const code = webRef.trim().toUpperCase();
+        AsyncStorage.setItem('@manutcar_pending_ref', code).catch(() => {
+          // Silencioso - falha ao salvar não deve quebrar a navegação
+        });
+      }
+      return;
     }
 
     if (typeof rawRef === 'string' && rawRef.trim().length > 0) {
