@@ -840,10 +840,10 @@ export default function Dashboard() {
       return;
     }
 
-    await performImport(result.validRows);
+    await performImport(result.validRows, result);
   };
 
-  const performImport = async (rows: ParsedCsvRow[]) => {
+  const performImport = async (rows: ParsedCsvRow[], importResult: CsvImportResult) => {
     if (!selectedVehicle || !user) return;
 
     setImporting(true);
@@ -911,7 +911,7 @@ export default function Dashboard() {
       setLastImportBatch(newBatch);
       await saveLastImportBatch(newBatch);
 
-      const errorCount = result.errors.length;
+      const errorCount = importResult.errors.length;
       Alert.alert(
         'Importação concluída',
         `${rows.length} registro${rows.length !== 1 ? 's' : ''} importado${rows.length !== 1 ? 's' : ''} com sucesso.${errorCount > 0 ? `\n${errorCount} linha${errorCount !== 1 ? 's' : ''} ignorada${errorCount !== 1 ? 's' : ''} com erro.` : ''}`,
@@ -939,8 +939,8 @@ export default function Dashboard() {
 
   const handleConfirmImportDespiteMismatch = async () => {
     setShowOdometerWarning(false);
-    if (pendingImportRows) {
-      await performImport(pendingImportRows);
+    if (pendingImportRows && importResult) {
+      await performImport(pendingImportRows, importResult);
     }
   };
 
@@ -1425,7 +1425,7 @@ export default function Dashboard() {
                     disabled={importing}
                     className="w-full py-3 rounded-xl border border-red-300 bg-red-50 flex-row items-center justify-center gap-2"
                   >
-                    <Ionicons name="undo-outline" size={22} color="#DC2626" />
+                    <Ionicons name="refresh-circle" size={22} color="#DC2626" />
                     <Text className="font-medium text-red-700">
                       Desfazer Importação ({lastImportBatch.length} registro{lastImportBatch.length !== 1 ? 's' : ''})
                     </Text>
