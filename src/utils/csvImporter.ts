@@ -2,6 +2,7 @@ export interface ParsedCsvRow {
   type: 'fuel' | 'maintenance' | 'earning';
   date: number;
   odometer?: number;
+  kmDriven?: number;
   liters?: number;
   totalCost?: number;
   fuelType?: string;
@@ -10,6 +11,8 @@ export interface ParsedCsvRow {
   description?: string;
   grossAmount?: number;
   tripsCount?: number;
+  platform?: string;
+  notes?: string;
 }
 
 export interface CsvImportResult {
@@ -73,8 +76,65 @@ function normalizeType(rawType: string): 'fuel' | 'maintenance' | 'earning' | nu
   return null;
 }
 
+function detectCsvDelimiter(rawText: string): ';' | ',' {
+  const header = rawText.split(/\r?\n/, 1)[0] ?? '';
+  let inQuotes = false;
+  let semicolons = 0;
+  let commas = 0;
+  for (let i = 0; i < header.length; i++) {
+    const char = header[i];
+    if (char === '"') {
+      if (inQuotes && header[i + 1] === '"') {
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (!inQuotes) {
+      if (char === ';') semicolons++;
+      if (char === ',') commas++;
+    }
+  }
+  return semicolons >= commas ? ';' : ',';
+}
+
+function parseCsvRecords(rawText: string, delimiter: ';' | ','): string[][] {
+  const records: string[][] = [];
+  let record: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < rawText.length; i++) {
+    const char = rawText[i];
+    if (char === '"') {
+      if (inQuotes && rawText[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (char === delimiter && !inQuotes) {
+      record.push(field);
+      field = '';
+    } else if ((char === '\n' || char === '\r') && !inQuotes) {
+      if (char === '\r' && rawText[i + 1] === '\n') i++;
+      record.push(field);
+      records.push(record);
+      record = [];
+      field = '';
+    } else {
+      field += char;
+    }
+  }
+
+  if (field.length > 0 || record.length > 0) {
+    record.push(field);
+    records.push(record);
+  }
+  return records;
+}
+
 export function getCsvTemplateContent(baseOdometer?: number): string {
-  const header = 'tipo;data;km;litros;valor;categoria_combustivel;descricao_posto';
+  const header = 'tipo;data;hodometro;km_rodados;litros;valor;categoria_combustivel;descricao_posto';
   
   // Use provided baseOdometer or default to 0
   const base = baseOdometer && baseOdometer > 0 ? baseOdometer : 0;
@@ -84,9 +144,9 @@ export function getCsvTemplateContent(baseOdometer?: number): string {
   const dateStr3 = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
   
   const examples = [
-    `ABASTECIMENTO;${dateStr};${base};38,5;225,50;Gasolina;Posto Shell Centro`,
-    `MANUTENCAO;${dateStr2};${base + 150};;180,00;Oleo;Troca de oleo e filtro`,
-    `GANHO;${dateStr3};${base + 300};;340,00;Uber;Turno manha e tarde`,
+    `ABASTECIMENTO;${dateStr};${base};;38,5;225,50;Gasolina;Posto Shell Centro`,
+    `MANUTENCAO;${dateStr2};${base + 150};;;180,00;Oleo;Troca de oleo e filtro`,
+    `GANHO;${dateStr3};;${base + 300};;340,00;Uber;Turno manha e tarde`,
   ];
   return [header, ...examples].join('\n');
 }
@@ -100,23 +160,21 @@ export function parseManutCarCsv(rawText: string): CsvImportResult {
     return { validRows, errors };
   }
 
-  const lines = rawText.trim().split(/\r?\n/);
-  if (lines.length < 2) {
+  const delimiter = detectCsvDelimiter(rawText);
+  const parsedRows = parseCsvRecords(rawText, delimiter);
+  if (parsedRows.length < 2) {
     errors.push('CSV deve conter cabeçalho e pelo menos uma linha de dados');
     return { validRows, errors };
   }
-
-  // Detect delimiter from header
-  const headerLine = lines[0];
-  const delimiter = headerLine.includes(';') ? ';' : ',';
-
-  const rawHeaders = headerLine.split(delimiter).map(h => h.trim());
+  const rawHeaders = parsedRows[0].map(h => h.trim());
   const headers = rawHeaders.map(normalizeHeader);
 
   // Find column indices
   const tipoIdx = headers.indexOf('tipo');
   const dataIdx = headers.indexOf('data');
-  const kmIdx = headers.indexOf('km');
+  const hodometroIdx = headers.indexOf('hodometro');
+  const kmRodadosIdx = headers.indexOf('km_rodados');
+  const legacyKmIdx = headers.indexOf('km');
   const litrosIdx = headers.indexOf('litros');
   const valorIdx = headers.indexOf('valor');
   const categoriaCombustivelIdx = headers.indexOf('categoria_combustivel');
@@ -127,13 +185,10 @@ export function parseManutCarCsv(rawText: string): CsvImportResult {
     return { validRows, errors };
   }
 
-  for (let i = 1; i < lines.length; i++) {
+  for (let i = 1; i < parsedRows.length; i++) {
     const lineNumber = i + 1;
-    const line = lines[i].trim();
-
-    if (line === '') continue;
-
-    const columns = line.split(delimiter).map(c => c.trim());
+    const columns = parsedRows[i].map(c => c.trim());
+    if (columns.every(column => column === '')) continue;
 
     if (columns.length < headers.length) {
       errors.push(`Linha ${lineNumber}: número de colunas inválido`);
@@ -162,9 +217,18 @@ export function parseManutCarCsv(rawText: string): CsvImportResult {
       continue;
     }
 
-    const odometer = kmIdx !== -1 ? parseBrazilianNumber(columns[kmIdx]) : null;
+    const odometer = hodometroIdx !== -1
+      ? parseBrazilianNumber(columns[hodometroIdx])
+      : legacyKmIdx !== -1 ? parseBrazilianNumber(columns[legacyKmIdx]) : null;
+    const kmDriven = kmRodadosIdx !== -1
+      ? parseBrazilianNumber(columns[kmRodadosIdx])
+      : legacyKmIdx !== -1 ? parseBrazilianNumber(columns[legacyKmIdx]) : null;
     if (odometer !== null && odometer < 0) {
       errors.push(`Linha ${lineNumber}: km inválido`);
+      continue;
+    }
+    if (kmDriven !== null && kmDriven < 0) {
+      errors.push(`Linha ${lineNumber}: km rodado inválido`);
       continue;
     }
 
@@ -194,8 +258,12 @@ export function parseManutCarCsv(rawText: string): CsvImportResult {
       if (odometer !== null) row.odometer = odometer;
     } else if (type === 'earning') {
       row.grossAmount = totalCost;
-      row.description = descricaoPostoIdx !== -1 ? columns[descricaoPostoIdx] : undefined;
-      if (odometer !== null) row.odometer = odometer;
+      row.platform = categoriaCombustivelIdx !== -1 && columns[categoriaCombustivelIdx]
+        ? columns[categoriaCombustivelIdx]
+        : 'Uber';
+      row.notes = descricaoPostoIdx !== -1 ? columns[descricaoPostoIdx] : undefined;
+      row.description = row.notes;
+      if (kmDriven !== null) row.kmDriven = kmDriven;
     }
 
     validRows.push(row);

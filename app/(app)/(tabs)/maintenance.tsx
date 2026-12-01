@@ -238,13 +238,20 @@ export default function Maintenance() {
       .observe()
       .subscribe((v: Vehicle[]) => {
         setVehicles(v);
-        if (v.length > 0 && !selectedVehicleId) {
-          setSelectedVehicleId(v[0].id);
-        }
       });
 
     return () => subscription.unsubscribe();
-  }, [user?.id, selectedVehicleId]);
+  }, [database, user?.id]);
+
+  useEffect(() => {
+    if (vehicles.length === 0) {
+      if (selectedVehicleId !== null) setSelectedVehicleId(null);
+      return;
+    }
+    if (!vehicles.some(vehicle => vehicle.id === selectedVehicleId)) {
+      setSelectedVehicleId(vehicles[0].id);
+    }
+  }, [vehicles, selectedVehicleId]);
 
   useEffect(() => {
     if (!selectedVehicleId) {

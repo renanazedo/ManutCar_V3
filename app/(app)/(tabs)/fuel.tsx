@@ -101,13 +101,20 @@ export default function Fuel() {
       .observe()
       .subscribe((vs) => {
         setVehicles(vs);
-        if (vs.length > 0 && !selectedVehicleId) {
-          setSelectedVehicleId(vs[0].id);
-        }
       });
 
     return () => subscription.unsubscribe();
   }, [database, user?.id]);
+
+  useEffect(() => {
+    if (vehicles.length === 0) {
+      if (selectedVehicleId !== null) setSelectedVehicleId(null);
+      return;
+    }
+    if (!vehicles.some(vehicle => vehicle.id === selectedVehicleId)) {
+      setSelectedVehicleId(vehicles[0].id);
+    }
+  }, [vehicles, selectedVehicleId]);
 
   useEffect(() => {
     if (!selectedVehicleId) {

@@ -34,24 +34,11 @@ function toISOString(value: Date | number | null | undefined): string | null {
 }
 
 function toValidUuid(id: string): string {
-  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   if (uuidRegex.test(id)) {
-    return id.toLowerCase();
+    return id;
   }
-
-  let hex = '';
-  for (let i = 0; i < id.length; i++) {
-    hex += id.charCodeAt(i).toString(16).padStart(2, '0');
-  }
-  hex = hex.padEnd(32, '0').slice(0, 32);
-
-  const part1 = hex.slice(0, 8);
-  const part2 = hex.slice(8, 12);
-  const part3 = '4' + hex.slice(13, 16);
-  const part4 = '8' + hex.slice(17, 20);
-  const part5 = hex.slice(20, 32);
-
-  return `${part1}-${part2}-${part3}-${part4}-${part5}`;
+  throw new Error(`ID inválido ou legado sem vínculo remoto estável: ${id}`);
 }
 
 async function sleep(ms: number): Promise<void> {
@@ -171,11 +158,13 @@ async function pullChanges(
 
   // Build local vehicle map: supabaseId -> localId
   const localVehicleMap = new Map<string, string>();
+  const deletedVehicleLocalIds = new Set<string>();
+  const deletedVehicleRemoteIds = new Set<string>();
   const localVehicles = await database.collections.get('vehicles').query().fetch();
   for (const v of localVehicles) {
     const localId = v.id;
     const supabaseId = toValidUuid(localId);
-    localVehicleMap.set(supabaseId, localId);
+    localVehicleMap.set(supabaseId.toLowerCase(), localId);
   }
 
   for (const table of TABLES) {
@@ -235,13 +224,18 @@ async function pullChanges(
         const isDeleted = converted.deleted_at !== null && converted.deleted_at !== undefined;
         const createdAt = converted.created_at as number;
         const supabaseId = converted.id as string;
-        const normalizedSupabaseId = toValidUuid(supabaseId);
+        const normalizedSupabaseId = toValidUuid(supabaseId).toLowerCase();
 
         if (isDeleted) {
           // Resolve local ID for deleted records so WatermelonDB can delete locally
           let localId: string | undefined;
           if (table === 'vehicles') {
             localId = localVehicleMap.get(normalizedSupabaseId);
+            if (localId) {
+              deletedVehicleLocalIds.add(localId);
+              localVehicleMap.delete(normalizedSupabaseId);
+            }
+            deletedVehicleRemoteIds.add(normalizedSupabaseId);
           } else {
             const localCollection = database.collections.get(table);
             const localRecord = await localCollection.find(supabaseId).catch(() => null);
@@ -261,7 +255,17 @@ async function pullChanges(
           if (table !== 'vehicles') {
             const vehicleId = (converted as Record<string, unknown>).vehicle_id as string | undefined;
             if (vehicleId) {
-              const normalizedVehicleId = toValidUuid(vehicleId);
+              const normalizedVehicleId = toValidUuid(vehicleId).toLowerCase();
+              if (deletedVehicleRemoteIds.has(normalizedVehicleId)) {
+                const localCollection = database.collections.get(table);
+                const allLocal = await localCollection.query().fetch();
+                const match = allLocal.find(r => toValidUuid(r.id).toLowerCase() === normalizedSupabaseId);
+                if (match) {
+                  typedChanges[table].deleted.push(match.id);
+                  typedChanges[table].deleted = [...new Set(typedChanges[table].deleted)] as string[];
+                }
+                continue;
+              }
               const localVehicleId = localVehicleMap.get(normalizedVehicleId);
               if (!localVehicleId) {
                 // Parent vehicle was deleted or doesn't exist locally - skip this orphaned record
@@ -310,8 +314,28 @@ async function pullChanges(
           for (const record of typedChanges[table][changeType]) {
             const supabaseId = (record as Record<string, unknown>).id as string;
             const localId = (record as Record<string, unknown>).id as string;
-            const normalizedSupabaseId = toValidUuid(supabaseId);
+            const normalizedSupabaseId = toValidUuid(supabaseId).toLowerCase();
             localVehicleMap.set(normalizedSupabaseId, localId);
+          }
+        }
+      } else if (deletedVehicleRemoteIds.size > 0) {
+        const deletedLocalVehicleIds = new Set(
+          [...deletedVehicleRemoteIds]
+            .map(remoteId => localVehicleMap.get(remoteId))
+            .filter((id): id is string => !!id)
+        );
+        for (const localVehicleId of deletedVehicleLocalIds) {
+          deletedLocalVehicleIds.add(localVehicleId);
+        }
+
+        for (const localVehicleId of deletedLocalVehicleIds) {
+          const localCollection = database.collections.get(table);
+          const children = await localCollection.query().fetch();
+          for (const child of children) {
+            if ((child as unknown as Record<string, unknown>).vehicle_id === localVehicleId) {
+              typedChanges[table].deleted.push(child.id);
+              typedChanges[table].deleted = [...new Set(typedChanges[table].deleted)] as string[];
+            }
           }
         }
       } else {
@@ -443,6 +467,7 @@ async function pushChanges(
             const { error } = await supabase
               .from(table)
               .update({ deleted_at: nowIso, updated_at: nowIso })
+              .eq('user_id', user.id)
               .in('id', deletedIds);
             if (error) {
               const msg = `${error.code ?? ''} ${error.message ?? ''}`;

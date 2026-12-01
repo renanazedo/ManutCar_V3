@@ -693,10 +693,12 @@ export default function Dashboard() {
   }, [vehiclesQuery]);
 
   useEffect(() => {
-    if (vehiclesList.length > 0 && !selectedVehicleId) {
+    if (vehiclesList.length === 0) {
+      if (selectedVehicleId !== null) setSelectedVehicleId(null);
+      return;
+    }
+    if (!vehiclesList.some(vehicle => vehicle.id === selectedVehicleId)) {
       setSelectedVehicleId(vehiclesList[0].id);
-    } else if (vehiclesList.length === 0) {
-      setSelectedVehicleId(null);
     }
   }, [vehiclesList, selectedVehicleId]);
 
@@ -764,6 +766,7 @@ export default function Dashboard() {
         vehicle: selectedVehicle,
         fuelRecords: fuelRecordsList || [],
         maintenanceRecords: maintenanceRecordsList || [],
+        earnings: earningsList || [],
       });
     } catch (error) {
       console.error('Erro ao exportar CSV:', error);
@@ -841,8 +844,9 @@ export default function Dashboard() {
     if (currentOdometer <= 0) return false;
     
     for (const row of rows) {
-      if (row.odometer !== undefined && row.odometer !== null) {
-        const diff = Math.abs(row.odometer - currentOdometer);
+      const distanceValue = row.odometer ?? row.kmDriven;
+      if (distanceValue !== undefined && distanceValue !== null) {
+        const diff = Math.abs(distanceValue - currentOdometer);
         if (diff > 10000) {
           return true;
         }
@@ -932,11 +936,11 @@ export default function Dashboard() {
             const record = await database.collections.get<DailyEarning>('daily_earnings').create((record) => {
               record.userId = userId;
               record.vehicleId = vehicleId;
-              record.platform = row.description ?? 'App';
+              record.platform = row.platform ?? 'Uber';
               record.amount = row.grossAmount ?? 0;
-              record.kmDriven = row.odometer ?? 0;
+              record.kmDriven = row.kmDriven ?? 0;
               record.date = date;
-              record.notes = row.description ?? '';
+              record.notes = row.notes ?? '';
             });
             newBatch.push({ id: record.id, table: 'daily_earnings' });
           }

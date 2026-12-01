@@ -17,8 +17,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
 import Vehicle from '@/database/models/Vehicle';
 import DailyEarning from '@/database/models/DailyEarning';
-import { database } from '@/database';
-import { ensureDatabaseReady } from '@/database/index.web';
 
 const PLATFORMS = ['Uber', '99', 'InDrive', 'Particular'] as const;
 type PlatformType = typeof PLATFORMS[number];
@@ -94,12 +92,19 @@ export default function Earnings() {
       'id', 'name', 'plate'
     ]).subscribe((vehicles) => {
       setVehiclesList(vehicles);
-      if (vehicles.length > 0 && !selectedVehicleId) {
-        setSelectedVehicleId(vehicles[0].id);
-      }
     });
     return () => subscription.unsubscribe();
-  }, [vehiclesQuery, selectedVehicleId]);
+  }, [vehiclesQuery]);
+
+  useEffect(() => {
+    if (vehiclesList.length === 0) {
+      if (selectedVehicleId !== null) setSelectedVehicleId(null);
+      return;
+    }
+    if (!vehiclesList.some(vehicle => vehicle.id === selectedVehicleId)) {
+      setSelectedVehicleId(vehiclesList[0].id);
+    }
+  }, [vehiclesList, selectedVehicleId]);
 
   // Aguarda database pronto e depois subscreve earnings
   useEffect(() => {
@@ -107,7 +112,7 @@ export default function Earnings() {
 
     const initializeEarnings = async () => {
       try {
-        await ensureDatabaseReady();
+        await database.collections.get<DailyEarning>('daily_earnings').query().fetchCount();
         if (!mounted) return;
         setDbReady(true);
       } catch (error) {
@@ -124,7 +129,7 @@ export default function Earnings() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [database]);
 
   // Reactive earnings query for selected vehicle
   const earningsQuery = useMemo(() => {

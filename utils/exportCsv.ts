@@ -2,11 +2,13 @@ import { Platform, Share } from 'react-native';
 import Vehicle from '@/database/models/Vehicle';
 import FuelRecord from '@/database/models/FuelRecord';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
+import DailyEarning from '@/database/models/DailyEarning';
 
 interface ExportData {
   vehicle: Vehicle;
   fuelRecords: FuelRecord[];
   maintenanceRecords: MaintenanceRecord[];
+  earnings: DailyEarning[];
 }
 
 function formatDateForCsv(date: Date): string {
@@ -22,14 +24,14 @@ function formatNumberForCsv(value: number): string {
 }
 
 function escapeCsvField(field: string): string {
-  if (field.includes(';') || field.includes('"') || field.includes('\n')) {
+  if (field.includes(';') || field.includes(',') || field.includes('"') || field.includes('\n') || field.includes('\r')) {
     return `"${field.replace(/"/g, '""')}"`;
   }
   return field;
 }
 
 function generateCsvContent(data: ExportData): string {
-  const { vehicle, fuelRecords, maintenanceRecords } = data;
+  const { vehicle, fuelRecords, maintenanceRecords, earnings } = data;
 
   // Combine and sort by date descending
   const combined: Array<{
@@ -39,6 +41,7 @@ function generateCsvContent(data: ExportData): string {
     description: string;
     workshop: string;
     odometer: number;
+    kmDriven: number;
     quantity: number;
     totalCost: number;
     unitCost: number;
@@ -52,6 +55,7 @@ function generateCsvContent(data: ExportData): string {
       description: record.stationName || '-',
       workshop: '',
       odometer: record.odometer,
+      kmDriven: 0,
       quantity: record.liters,
       totalCost: record.totalCost,
       unitCost: record.pricePerLiter,
@@ -66,8 +70,24 @@ function generateCsvContent(data: ExportData): string {
       description: record.description || '-',
       workshop: record.workshopName || '',
       odometer: record.odometer,
+      kmDriven: 0,
       quantity: 0,
       totalCost: record.cost,
+      unitCost: 0,
+    });
+  });
+
+  earnings.forEach((record) => {
+    combined.push({
+      date: record.date,
+      category: 'Ganho',
+      type: record.platform,
+      description: record.notes || '',
+      workshop: '',
+      odometer: 0,
+      kmDriven: record.kmDriven,
+      quantity: 0,
+      totalCost: record.amount,
       unitCost: 0,
     });
   });
@@ -77,27 +97,25 @@ function generateCsvContent(data: ExportData): string {
 
   // Header
   const headers = [
-    'Data',
-    'Categoria',
-    'Tipo/Combustivel',
-    'Descricao',
-    'Oficina/Local',
-    'Hodometro (km)',
-    'Quantidade',
-    'Valor Total (R$)',
-    'Custo Unitario',
+    'tipo',
+    'data',
+    'hodometro',
+    'km_rodados',
+    'litros',
+    'valor',
+    'categoria_combustivel',
+    'descricao_posto',
   ];
 
   const rows = combined.map((item) => [
-    formatDateForCsv(item.date),
     item.category,
-    item.type,
-    escapeCsvField(item.description),
-    escapeCsvField(item.workshop),
-    item.odometer.toString(),
-    item.quantity > 0 ? formatNumberForCsv(item.quantity) : '-',
+    formatDateForCsv(item.date),
+    item.odometer > 0 ? item.odometer.toString() : '',
+    item.kmDriven > 0 ? item.kmDriven.toString() : '',
+    item.quantity > 0 ? formatNumberForCsv(item.quantity) : '',
     formatNumberForCsv(item.totalCost),
-    item.unitCost > 0 ? formatNumberForCsv(item.unitCost) : '-',
+    escapeCsvField(item.category === 'Ganho' ? item.type : item.category === 'Manutenção' ? item.type : item.type),
+    escapeCsvField(item.category === 'Ganho' ? item.description : item.description),
   ]);
 
   const csvLines = [headers.join(';'), ...rows.map((row) => row.join(';'))];
