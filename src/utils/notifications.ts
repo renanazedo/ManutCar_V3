@@ -7,28 +7,34 @@ export interface ScheduleDocumentReminderParams {
   dueDate: Date;
 }
 
-const WEB_NOTIF_STORAGE_KEY = '@manutcar_last_web_notif_date';
+const WEB_DAILY_NOTIF_STORAGE_KEY = '@manutcar_last_web_notif_date_daily';
+const WEB_DOCUMENT_REMINDERS_KEY = '@manutcar_document_reminders_v1';
+const REMINDER_OFFSETS_DAYS = [7, 5, 2, 1, 0] as const;
+const MAX_TIMEOUT_MS = 2_147_000_000;
+
+interface PendingDocumentReminder {
+  id: string;
+  title: string;
+  body: string;
+  dueAt: number;
+  triggerAt: number;
+  daysBefore: number;
+}
+
+let schedulerTimer: ReturnType<typeof setTimeout> | null = null;
+let schedulerRunning = false;
 
 function getTodayString(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
-async function hasNotifiedToday(): Promise<boolean> {
-  try {
-    const stored = await AsyncStorage.getItem(WEB_NOTIF_STORAGE_KEY);
-    return stored === getTodayString();
-  } catch {
-    return false;
-  }
-}
-
-async function markNotifiedToday(): Promise<void> {
-  try {
-    await AsyncStorage.setItem(WEB_NOTIF_STORAGE_KEY, getTodayString());
-  } catch {
-    // Silenciosamente ignora erros de storage
-  }
+function isSameLocalDay(firstTimestamp: number, secondTimestamp: number): boolean {
+  const first = new Date(firstTimestamp);
+  const second = new Date(secondTimestamp);
+  return first.getFullYear() === second.getFullYear()
+    && first.getMonth() === second.getMonth()
+    && first.getDate() === second.getDate();
 }
 
 function isWebWithNotificationSupport(): boolean {
@@ -48,50 +54,110 @@ async function requestWebNotificationPermission(): Promise<NotificationPermissio
   }
 }
 
-export async function scheduleDocumentReminder(params: ScheduleDocumentReminderParams): Promise<void> {
-  try {
-    if (isWebWithNotificationSupport()) {
-      const { title, body, dueDate } = params;
-      const now = Date.now();
-      const dueTime = dueDate.getTime();
-      const sevenDaysBefore = dueTime - 7 * 24 * 60 * 60 * 1000;
-      const oneDayBefore = dueTime - 1 * 24 * 60 * 60 * 1000;
+export async function requestDocumentReminderPermission(): Promise<boolean> {
+  if (!isWebWithNotificationSupport()) return false;
+  if (window.Notification.permission === 'granted') return true;
+  if (window.Notification.permission === 'denied') return false;
+  return (await requestWebNotificationPermission()) === 'granted';
+}
 
-      const scheduleIfFuture = async (triggerTime: number, suffix: string) => {
-        if (triggerTime <= now) return;
-        const delay = triggerTime - now;
-        setTimeout(async () => {
-          try {
-            const alreadyNotified = await hasNotifiedToday();
-            if (alreadyNotified) return;
-
-            const permission = window.Notification.permission;
-            if (permission === 'default') {
-              const granted = await requestWebNotificationPermission();
-              if (granted !== 'granted') return;
-            } else if (permission !== 'granted') {
-              return;
-            }
-
-            new window.Notification(title, {
-              body,
-              icon: '/icon-192.png',
-            });
-            await markNotifiedToday();
-          } catch {
-            // Silenciosamente ignora erros de notificação
-          }
-        }, delay);
-      };
-
-      await scheduleIfFuture(sevenDaysBefore, '7d');
-      await scheduleIfFuture(oneDayBefore, '1d');
-    }
-    // No native (iOS/Android): expo-notifications não é importado estaticamente para não quebrar build web.
-    // A funcionalidade nativa deve ser implementada via dynamic import se necessário.
-  } catch {
-    // Silenciosamente ignora erros gerais
+async function loadPendingDocumentReminders(): Promise<PendingDocumentReminder[]> {
+  const stored = await AsyncStorage.getItem(WEB_DOCUMENT_REMINDERS_KEY);
+  if (!stored) return [];
+  const parsed: unknown = JSON.parse(stored);
+  if (!Array.isArray(parsed)) {
+    throw new Error('Lista persistida de lembretes de documentos inválida');
   }
+  return parsed as PendingDocumentReminder[];
+}
+
+async function persistPendingDocumentReminders(reminders: PendingDocumentReminder[]): Promise<void> {
+  await AsyncStorage.setItem(WEB_DOCUMENT_REMINDERS_KEY, JSON.stringify(reminders));
+}
+
+async function processPendingDocumentReminders(): Promise<void> {
+  if (!isWebWithNotificationSupport() || schedulerRunning) return;
+  schedulerRunning = true;
+  try {
+    const now = Date.now();
+    const pending = await loadPendingDocumentReminders();
+    const remaining: PendingDocumentReminder[] = [];
+
+    for (const reminder of pending) {
+      if (reminder.triggerAt > now) {
+        remaining.push(reminder);
+        continue;
+      }
+
+      if (isSameLocalDay(reminder.triggerAt, now) && window.Notification.permission === 'granted') {
+        const when = reminder.daysBefore === 0
+          ? 'vence hoje'
+          : `vence em ${reminder.daysBefore} dia${reminder.daysBefore === 1 ? '' : 's'}`;
+        new window.Notification(reminder.title, {
+          body: `${reminder.body} — ${when}`,
+          icon: '/icon-192.png',
+        });
+      }
+    }
+
+    await persistPendingDocumentReminders(remaining);
+  } finally {
+    schedulerRunning = false;
+  }
+}
+
+function armDocumentReminderScheduler(): void {
+  if (!isWebWithNotificationSupport()) return;
+  if (schedulerTimer) clearTimeout(schedulerTimer);
+  void loadPendingDocumentReminders().then((pending) => {
+    if (pending.length === 0) return;
+    const nextTriggerAt = Math.min(...pending.map(reminder => reminder.triggerAt));
+    const delay = Math.min(Math.max(0, nextTriggerAt - Date.now()), MAX_TIMEOUT_MS);
+    schedulerTimer = setTimeout(async () => {
+      try {
+        await processPendingDocumentReminders();
+      } catch (error) {
+        console.error('[Notifications] Falha ao processar lembretes pendentes:', error);
+      }
+      armDocumentReminderScheduler();
+    }, delay);
+  }).catch((error) => {
+    console.error('[Notifications] Falha ao carregar lembretes pendentes:', error);
+  });
+}
+
+export function startDocumentReminderScheduler(): void {
+  armDocumentReminderScheduler();
+}
+
+export async function scheduleDocumentReminder(params: ScheduleDocumentReminderParams): Promise<void> {
+  if (!isWebWithNotificationSupport() || window.Notification.permission !== 'granted') return;
+
+  const dueAt = params.dueDate.getTime();
+  if (!Number.isFinite(dueAt)) throw new Error('Data de vencimento inválida para agendar notificação');
+  const now = Date.now();
+  const existing = await loadPendingDocumentReminders();
+  const ids = new Set(existing.map(reminder => reminder.id));
+
+  for (const daysBefore of REMINDER_OFFSETS_DAYS) {
+    const triggerAt = dueAt - daysBefore * 24 * 60 * 60 * 1000;
+    if (triggerAt <= now) continue;
+
+    const id = `${encodeURIComponent(params.title)}|${encodeURIComponent(params.body)}|${dueAt}|${daysBefore}`;
+    if (ids.has(id)) continue;
+    existing.push({
+      id,
+      title: params.title,
+      body: params.body,
+      dueAt,
+      triggerAt,
+      daysBefore,
+    });
+    ids.add(id);
+  }
+
+  await persistPendingDocumentReminders(existing);
+  armDocumentReminderScheduler();
 }
 
 export async function scheduleFuelReminder(): Promise<void> {
@@ -114,7 +180,7 @@ export async function checkAndNotifyWebPWA(params: {
     const { hasFuelToday, urgentAlertsCount } = params;
     if (hasFuelToday && urgentAlertsCount === 0) return;
 
-    const alreadyNotified = await hasNotifiedToday();
+    const alreadyNotified = (await AsyncStorage.getItem(WEB_DAILY_NOTIF_STORAGE_KEY)) === getTodayString();
     if (alreadyNotified) return;
 
     let permission = window.Notification.permission;
@@ -135,7 +201,7 @@ export async function checkAndNotifyWebPWA(params: {
         body,
         icon: '/icon-192.png',
       });
-      await markNotifiedToday();
+      await AsyncStorage.setItem(WEB_DAILY_NOTIF_STORAGE_KEY, getTodayString());
     }
   } catch {
     // Silenciosamente ignora erros

@@ -8,7 +8,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
 import Vehicle from '@/database/models/Vehicle';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
-import { scheduleDocumentReminder } from '@/src/utils/notifications';
+import { requestDocumentReminderPermission, scheduleDocumentReminder } from '@/src/utils/notifications';
 import { formatDateDigitsInput, parseBrDateToTimestamp, formatTimestampToBrDate } from '@/src/utils/dateMask';
 
 const SERVICE_TYPES = [
@@ -102,10 +102,10 @@ function addMonths(date: Date, months: number): Date {
 
 function getInstallmentNote(type: ServiceType): string {
   if (type === 'Seguro') {
-    return 'Atraso no seguro pode suspender a cobertura em caso de acidente. Todas as parcelas serão agendadas no alerta.';
+    return 'Atraso no seguro pode suspender a cobertura em caso de acidente. Cada parcela terá avisos 7, 5, 2 e 1 dia antes, e no dia do vencimento.';
   }
   if (type === 'IPVA') {
-    return 'IPVA parcelado (ex: 3x). Todas as cotas serão agendadas no alerta para evitar multa e Dívida Ativa.';
+    return 'IPVA parcelado (ex: 3x). Cada cota terá avisos 7, 5, 2 e 1 dia antes, e no dia do vencimento.';
   }
   return '';
 }
@@ -506,6 +506,12 @@ export default function Maintenance() {
     const installmentCount = isInstallment ? parseInstallmentCount(formData.installment) : 1;
     const installmentValue = installmentCount > 1 ? totalAmount / installmentCount : totalAmount;
     const dueDateTimestamp = isDoc ? parseBrDateToTimestamp(formData.dueDate) : 0;
+    if (isDoc && Platform.OS === 'web') {
+      const permissionGranted = await requestDocumentReminderPermission();
+      if (!permissionGranted) {
+        Alert.alert('Notificações desativadas', 'O cadastro será salvo, mas os lembretes só serão enviados se você permitir notificações para este site.');
+      }
+    }
 
     try {
       await database.write(async () => {
@@ -525,7 +531,7 @@ export default function Maintenance() {
           if (isDoc && editingRecord.nextDueDate && toTimestamp(editingRecord.nextDueDate) > 0) {
             const dueDate = new Date(toTimestamp(editingRecord.nextDueDate));
             if (dueDate.getFullYear() >= 2000) {
-              scheduleDocumentReminder({
+              await scheduleDocumentReminder({
                 title: `Vencimento próximo: ${editingRecord.serviceType}`,
                 body: `${selectedVehicle.name} - ${editingRecord.description || editingRecord.serviceType}`,
                 dueDate,
@@ -562,7 +568,7 @@ export default function Maintenance() {
 
             // Agendar lembrete para cada parcela/cota
             if (parcelDueDate.getFullYear() >= 2000) {
-              scheduleDocumentReminder({
+              await scheduleDocumentReminder({
                 title: `Vencimento próximo: ${formData.serviceType}`,
                 body: `${selectedVehicle.name} - ${description}`,
                 dueDate: parcelDueDate,
@@ -590,7 +596,7 @@ export default function Maintenance() {
           if (isDoc && newRecord.nextDueDate && toTimestamp(newRecord.nextDueDate) > 0) {
             const dueDate = new Date(toTimestamp(newRecord.nextDueDate));
             if (dueDate.getFullYear() >= 2000) {
-              scheduleDocumentReminder({
+              await scheduleDocumentReminder({
                 title: `Vencimento próximo: ${formData.serviceType}`,
                 body: `${selectedVehicle.name} - ${description}`,
                 dueDate,

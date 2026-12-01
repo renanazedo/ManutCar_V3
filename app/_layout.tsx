@@ -13,6 +13,7 @@ import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { SyncProvider } from '@/contexts/SyncContext';
 import { DatabaseProvider } from '@nozbe/watermelondb/DatabaseProvider';
 import { database } from '@/database';
+import { startDocumentReminderScheduler } from '@/src/utils/notifications';
 import './global.css';
 
 SplashScreen?.preventAutoHideAsync?.();
@@ -77,6 +78,10 @@ export default function RootLayout() {
       SplashScreen?.hideAsync?.();
     }
   }, [fontsLoaded]);
+
+  useEffect(() => {
+    startDocumentReminderScheduler();
+  }, []);
 
   if (!fontsLoaded) return null;
 
