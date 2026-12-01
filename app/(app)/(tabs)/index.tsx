@@ -1135,7 +1135,7 @@ export default function Dashboard() {
       }
 
       const confirmed = await confirmDelete(`Desfazer o último registro?\n\n${detailMessage}`);
-      if (!confirmed) return.
+      if (!confirmed) return;
 
       await database.write(async () => {
         const collection = database.collections.get(table);
