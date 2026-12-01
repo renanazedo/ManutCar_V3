@@ -1,34 +1,60 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export interface ScheduleDocumentReminderParams {
+export interface DocumentReminderItem {
+  id: string;
   title: string;
-  body: string;
   dueDate: Date;
 }
 
-const WEB_NOTIF_STORAGE_KEY = '@manutcar_last_web_notif_date';
+const WEB_NOTIF_STORAGE_KEY = '@manutcar_notified_reminders';
 
-function getTodayString(): string {
+function getTodayLocalDateString(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
-async function hasNotifiedToday(): Promise<boolean> {
+function getDueDateLocalDateString(dueDate: Date): string {
+  const d = new Date(dueDate);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function getDaysUntilDue(dueDate: Date): number {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const due = new Date(dueDate);
+  due.setHours(0, 0, 0, 0);
+  const diffMs = due.getTime() - today.getTime();
+  return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+}
+
+async function getNotifiedMap(): Promise<Record<string, string>> {
   try {
     const stored = await AsyncStorage.getItem(WEB_NOTIF_STORAGE_KEY);
-    return stored === getTodayString();
+    if (!stored) return {};
+    const parsed = JSON.parse(stored);
+    return typeof parsed === 'object' && parsed !== null ? parsed : {};
   } catch {
-    return false;
+    return {};
   }
 }
 
-async function markNotifiedToday(): Promise<void> {
+async function saveNotifiedMap(map: Record<string, string>): Promise<void> {
   try {
-    await AsyncStorage.setItem(WEB_NOTIF_STORAGE_KEY, getTodayString());
+    await AsyncStorage.setItem(WEB_NOTIF_STORAGE_KEY, JSON.stringify(map));
   } catch {
     // Silenciosamente ignora erros de storage
   }
+}
+
+async function cleanupStaleEntries(map: Record<string, string>, today: string): Promise<Record<string, string>> {
+  const cleaned: Record<string, string> = {};
+  for (const [key, value] of Object.entries(map)) {
+    if (value === today) {
+      cleaned[key] = value;
+    }
+  }
+  return cleaned;
 }
 
 function isWebWithNotificationSupport(): boolean {
@@ -48,47 +74,59 @@ async function requestWebNotificationPermission(): Promise<NotificationPermissio
   }
 }
 
-export async function scheduleDocumentReminder(params: ScheduleDocumentReminderParams): Promise<void> {
+async function ensurePermissionGranted(): Promise<boolean> {
+  if (!isWebWithNotificationSupport()) return false;
+  let permission = window.Notification.permission;
+  if (permission === 'default') {
+    permission = await requestWebNotificationPermission();
+  }
+  return permission === 'granted';
+}
+
+function fireNotification(title: string, body: string): void {
+  if (!isWebWithNotificationSupport()) return;
   try {
-    if (isWebWithNotificationSupport()) {
-      const { title, body, dueDate } = params;
-      const now = Date.now();
-      const dueTime = dueDate.getTime();
-      const sevenDaysBefore = dueTime - 7 * 24 * 60 * 60 * 1000;
-      const oneDayBefore = dueTime - 1 * 24 * 60 * 60 * 1000;
+    new window.Notification(title, {
+      body,
+      icon: '/icon-192.png',
+    });
+  } catch {
+    // Silenciosamente ignora erros de notificação
+  }
+}
 
-      const scheduleIfFuture = async (triggerTime: number, suffix: string) => {
-        if (triggerTime <= now) return;
-        const delay = triggerTime - now;
-        setTimeout(async () => {
-          try {
-            const alreadyNotified = await hasNotifiedToday();
-            if (alreadyNotified) return;
+export async function checkAndNotifyDocumentReminders(items: DocumentReminderItem[]): Promise<void> {
+  try {
+    if (!isWebWithNotificationSupport()) return;
 
-            const permission = window.Notification.permission;
-            if (permission === 'default') {
-              const granted = await requestWebNotificationPermission();
-              if (granted !== 'granted') return;
-            } else if (permission !== 'granted') {
-              return;
-            }
+    const hasPermission = await ensurePermissionGranted();
+    if (!hasPermission) return;
 
-            new window.Notification(title, {
-              body,
-              icon: '/icon-192.png',
-            });
-            await markNotifiedToday();
-          } catch {
-            // Silenciosamente ignora erros de notificação
-          }
-        }, delay);
-      };
+    const today = getTodayLocalDateString();
+    let notifiedMap = await getNotifiedMap();
+    notifiedMap = await cleanupStaleEntries(notifiedMap, today);
 
-      await scheduleIfFuture(sevenDaysBefore, '7d');
-      await scheduleIfFuture(oneDayBefore, '1d');
+    for (const item of items) {
+      const daysUntilDue = getDaysUntilDue(item.dueDate);
+      if (daysUntilDue > 7) continue;
+
+      const dueDateKey = getDueDateLocalDateString(item.dueDate);
+      const mapKey = `${item.id}:${dueDateKey}`;
+
+      if (notifiedMap[mapKey] === today) continue;
+
+      const isOverdue = daysUntilDue < 0;
+      const body = isOverdue
+        ? `${item.title} estava vencido em ${dueDateKey.split('-').reverse().join('/')}.`
+        : daysUntilDue === 0
+          ? `${item.title} vence hoje.`
+          : `${item.title} vence em ${daysUntilDue} dia${daysUntilDue > 1 ? 's' : ''}.`;
+
+      fireNotification('ManutCar - Lembrete de Documento', body);
+      notifiedMap[mapKey] = today;
     }
-    // No native (iOS/Android): expo-notifications não é importado estaticamente para não quebrar build web.
-    // A funcionalidade nativa deve ser implementada via dynamic import se necessário.
+
+    await saveNotifiedMap(notifiedMap);
   } catch {
     // Silenciosamente ignora erros gerais
   }
@@ -114,14 +152,15 @@ export async function checkAndNotifyWebPWA(params: {
     const { hasFuelToday, urgentAlertsCount } = params;
     if (hasFuelToday && urgentAlertsCount === 0) return;
 
-    const alreadyNotified = await hasNotifiedToday();
-    if (alreadyNotified) return;
+    const hasPermission = await ensurePermissionGranted();
+    if (!hasPermission) return;
 
-    let permission = window.Notification.permission;
-    if (permission === 'default') {
-      permission = await requestWebNotificationPermission();
-    }
-    if (permission !== 'granted') return;
+    const today = getTodayLocalDateString();
+    let notifiedMap = await getNotifiedMap();
+    notifiedMap = await cleanupStaleEntries(notifiedMap, today);
+
+    const generalKey = `general:${today}`;
+    if (notifiedMap[generalKey] === today) return;
 
     let body = '';
     if (!hasFuelToday) {
@@ -131,11 +170,9 @@ export async function checkAndNotifyWebPWA(params: {
     }
 
     if (body) {
-      new window.Notification('ManutCar V3', {
-        body,
-        icon: '/icon-192.png',
-      });
-      await markNotifiedToday();
+      fireNotification('ManutCar V3', body);
+      notifiedMap[generalKey] = today;
+      await saveNotifiedMap(notifiedMap);
     }
   } catch {
     // Silenciosamente ignora erros
