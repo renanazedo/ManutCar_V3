@@ -189,7 +189,10 @@ async function pullChanges(
     try {
       let query = supabase.from(table).select('*').eq('user_id', userId);
       if (effectiveLastPulledAt > 0) {
-        query = query.gt('updated_at', new Date(effectiveLastPulledAt).toISOString());
+        // 5-minute clock-skew safety buffer (300000ms)
+        const skewBufferMs = 300000;
+        const adjustedLastPulledAt = Math.max(0, effectiveLastPulledAt - skewBufferMs);
+        query = query.gt('updated_at', new Date(adjustedLastPulledAt).toISOString());
       }
 
       const { data, error } = await withRetry(
@@ -235,7 +238,23 @@ async function pullChanges(
         const normalizedSupabaseId = toValidUuid(supabaseId);
 
         if (isDeleted) {
-          typedChanges[table].deleted.push(supabaseId);
+          // Resolve local ID for deleted records so WatermelonDB can delete locally
+          let localId: string | undefined;
+          if (table === 'vehicles') {
+            localId = localVehicleMap.get(normalizedSupabaseId);
+          } else {
+            const localCollection = database.collections.get(table);
+            const localRecord = await localCollection.find(supabaseId).catch(() => null);
+            if (localRecord) {
+              localId = localRecord.id;
+            } else {
+              const allLocal = await localCollection.query().fetch();
+              const match = allLocal.find(r => toValidUuid(r.id) === normalizedSupabaseId);
+              if (match) localId = match.id;
+            }
+          }
+          // Use resolved localId if found, otherwise fallback to supabaseId
+          typedChanges[table].deleted.push(localId ?? supabaseId);
           deletedCount++;
         } else {
           // Check if local record exists with same id or matching normalized id
@@ -243,13 +262,11 @@ async function pullChanges(
           if (table === 'vehicles') {
             localId = localVehicleMap.get(normalizedSupabaseId);
           } else {
-            // For child records, check local collection directly
             const localCollection = database.collections.get(table);
             const localRecord = await localCollection.find(supabaseId).catch(() => null);
             if (localRecord) {
               localId = localRecord.id;
             } else {
-              // Try normalized id match
               const allLocal = await localCollection.query().fetch();
               const match = allLocal.find(r => toValidUuid(r.id) === normalizedSupabaseId);
               if (match) localId = match.id;
@@ -257,7 +274,6 @@ async function pullChanges(
           }
 
           if (localId) {
-            // Preserve local id
             converted.id = localId;
             typedChanges[table].updated.push(converted as RawRecord);
             updatedCount++;
@@ -310,6 +326,8 @@ async function pushChanges(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error('Usuario nao autenticado');
 
+  const nowIso = new Date().toISOString();
+
   for (const table of TABLES) {
     if (callbacks.signal.aborted) {
       throw new Error('Sync aborted');
@@ -346,6 +364,12 @@ async function pushChanges(
           for (const field of DATE_FIELDS[table]) {
             converted[field] = toISOString(converted[field] as Date | number | null | undefined);
           }
+          
+          // Ensure updated_at is current for this sync push (clock-skew safety)
+          if (!converted.updated_at || new Date(converted.updated_at as string).getTime() < Date.now() - 60000) {
+            converted.updated_at = nowIso;
+          }
+          
           return converted;
         });
 
@@ -400,9 +424,10 @@ async function pushChanges(
         
         await withRetry(
           async () => {
+            // Soft-delete: set deleted_at and updated_at instead of hard delete
             const { error } = await supabase
               .from(table)
-              .delete()
+              .update({ deleted_at: nowIso, updated_at: nowIso })
               .in('id', deletedIds);
             if (error) {
               const msg = `${error.code ?? ''} ${error.message ?? ''}`;
@@ -421,7 +446,7 @@ async function pushChanges(
         );
 
         const duration = Date.now() - tableStartTime;
-        console.log(`[Sync] Push ${table}: ${tableChanges.deleted.length} deletados (${duration}ms)`);
+        console.log(`[Sync] Push ${table}: ${tableChanges.deleted.length} deletados (soft) (${duration}ms)`);
         callbacks.onTableComplete(table, tableChanges.deleted.length, duration);
       }
     } catch (error) {
