@@ -693,10 +693,10 @@ export default function Dashboard() {
   }, [vehiclesQuery]);
 
   useEffect(() => {
-    if (vehiclesList.length > 0 && !selectedVehicleId) {
-      setSelectedVehicleId(vehiclesList[0].id);
-    } else if (vehiclesList.length === 0) {
+    if (vehiclesList.length === 0) {
       setSelectedVehicleId(null);
+    } else if (!selectedVehicleId || !vehiclesList.some((v) => v.id === selectedVehicleId)) {
+      setSelectedVehicleId(vehiclesList[0].id);
     }
   }, [vehiclesList, selectedVehicleId]);
 
