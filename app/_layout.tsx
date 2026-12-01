@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { View, Platform } from 'react-native';
-import { Stack, useRouter, useSegments } from 'expo-router';
+import { Stack, useRouter, useSegments, useGlobalSearchParams } from 'expo-router';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   Inter_400Regular,
   Inter_500Medium,
@@ -13,6 +14,7 @@ import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { SyncProvider } from '@/contexts/SyncContext';
 import { DatabaseProvider } from '@nozbe/watermelondb/DatabaseProvider';
 import { database } from '@/database';
+import { supabase } from '@/lib/supabase';
 import './global.css';
 
 SplashScreen?.preventAutoHideAsync?.();
@@ -21,6 +23,7 @@ function RootLayoutNav() {
   const { session, loading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+  const { ref } = useGlobalSearchParams<{ ref?: string }>();
 
   useEffect(() => {
     if (loading) return;
@@ -47,6 +50,44 @@ function RootLayoutNav() {
       document.body.appendChild(script);
     }
   }, [session, loading, segments]);
+
+  // Captura silenciosa do código de indicação (?ref)
+  useEffect(() => {
+    let rawRef: string | null = ref;
+
+    if (!rawRef && Platform.OS === 'web' && typeof window !== 'undefined') {
+      rawRef = new URLSearchParams(window.location.search).get('ref');
+    }
+
+    if (typeof rawRef === 'string' && rawRef.trim().length > 0) {
+      const code = rawRef.trim().toUpperCase();
+      AsyncStorage.setItem('@manutcar_pending_ref', code).catch(() => {
+        // Silencioso - falha ao salvar não deve quebrar a navegação
+      });
+    }
+  }, [ref]);
+
+  // Tenta reivindicar o código de indicação quando o usuário está logado
+  useEffect(() => {
+    if (loading || !session?.user) return;
+
+    const claimReferral = async () => {
+      try {
+        const pendingRef = await AsyncStorage.getItem('@manutcar_pending_ref');
+        if (!pendingRef) return;
+
+        const { error } = await supabase.rpc('claim_referral', { p_code: pendingRef });
+        if (!error) {
+          await AsyncStorage.removeItem('@manutcar_pending_ref');
+        }
+        // Se houver erro (ex: offline), mantém a chave para tentar novamente no próximo acesso
+      } catch {
+        // Silencioso - falha na reivindicação não deve quebrar a navegação
+      }
+    };
+
+    claimReferral();
+  }, [session, loading]);
 
   return (
     <View className="flex-1 bg-background">
