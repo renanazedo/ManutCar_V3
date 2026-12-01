@@ -461,29 +461,41 @@ async function pushChanges(
       if (tableChanges.deleted.length > 0) {
         const deletedIds = tableChanges.deleted.map(id => toValidUuid(id));
         
-        await withRetry(
+        const updatedIds = await withRetry(
           async () => {
             // Soft-delete: set deleted_at and updated_at instead of hard delete
-            const { error } = await supabase
+            const { data, error } = await supabase
               .from(table)
               .update({ deleted_at: nowIso, updated_at: nowIso })
               .eq('user_id', user.id)
-              .in('id', deletedIds);
+              .in('id', deletedIds)
+              .select('id');
             if (error) {
               const msg = `${error.code ?? ''} ${error.message ?? ''}`;
               if (msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
                 console.warn(`[Sync] Tabela ${table} ausente no Supabase, pulando delete.`);
                 callbacks.onTableSkipped(table, 'Tabela não existe no servidor');
-                return;
+                return null;
               }
               throw error;
             }
+            return (data ?? []).map(record => record.id as string);
           },
           table,
           'push delete',
           3,
           1000
         );
+
+        if (updatedIds) {
+          const updatedIdSet = new Set(updatedIds.map(id => id.toLowerCase()));
+          const missingIds = deletedIds.filter(id => !updatedIdSet.has(id.toLowerCase()));
+          if (missingIds.length > 0) {
+            throw new Error(
+              `[Sync] Exclusão não confirmada em ${table} para ${missingIds.length} registro(s). Verifique a propriedade user_id e as policies RLS.`
+            );
+          }
+        }
 
         const duration = Date.now() - tableStartTime;
         console.log(`[Sync] Push ${table}: ${tableChanges.deleted.length} deletados (soft) (${duration}ms)`);

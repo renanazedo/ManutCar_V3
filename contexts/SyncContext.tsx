@@ -49,6 +49,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [lastSyncSummary, setLastSyncSummary] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(INITIAL_SYNC_STATUS);
   const isSyncingRef = useRef(false);
+  const pendingSyncRef = useRef(false);
   const isManualSyncRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -92,7 +93,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   };
 
   const syncNow = async (manual = false) => {
-    if (!user?.id || !isOnline || isSyncingRef.current) {
+    if (!user?.id || !isOnline) {
       console.log('[Sync] Sync skipped:', { 
         hasUser: !!user?.id, 
         isOnline, 
@@ -101,6 +102,12 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       if (manual) {
         Alert.alert('Sincronização', 'Não foi possível sincronizar: verifique sua conexão ou aguarde a sincronização atual terminar.');
       }
+      return;
+    }
+
+    if (isSyncingRef.current) {
+      pendingSyncRef.current = true;
+      console.log('[Sync] Sync queued because another sync is in progress');
       return;
     }
 
@@ -188,6 +195,10 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       isManualSyncRef.current = false;
       abortControllerRef.current = null;
       setIsSyncing(false);
+      if (pendingSyncRef.current) {
+        pendingSyncRef.current = false;
+        void syncNow(false);
+      }
     }
   };
 
