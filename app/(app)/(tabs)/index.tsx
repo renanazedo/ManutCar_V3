@@ -13,6 +13,8 @@ import {
   Platform,
   ActivityIndicator,
   Linking,
+  Image,
+  Share,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -28,6 +30,7 @@ import { findVehicleTco } from '@/constants/vehicleCatalog';
 import { exportToCsv } from '@/utils/exportCsv';
 import { parseManutCarCsv, getCsvTemplateContent, ParsedCsvRow, CsvImportResult } from '@/src/utils/csvImporter';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { supabase } from '@/lib/supabase';
 
 const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
 const FUEL_TYPES_GNV = ['GNV'];
@@ -247,6 +250,7 @@ export default function Dashboard() {
   const [showOdometerWarning, setShowOdometerWarning] = useState(false);
   const [pendingImportRows, setPendingImportRows] = useState<ParsedCsvRow[] | null>(null);
   const [showEarningsList, setShowEarningsList] = useState(false);
+  const [referralData, setReferralData] = useState<{ code: string; total: number; proUntil: string | null } | null>(null);
 
   const vehiclesQuery = useMemo(
     () =>
@@ -662,6 +666,51 @@ export default function Dashboard() {
       console.warn('Failed to save last import batch:', error);
     }
   };
+
+  // Fetch referral data
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const loadReferralData = async () => {
+      // Load from local cache first
+      try {
+        const cached = await AsyncStorage.getItem(`@manutcar_referral_${user.id}`);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed && parsed.code) {
+            setReferralData(parsed);
+          }
+        }
+      } catch (error) {
+        console.warn('Failed to load referral cache:', error);
+      }
+
+      // Fetch fresh data if online
+      if (isOnline) {
+        try {
+          const { data, error } = await supabase.rpc('get_my_referral_summary');
+          if (!error && Array.isArray(data) && data.length > 0) {
+            const row = data[0];
+            const fresh = {
+              code: row.referral_code,
+              total: Number(row.total_referrals || 0),
+              proUntil: row.pro_until || null,
+            };
+            setReferralData(fresh);
+            try {
+              await AsyncStorage.setItem(`@manutcar_referral_${user.id}`, JSON.stringify(fresh));
+            } catch (e) {
+              console.warn('Failed to save referral cache:', e);
+            }
+          }
+        } catch (error) {
+          console.warn('Failed to fetch referral data:', error);
+        }
+      }
+    };
+
+    loadReferralData();
+  }, [user?.id, isOnline]);
 
   // Subscribe to WatermelonDB collection changes for reactive updates
   useEffect(() => {
@@ -1129,6 +1178,28 @@ export default function Dashboard() {
       setImportResult(result);
     } else {
       setImportResult(null);
+    }
+  };
+
+  const handleShareReferral = async () => {
+    if (!referralData?.code) return;
+
+    const shareUrl = `https://manutcarv3.vercel.app?ref=${referralData.code}`;
+    const message = `Controle seus abastecimentos, manutencoes e lucro real na rua com o ManutCar! Cadastre-se pelo meu link: ${shareUrl}`;
+
+    try {
+      await Share.share({ message, url: shareUrl });
+    } catch (error) {
+      // Fallback for desktop browsers without Web Share API
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard) {
+          await navigator.clipboard.writeText(shareUrl);
+          Alert.alert('Link copiado!', 'Envie o link de indicacao para seu amigo motorista.');
+        }
+      } catch (clipboardError) {
+        console.warn('Failed to copy to clipboard:', clipboardError);
+        Alert.alert('Erro', 'Não foi possível compartilhar ou copiar o link.');
+      }
     }
   };
 
@@ -1745,6 +1816,40 @@ export default function Dashboard() {
             </>
           )}
         </>
+      )}
+
+      {/* Referral Card */}
+      {referralData?.code && (
+        <View className="mx-4 mb-6 p-4 bg-surface rounded-xl border border-border items-center">
+          <View className="flex-row items-center gap-2 justify-center mb-1">
+            <Ionicons name="gift-outline" size={24} color="#1E3A8A" />
+            <Text className="text-lg font-semibold text-text text-center">Indique e Ganhe Plano Pro</Text>
+          </View>
+          <Text className="text-sm text-textSecondary text-center mt-1 mb-4">
+            A cada motorista ativo indicado, voce ganha 1 mes gratis de Plano Pro.
+          </Text>
+          <Image
+            source={{
+              uri: `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(`https://manutcarv3.vercel.app?ref=${referralData.code}`)}`
+            }}
+            className="w-36 h-36 rounded-lg bg-white mb-3"
+          />
+          <View className="w-full items-center mb-3">
+            <Text className="text-sm text-textSecondary">Seu codigo:</Text>
+            <Text className="text-xl font-bold text-text font-mono">{referralData.code}</Text>
+          </View>
+          <View className="w-full items-center mb-4">
+            <Text className="text-sm text-textSecondary">Motoristas indicados:</Text>
+            <Text className="text-lg font-semibold text-text">{referralData.total}</Text>
+          </View>
+          <TouchableOpacity
+            onPress={handleShareReferral}
+            className="w-full mt-4 py-3 rounded-xl bg-primary flex-row items-center justify-center gap-2"
+          >
+            <Ionicons name="share-social-outline" size={22} color="white" />
+            <Text className="text-white font-semibold">Compartilhar Link de Indicacao</Text>
+          </TouchableOpacity>
+        </View>
       )}
     </ScrollView>
   );
