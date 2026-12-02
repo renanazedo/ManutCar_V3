@@ -35,7 +35,7 @@ import { supabase } from '@/lib/supabase';
 
 const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
 const FUEL_TYPES_GNV = ['GNV'];
-const FUEL_TYPES_ELECTRIC = ['El\u00e9trico'];
+const FUEL_TYPES_ELECTRIC = ['Elétrico'];
 
 const CRITICAL_DOCUMENT_TYPES = ['Seguro', 'IPVA', 'CRLV', 'Vistoria GNV', 'Licenciamento', 'DPVAT'];
 
@@ -139,7 +139,7 @@ function getCriticalDocumentAlert(type: string, daysDiff: number): { message: st
     case 'Seguro':
       if (isOverdue) {
         return {
-          message: `RISCO DE COBERTURA: Seguro vencido h\u00e1 ${absDays} dia${absDays !== 1 ? 's' : ''} (pode estar descoberto em caso de sinistro)`,
+          message: `RISCO DE COBERTURA: Seguro vencido há ${absDays} dia${absDays !== 1 ? 's' : ''} (pode estar descoberto em caso de sinistro)`,
           status: 'urgent',
         };
       }
@@ -154,7 +154,7 @@ function getCriticalDocumentAlert(type: string, daysDiff: number): { message: st
     case 'IPVA':
       if (isOverdue) {
         return {
-          message: `IPVA vencido h\u00e1 ${absDays} dia${absDays !== 1 ? 's' : ''} (sujeito a multa e juros)`,
+          message: `IPVA vencido há ${absDays} dia${absDays !== 1 ? 's' : ''} (sujeito a multa e juros)`,
           status: 'urgent',
         };
       }
@@ -170,7 +170,7 @@ function getCriticalDocumentAlert(type: string, daysDiff: number): { message: st
     case 'Licenciamento':
       if (isOverdue) {
         return {
-          message: `CRLV/Licenciamento vencido h\u00e1 ${absDays} dia${absDays !== 1 ? 's' : ''} (ve\u00edculo irregular para circula\u00e7\u00e3o)`,
+          message: `CRLV/Licenciamento vencido há ${absDays} dia${absDays !== 1 ? 's' : ''} (veículo irregular para circulação)`,
           status: 'urgent',
         };
       }
@@ -185,7 +185,7 @@ function getCriticalDocumentAlert(type: string, daysDiff: number): { message: st
     case 'Vistoria GNV':
       if (isOverdue) {
         return {
-          message: `Vistoria GNV vencida h\u00e1 ${absDays} dia${absDays !== 1 ? 's' : ''} (obrigat\u00f3ria para abastecer GNV)`,
+          message: `Vistoria GNV vencida há ${absDays} dia${absDays !== 1 ? 's' : ''} (obrigatória para abastecer GNV)`,
           status: 'urgent',
         };
       }
@@ -200,7 +200,7 @@ function getCriticalDocumentAlert(type: string, daysDiff: number): { message: st
     case 'DPVAT':
       if (isOverdue) {
         return {
-          message: `DPVAT vencido h\u00e1 ${absDays} dia${absDays !== 1 ? 's' : ''}`,
+          message: `DPVAT vencido há ${absDays} dia${absDays !== 1 ? 's' : ''}`,
           status: 'urgent',
         };
       }
@@ -222,7 +222,7 @@ function confirmDelete(message: string): Promise<boolean> {
     return Promise.resolve(window.confirm(message));
   }
   return new Promise((resolve) => {
-    Alert.alert('Confirmar exclus\u00e3o', message, [
+    Alert.alert('Confirmar exclusão', message, [
       { text: 'Cancelar', style: 'cancel', onPress: () => resolve(false) },
       { text: 'Excluir', style: 'destructive', onPress: () => resolve(true) },
     ]);
@@ -235,7 +235,7 @@ export default function Dashboard() {
   const { user } = useAuth();
   const { isOnline, isSyncing, syncNow } = useSync();
 
-  // \u2014\u2014 ALL HOOKS AT THE TOP (never after an early return) \u2014\u2014
+  // — ALL HOOKS AT THE TOP (never after an early return) —
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [vehiclesList, setVehiclesList] = useState<Vehicle[]>([]);
   const [fuelRecordsList, setFuelRecordsList] = useState<FuelRecord[]>([]);
@@ -427,7 +427,7 @@ export default function Dashboard() {
     const latestByType = new Map<string, MaintenanceRecord>();
 
     for (const record of maintenanceRecordsList) {
-      const type = record.serviceType || 'Manuten\u00e7\u00e3o';
+      const type = record.serviceType || 'Manutenção';
       const existing = latestByType.get(type);
       if (!existing || new Date(record.date) > new Date(existing.date)) {
         latestByType.set(type, record);
@@ -458,7 +458,7 @@ export default function Dashboard() {
         kmDiff = (record.nextDueOdometer || 0) - currentOdo;
         if (kmDiff <= 0) {
           kmStatus = 'urgent';
-          kmMessage = `Vencido h\u00e1 ${formatNumber(Math.abs(kmDiff))} km`;
+          kmMessage = `Vencido há ${formatNumber(Math.abs(kmDiff))} km`;
           hasAlert = true;
         } else if (kmDiff <= 1000) {
           kmStatus = 'attention';
@@ -472,7 +472,7 @@ export default function Dashboard() {
         daysDiff = daysUntil(dueDate);
         if (daysDiff <= 0) {
           dateStatus = 'urgent';
-          dateMessage = `Vencido h\u00e1 ${Math.abs(daysDiff)} dia${Math.abs(daysDiff) !== 1 ? 's' : ''}`;
+          dateMessage = `Vencido há ${Math.abs(daysDiff)} dia${Math.abs(daysDiff) !== 1 ? 's' : ''}`;
           hasAlert = true;
         } else if (daysDiff <= 30) {
           dateStatus = 'attention';
@@ -511,7 +511,7 @@ export default function Dashboard() {
           label: type,
           description: record.description || undefined,
           status: overallStatus,
-          message: messages.join(' \u2022 '),
+          message: messages.join(' • '),
           kmDiff,
           daysDiff,
           isCriticalDocument: false,
@@ -816,7 +816,7 @@ export default function Dashboard() {
     if (!hasData) {
       Alert.alert(
         'Nenhum dado para exportar',
-        'Este ve\u00edculo n\u00e3o possui abastecimentos, manuten\u00e7\u00f5es nem ganhos cadastrados.',
+        'Este veículo não possui abastecimentos, manutenções nem ganhos cadastrados.',
         [{ text: 'OK' }]
       );
       return;
@@ -832,7 +832,7 @@ export default function Dashboard() {
       });
     } catch (error) {
       console.error('Erro ao exportar CSV:', error);
-      Alert.alert('Erro', 'N\u00e3o foi poss\u00edvel exportar a planilha. Tente novamente.');
+      Alert.alert('Erro', 'Não foi possível exportar a planilha. Tente novamente.');
     } finally {
       setExporting(false);
     }
@@ -856,7 +856,7 @@ export default function Dashboard() {
     } else {
       Alert.alert(
         'Modelo CSV',
-        'No aplicativo m\u00f3vel, copie o conte\u00fado abaixo e salve como "modelo_manutcar.csv" no seu dispositivo:\n\n' + content,
+        'No aplicativo móvel, copie o conteúdo abaixo e salve como "modelo_manutcar.csv" no seu dispositivo:\n\n' + content,
         [
           { text: 'Copiar', onPress: () => {
             if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -872,8 +872,8 @@ export default function Dashboard() {
   const handleImportCsv = () => {
     if (!selectedVehicle) {
       Alert.alert(
-        'Nenhum ve\u00edculo selecionado',
-        'Cadastre e selecione um ve\u00edculo na aba Garagem antes de importar dados.',
+        'Nenhum veículo selecionado',
+        'Cadastre e selecione um veículo na aba Garagem antes de importar dados.',
         [{ text: 'OK' }]
       );
       return;
@@ -888,7 +888,7 @@ export default function Dashboard() {
         const file = (event.target as HTMLInputElement).files?.[0];
         if (file) {
           file.text().then(processCsvText).catch(() => {
-            Alert.alert('Erro', 'N\u00e3o foi poss\u00edvel ler o arquivo.');
+            Alert.alert('Erro', 'Não foi possível ler o arquivo.');
           });
         }
         document.body.removeChild(input);
@@ -924,8 +924,8 @@ export default function Dashboard() {
     
     if (result.validRows.length === 0) {
       Alert.alert(
-        'Nenhum dado v\u00e1lido',
-        result.errors.slice(0, 5).join('\n') || 'O arquivo n\u00e3o cont\u00e9m linhas v\u00e1lidas para importa\u00e7\u00e3o.',
+        'Nenhum dado válido',
+        result.errors.slice(0, 5).join('\n') || 'O arquivo não contém linhas válidas para importação.',
         [{ text: 'OK' }]
       );
       return;
@@ -1014,7 +1014,7 @@ export default function Dashboard() {
 
       const errorCount = importResult.errors.length;
       Alert.alert(
-        'Importa\u00e7\u00e3o conclu\u00edda',
+        'Importação concluída',
         `${rows.length} registro${rows.length !== 1 ? 's' : ''} importado${rows.length !== 1 ? 's' : ''} com sucesso.${errorCount > 0 ? `\n${errorCount} linha${errorCount !== 1 ? 's' : ''} ignorada${errorCount !== 1 ? 's' : ''} com erro.` : ''}`,
         [{ text: 'OK' }]
       );
@@ -1031,7 +1031,7 @@ export default function Dashboard() {
       }
     } catch (error) {
       console.error('Erro ao importar CSV:', error);
-      Alert.alert('Erro', 'N\u00e3o foi poss\u00edvel importar os dados. Verifique o formato do arquivo.');
+      Alert.alert('Erro', 'Não foi possível importar os dados. Verifique o formato do arquivo.');
     } finally {
       setImporting(false);
       setPendingImportRows(null);
@@ -1056,7 +1056,7 @@ export default function Dashboard() {
     // If there's a recent import batch, use it
     if (lastImportBatch && lastImportBatch.length > 0) {
       const confirmed = await confirmDelete(
-        `Tem certeza que deseja desfazer a \u00faltima importa\u00e7\u00e3o? ${lastImportBatch.length} registro${lastImportBatch.length !== 1 ? 's' : ''} ser\u00e1${lastImportBatch.length !== 1 ? 'o' : ''} removido${lastImportBatch.length !== 1 ? 's' : ''}.`
+        `Tem certeza que deseja desfazer a última importação? ${lastImportBatch.length} registro${lastImportBatch.length !== 1 ? 's' : ''} será${lastImportBatch.length !== 1 ? 'o' : ''} removido${lastImportBatch.length !== 1 ? 's' : ''}.`
       );
       if (!confirmed) return;
 
@@ -1078,10 +1078,10 @@ export default function Dashboard() {
           await syncNow();
         }
 
-        Alert.alert('Importa\u00e7\u00e3o desfeita', 'Os registros importados foram removidos com sucesso.');
+        Alert.alert('Importação desfeita', 'Os registros importados foram removidos com sucesso.');
       } catch (error) {
-        console.error('Erro ao desfazer importa\u00e7\u00e3o:', error);
-        Alert.alert('Erro', 'N\u00e3o foi poss\u00edvel desfazer a importa\u00e7\u00e3o. Tente novamente.');
+        console.error('Erro ao desfazer importação:', error);
+        Alert.alert('Erro', 'Não foi possível desfazer a importação. Tente novamente.');
       }
       return;
     }
@@ -1115,11 +1115,11 @@ export default function Dashboard() {
 
       const candidates: Array<{ record: any; type: string; table: string }> = [];
       if (latestFuel.length > 0) candidates.push({ record: latestFuel[0], type: 'Abastecimento', table: 'fuel_records' });
-      if (latestMaintenance.length > 0) candidates.push({ record: latestMaintenance[0], type: 'Manuten\u00e7\u00e3o', table: 'maintenance_records' });
+      if (latestMaintenance.length > 0) candidates.push({ record: latestMaintenance[0], type: 'Manutenção', table: 'maintenance_records' });
       if (latestEarning.length > 0) candidates.push({ record: latestEarning[0], type: 'Ganho', table: 'daily_earnings' });
 
       if (candidates.length === 0) {
-        Alert.alert('Nada para desfazer', 'N\u00e3o h\u00e1 registros para este ve\u00edculo.');
+        Alert.alert('Nada para desfazer', 'Não há registros para este veículo.');
         return;
       }
 
@@ -1137,13 +1137,13 @@ export default function Dashboard() {
       let detailMessage = '';
       if (type === 'Abastecimento') {
         detailMessage = `${type} de ${formatCurrency(record.totalCost || 0)} em ${new Date(record.date).toLocaleDateString('pt-BR')}`;
-      } else if (type === 'Manuten\u00e7\u00e3o') {
+      } else if (type === 'Manutenção') {
         detailMessage = `${type} de ${formatCurrency(record.cost || 0)} em ${new Date(record.date).toLocaleDateString('pt-BR')}`;
       } else if (type === 'Ganho') {
         detailMessage = `${type} de ${formatCurrency(record.amount || 0)} em ${new Date(record.date).toLocaleDateString('pt-BR')}`;
       }
 
-      const confirmed = await confirmDelete(`Desfazer o \u00faltimo registro?\n\n${detailMessage}`);
+      const confirmed = await confirmDelete(`Desfazer o último registro?\n\n${detailMessage}`);
       if (!confirmed) return;
 
       await database.write(async () => {
@@ -1156,10 +1156,10 @@ export default function Dashboard() {
         await syncNow();
       }
 
-      Alert.alert('Registro removido', 'O \u00faltimo registro foi desfeito com sucesso.');
+      Alert.alert('Registro removido', 'O último registro foi desfeito com sucesso.');
     } catch (error) {
-      console.error('Erro ao desfazer \u00faltimo registro:', error);
-      Alert.alert('Erro', 'N\u00e3o foi poss\u00edvel desfazer o \u00faltimo registro. Tente novamente.');
+      console.error('Erro ao desfazer último registro:', error);
+      Alert.alert('Erro', 'Não foi possível desfazer o último registro. Tente novamente.');
     }
   };
 
@@ -1182,7 +1182,7 @@ export default function Dashboard() {
       setEarningsList(prev => prev.filter(e => e.id !== earning.id));
     } catch (error) {
       console.error('Erro ao excluir ganho:', error);
-      Alert.alert('Erro', 'N\u00e3o foi poss\u00edvel excluir o ganho. Tente novamente.');
+      Alert.alert('Erro', 'Não foi possível excluir o ganho. Tente novamente.');
     }
   };
 
@@ -1200,7 +1200,7 @@ export default function Dashboard() {
     if (!referralData?.code) return;
 
     const shareUrl = `https://manutcarv3.vercel.app?ref=${referralData.code}`;
-    const message = `Controle seus abastecimentos, manutencoes e lucro real na rua com o ManutCar! Cadastre-se pelo meu link: ${shareUrl}`;
+    const message = `Controle seus abastecimentos, manutenções e lucro real na rua com o ManutCar! Cadastre-se pelo meu link: ${shareUrl}`;
 
     try {
       await Share.share({ message, url: shareUrl });
@@ -1209,11 +1209,11 @@ export default function Dashboard() {
       try {
         if (typeof navigator !== 'undefined' && navigator.clipboard) {
           await navigator.clipboard.writeText(shareUrl);
-          Alert.alert('Link copiado!', 'Envie o link de indicacao para seu amigo motorista.');
+          Alert.alert('Link copiado!', 'Envie o link de indicação para seu amigo motorista.');
         }
       } catch (clipboardError) {
         console.warn('Failed to copy to clipboard:', clipboardError);
-        Alert.alert('Erro', 'N\u00e3o foi poss\u00edvel compartilhar ou copiar o link.');
+        Alert.alert('Erro', 'Não foi possível compartilhar ou copiar o link.');
       }
     }
   };
@@ -1223,14 +1223,14 @@ export default function Dashboard() {
   // Advanced Reports handlers
   const handleGenerateAdvancedReport = async (format: 'pdf' | 'csv') => {
     if (!selectedVehicle) {
-      Alert.alert('Nenhum ve\u00edculo selecionado', 'Selecione um ve\u00edculo na aba Garagem para gerar o relat\u00f3rio.');
+      Alert.alert('Nenhum veículo selecionado', 'Selecione um veículo na aba Garagem para gerar o relatório.');
       return;
     }
 
     if (!isProActive) {
       Alert.alert(
         'Recurso exclusivo do Plano Pro!',
-        'Indique um amigo abaixo e ganhe 30 dias gr\u00e1tis.',
+        'Indique um amigo abaixo e ganhe 30 dias grátis.',
         [{ text: 'OK' }]
       );
       // Scroll to referral card
@@ -1305,14 +1305,14 @@ export default function Dashboard() {
         await exportAdvancedReportCsv(input);
       }
     } catch (error) {
-      console.error('Erro ao gerar relat\u00f3rio avan\u00e7ado:', error);
-      Alert.alert('Erro', 'N\u00e3o foi poss\u00edvel gerar o relat\u00f3rio. Tente novamente.');
+      console.error('Erro ao gerar relatório avançado:', error);
+      Alert.alert('Erro', 'Não foi possível gerar o relatório. Tente novamente.');
     } finally {
       setIsGeneratingReport(false);
     }
   };
 
-  // \u2014\u2014 Early return BELOW all hooks \u2014\u2014
+  // — Early return BELOW all hooks —
   if (!user) {
     return (
       <View className="flex-1 bg-background items-center justify-center">
@@ -1367,12 +1367,12 @@ export default function Dashboard() {
       {vehiclesList.length === 0 ? (
         <View className="m-4 p-6 bg-surface rounded-xl border border-border items-center">
           <Ionicons name="car-outline" size={48} color="#9CA3AF" className="mb-3" />
-          <Text className="text-lg font-semibold text-text text-center mb-2">Nenhum ve\u00edculo cadastrado</Text>
+          <Text className="text-lg font-semibold text-text text-center mb-2">Nenhum veículo cadastrado</Text>
           <Text className="text-textSecondary text-center mb-4">
-            Cadastre seu primeiro ve\u00edculo na aba Garagem para come\u00e7ar a acompanhar gastos, manuten\u00e7\u00f5es e ganhos.
+            Cadastre seu primeiro veículo na aba Garagem para começar a acompanhar gastos, manutenções e ganhos.
           </Text>
           <TouchableOpacity onPress={handleAddVehicle} className="bg-primary px-6 py-2 rounded-lg">
-            <Text className="text-white font-semibold">Cadastrar Ve\u00edculo</Text>
+            <Text className="text-white font-semibold">Cadastrar Veículo</Text>
           </TouchableOpacity>
         </View>
       ) : (
@@ -1412,7 +1412,7 @@ export default function Dashboard() {
                   <View className="bg-surface rounded-xl border border-border overflow-hidden">
                     <View className="px-4 py-3 border-b border-border flex-row items-center gap-2 bg-amber-50">
                       <Ionicons name="alert-circle-outline" size={22} color="#F59E0B" />
-                      <Text className="text-lg font-semibold text-amber-900">Alertas de Manuten\u00e7\u00e3o e Documentos</Text>
+                      <Text className="text-lg font-semibold text-amber-900">Alertas de Manutenção e Documentos</Text>
                     </View>
                     <View className="divide-y divide-border">
                       {maintenanceAlerts.map((alert, index) => (
@@ -1432,7 +1432,7 @@ export default function Dashboard() {
                               {alert.isCriticalDocument && (
                                 <View className="flex-row items-center gap-1 bg-red-50 border border-red-200 px-2 py-0.5 rounded">
                                   <Ionicons name="shield-outline" size={12} color="#DC2626" />
-                                  <Text className="text-xs font-semibold text-red-700">CR\u00cdTICO</Text>
+                                  <Text className="text-xs font-semibold text-red-700">CRÍTICO</Text>
                                 </View>
                               )}
                               {alert.description && !alert.isCriticalDocument && (
@@ -1448,7 +1448,7 @@ export default function Dashboard() {
                           <View className={`px-2 py-1 rounded-full text-xs font-semibold ${
                             alert.status === 'urgent' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'
                           }`}>
-                            {alert.status === 'urgent' ? 'Urgente' : 'Aten\u00e7\u00e3o'}
+                            {alert.status === 'urgent' ? 'Urgente' : 'Atenção'}
                           </View>
                         </View>
                       ))}
@@ -1460,7 +1460,7 @@ export default function Dashboard() {
                       <Ionicons name="checkmark-circle-outline" size={24} color="#059669" />
                     </View>
                     <View className="flex-1">
-                      <Text className="font-medium text-emerald-900">Manuten\u00e7\u00f5es e documentos em dia</Text>
+                      <Text className="font-medium text-emerald-900">Manutenções e documentos em dia</Text>
                       <Text className="text-sm text-emerald-700 mt-0.5">Nenhum alerta pendente no momento</Text>
                     </View>
                   </View>
@@ -1470,11 +1470,11 @@ export default function Dashboard() {
               <View className="m-4 p-4 bg-gradient-to-r from-emerald-50 to-teal-50 rounded-xl border border-emerald-200">
                 <Text className="text-lg font-semibold text-emerald-900 mb-3 flex-row items-center gap-2">
                   <Ionicons name="cash-outline" size={22} color="#059669" />
-                  Lucro L\u00edquido Real
+                  Lucro Líquido Real
                 </Text>
 
                 <View className="mb-4 p-3 bg-white rounded-lg border border-emerald-100">
-                  <Text className="text-xs font-medium text-emerald-700 uppercase tracking-wider mb-2 text-center">M\u00eas Atual</Text>
+                  <Text className="text-xs font-medium text-emerald-700 uppercase tracking-wider mb-2 text-center">Mês Atual</Text>
                   <View className="flex-row items-stretch justify-between">
                     <View className="flex-1 items-center justify-center px-1 border-r border-slate-200">
                       <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Ganhos</Text>
@@ -1485,7 +1485,7 @@ export default function Dashboard() {
                       <Text className="text-base font-bold text-red-600 text-center mt-1">{formatCurrency(currentMonthProfit.spending)}</Text>
                     </View>
                     <View className="flex-1 items-center justify-center px-1">
-                      <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Lucro L\u00edquido</Text>
+                      <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Lucro Líquido</Text>
                       <Text className={`text-base font-bold text-center mt-1 ${currentMonthProfit.netProfit >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
                         {currentMonthProfit.netProfit >= 0 ? '+' : ''}{formatCurrency(currentMonthProfit.netProfit)}
                       </Text>
@@ -1498,9 +1498,9 @@ export default function Dashboard() {
                         <View>
                           <Text className="text-xs text-emerald-700 font-medium">Reserva Sugerida do Carro</Text>
                           <Text className="text-sm text-emerald-900">
-                            {formatNumber(currentMonthProfit.kmDriven)} km \u00d7 R$ {currentMonthProfit.reservePerKm.toFixed(2).replace('.', ',')}/km
+                            {formatNumber(currentMonthProfit.kmDriven)} km × R$ {currentMonthProfit.reservePerKm.toFixed(2).replace('.', ',')}/km
                           </Text>
-                          <Text className="text-xs text-emerald-600 mt-0.5">(j\u00e1 descontada do lucro)</Text>
+                          <Text className="text-xs text-emerald-600 mt-0.5">(já descontada do lucro)</Text>
                         </View>
                       </View>
                       <Text className="text-lg font-bold text-emerald-700">{formatCurrency(currentMonthProfit.suggestedReserve)}</Text>
@@ -1509,7 +1509,7 @@ export default function Dashboard() {
                 </View>
 
                 <View className="p-3 bg-white rounded-lg border border-teal-100">
-                  <Text className="text-xs font-medium text-teal-700 uppercase tracking-wider mb-2 text-center">Total (Todo Per\u00edodo)</Text>
+                  <Text className="text-xs font-medium text-teal-700 uppercase tracking-wider mb-2 text-center">Total (Todo Período)</Text>
                   <View className="flex-row items-stretch justify-between">
                     <View className="flex-1 items-center justify-center px-1 border-r border-slate-200">
                       <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Ganhos</Text>
@@ -1520,7 +1520,7 @@ export default function Dashboard() {
                       <Text className="text-base font-bold text-red-600 text-center mt-1">{formatCurrency(totalProfit.spending)}</Text>
                     </View>
                     <View className="flex-1 items-center justify-center px-1">
-                      <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Lucro L\u00edquido</Text>
+                      <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Lucro Líquido</Text>
                       <Text className={`text-base font-bold text-center mt-1 ${totalProfit.netProfit >= 0 ? 'text-teal-600' : 'text-red-500'}`}>
                         {totalProfit.netProfit >= 0 ? '+' : ''}{formatCurrency(totalProfit.netProfit)}
                       </Text>
@@ -1533,9 +1533,9 @@ export default function Dashboard() {
                         <View>
                           <Text className="text-xs text-teal-700 font-medium">Reserva Sugerida do Carro</Text>
                           <Text className="text-sm text-teal-900">
-                            {formatNumber(totalProfit.kmDriven)} km \u00d7 R$ {totalProfit.reservePerKm.toFixed(2).replace('.', ',')}/km
+                            {formatNumber(totalProfit.kmDriven)} km × R$ {totalProfit.reservePerKm.toFixed(2).replace('.', ',')}/km
                           </Text>
-                          <Text className="text-xs text-teal-600 mt-0.5">(j\u00e1 descontada do lucro)</Text>
+                          <Text className="text-xs text-teal-600 mt-0.5">(já descontada do lucro)</Text>
                         </View>
                       </View>
                       <Text className="text-lg font-bold text-teal-700">{formatCurrency(totalProfit.suggestedReserve)}</Text>
@@ -1581,7 +1581,7 @@ export default function Dashboard() {
                       ))}
                     </View>
                     <View className="flex-row items-center justify-between text-xs w-full px-2">
-                      <Text className="text-slate-300">TCO Cat\u00e1logo: R$ {tcoData.catalogTco.toFixed(2).replace('.', ',')}/km</Text>
+                      <Text className="text-slate-300">TCO Catálogo: R$ {tcoData.catalogTco.toFixed(2).replace('.', ',')}/km</Text>
                       <Text className="text-slate-300">
                         {tcoData.realTco !== null
                           ? `TCO Real: R$ ${tcoData.realTco.toFixed(2).replace('.', ',')}/km`
@@ -1594,7 +1594,7 @@ export default function Dashboard() {
 
               <View className="px-4 pb-4 grid grid-cols-2 gap-3">
                 <View className="bg-surface p-4 rounded-xl border border-border items-center">
-                  <Text className="text-sm text-textSecondary mb-1 text-center">Gasto no M\u00eas Atual</Text>
+                  <Text className="text-sm text-textSecondary mb-1 text-center">Gasto no Mês Atual</Text>
                   <Text className="text-2xl font-bold text-text text-center">{formatCurrency(currentMonthSpending)}</Text>
                 </View>
 
@@ -1606,7 +1606,7 @@ export default function Dashboard() {
                 </View>
 
                 <View className="bg-surface p-4 rounded-xl border border-border items-center">
-                  <Text className="text-sm text-textSecondary mb-1 text-center">Consumo M\u00e9dio</Text>
+                  <Text className="text-sm text-textSecondary mb-1 text-center">Consumo Médio</Text>
                   <View className="space-y-1 items-center">
                     {consumptionByType.liquid !== null && (
                       <Text className="text-lg font-semibold text-text text-center">
@@ -1615,7 +1615,7 @@ export default function Dashboard() {
                     )}
                     {consumptionByType.gnv !== null && (
                       <Text className="text-lg font-semibold text-text text-center">
-                        {formatConsumption(consumptionByType.gnv)} km/m\u00b3
+                        {formatConsumption(consumptionByType.gnv)} km/m³
                       </Text>
                     )}
                     {consumptionByType.electric !== null && (
@@ -1632,12 +1632,12 @@ export default function Dashboard() {
                 </View>
 
                 <View className="bg-surface p-4 rounded-xl border border-border items-center">
-                  <Text className="text-sm text-textSecondary mb-1 text-center">Pr\u00f3xima Manuten\u00e7\u00e3o</Text>
+                  <Text className="text-sm text-textSecondary mb-1 text-center">Próxima Manutenção</Text>
                   {nextMaintenance ? (
                     <Text className="text-lg font-semibold text-text text-center">
                       {nextMaintenance.kmDiff >= 0
                         ? `Faltam ${formatNumber(nextMaintenance.kmDiff)} km`
-                        : `Vencida h\u00e1 ${formatNumber(Math.abs(nextMaintenance.kmDiff))} km`}
+                        : `Vencida há ${formatNumber(Math.abs(nextMaintenance.kmDiff))} km`}
                     </Text>
                   ) : (
                     <Text className="text-lg font-semibold text-textSecondary text-center">--</Text>
@@ -1646,12 +1646,12 @@ export default function Dashboard() {
               </View>
 
               <View className="px-4 pb-6">
-                <Text className="text-lg font-semibold text-text mb-3 text-center">Comparativo de Gastos (M\u00eas Atual)</Text>
+                <Text className="text-lg font-semibold text-text mb-3 text-center">Comparativo de Gastos (Mês Atual)</Text>
                 <View className="bg-surface p-4 rounded-xl border border-border">
                   {chartData.fuel + chartData.maintenance === 0 ? (
                     <View className="items-center py-8">
                       <Ionicons name="bar-chart-outline" size={48} color="#9CA3AF" className="mb-3" />
-                      <Text className="text-textSecondary text-center">Nenhum gasto neste m\u00eas</Text>
+                      <Text className="text-textSecondary text-center">Nenhum gasto neste mês</Text>
                     </View>
                   ) : (
                     <View className="space-y-4">
@@ -1672,7 +1672,7 @@ export default function Dashboard() {
 
                       <View>
                         <View className="flex-row justify-between mb-1">
-                          <Text className="text-sm font-medium text-text">Manuten\u00e7\u00e3o</Text>
+                          <Text className="text-sm font-medium text-text">Manutenção</Text>
                           <Text className="text-sm font-semibold text-text">
                             {formatCurrency(chartData.maintenance)} ({chartData.maintenancePct.toFixed(0)}%)
                           </Text>
@@ -1692,7 +1692,7 @@ export default function Dashboard() {
               {/* Daily Earnings List */}
               <View className="px-4 pb-4">
                 <View className="flex-row items-center justify-between mb-3">
-                  <Text className="text-lg font-semibold text-text">Ganhos Di\u00e1rios</Text>
+                  <Text className="text-lg font-semibold text-text">Ganhos Diários</Text>
                   <TouchableOpacity
                     onPress={() => setShowEarningsList(!showEarningsList)}
                     className="flex-row items-center gap-1 text-sm text-primary"
@@ -1734,7 +1734,7 @@ export default function Dashboard() {
                 {showEarningsList && earningsList.length === 0 && (
                   <View className="bg-surface rounded-xl border border-border p-6 items-center">
                     <Ionicons name="cash-outline" size={32} color="#9CA3AF" className="mb-2" />
-                    <Text className="text-textSecondary text-center">Nenhum ganho cadastrado para este ve\u00edculo</Text>
+                    <Text className="text-textSecondary text-center">Nenhum ganho cadastrado para este veículo</Text>
                   </View>
                 )}
               </View>
@@ -1804,7 +1804,7 @@ export default function Dashboard() {
 
                 {(fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0 && earningsList.length === 0) && (
                   <Text className="text-xs text-textSecondary text-center mt-2">
-                    Nenhum lan\u00e7amento para exportar. Cadastre abastecimentos, manuten\u00e7\u00f5es ou ganhos.
+                    Nenhum lançamento para exportar. Cadastre abastecimentos, manutenções ou ganhos.
                   </Text>
                 )}
               </View>
@@ -1813,14 +1813,14 @@ export default function Dashboard() {
               <View className="mx-4 mb-6 p-4 bg-surface rounded-xl border border-border">
                 <View className="flex-row items-center justify-between mb-3">
                   <View className="flex-row items-center gap-2">
-                    <Text className="text-lg font-semibold text-text">Relat\u00f3rios Avan\u00e7ados (IR & TCO)</Text>
+                    <Text className="text-lg font-semibold text-text">Relatórios Avançados (IR & TCO)</Text>
                     <View className="bg-amber-500/20 border border-amber-400/60 rounded-full px-2 py-0.5">
                       <Text className="text-amber-400 text-xs font-bold tracking-wider">PRO</Text>
                     </View>
                   </View>
                 </View>
                 <Text className="text-sm text-textSecondary mb-4">
-                  Resumo financeiro para contador/IR, custo real/km e tarifa m\u00ednima recomendada.
+                  Resumo financeiro para contador/IR, custo real/km e tarifa mínima recomendada.
                 </Text>
 
                 {/* Period Toggle */}
@@ -1833,7 +1833,7 @@ export default function Dashboard() {
                         : 'bg-white border-slate-300 text-slate-800'
                     }`}
                   >
-                    <Text>M\u00eas Atual</Text>
+                    <Text>Mês Atual</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => setReportPeriod('all_time')}
@@ -1843,7 +1843,7 @@ export default function Dashboard() {
                         : 'bg-white border-slate-300 text-slate-800'
                     }`}
                   >
-                    <Text>Todo o Per\u00edodo</Text>
+                    <Text>Todo o Período</Text>
                   </TouchableOpacity>
                 </View>
 
@@ -1863,7 +1863,7 @@ export default function Dashboard() {
                       spin={isGeneratingReport}
                     />
                     <Text className={`font-medium ${isGeneratingReport ? 'text-textSecondary' : 'text-primary'}`}>
-                      {isGeneratingReport ? 'Gerando...' : 'Relat\u00f3rio PDF'}
+                      {isGeneratingReport ? 'Gerando...' : 'Relatório PDF'}
                     </Text>
                   </TouchableOpacity>
 
@@ -1908,7 +1908,7 @@ export default function Dashboard() {
                     </View>
                     <ScrollView className="flex-1 p-4">
                       <Text className="text-sm text-textSecondary mb-3">
-                        Cole o conte\u00fado do arquivo CSV abaixo. O formato esperado \u00e9 o mesmo do modelo.
+                        Cole o conteúdo do arquivo CSV abaixo. O formato esperado é o mesmo do modelo.
                       </Text>
                       <TextInput
                         multiline
@@ -1938,7 +1938,7 @@ export default function Dashboard() {
                             : 'bg-primary text-white'
                         }`}
                       >
-                        <Text>{importing ? 'Importando...' : 'Confirmar Importa\u00e7\u00e3o'}</Text>
+                        <Text>{importing ? 'Importando...' : 'Confirmar Importação'}</Text>
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -1954,7 +1954,7 @@ export default function Dashboard() {
               >
                 <View className="flex-1 bg-background">
                   <View className="p-4 border-b border-border flex-row items-center justify-between">
-                    <Text className="text-lg font-semibold text-text">Aten\u00e7\u00e3o: Quilometragem Divergente</Text>
+                    <Text className="text-lg font-semibold text-text">Atenção: Quilometragem Divergente</Text>
                     <TouchableOpacity onPress={handleCancelImport}>
                       <Ionicons name="close-outline" size={28} color="#6B7280" />
                     </TouchableOpacity>
@@ -1964,15 +1964,15 @@ export default function Dashboard() {
                       <View className="flex-row items-start gap-3">
                         <Ionicons name="alert-circle-outline" size={28} color="#F59E0B" />
                         <View className="flex-1">
-                          <Text className="text-lg font-semibold text-amber-900 mb-2">Quilometragem incompat\u00edvel detectada</Text>
+                          <Text className="text-lg font-semibold text-amber-900 mb-2">Quilometragem incompatível detectada</Text>
                           <Text className="text-amber-800 mb-3">
-                            Um ou mais registros do CSV possuem quilometragem que difere em mais de <strong>10.000 km</strong> da quilometragem atual do ve\u00edculo ({formatNumber(selectedVehicle?.currentOdometer || 0)} km).
+                            Um ou mais registros do CSV possuem quilometragem que difere em mais de <strong>10.000 km</strong> da quilometragem atual do veículo ({formatNumber(selectedVehicle?.currentOdometer || 0)} km).
                           </Text>
                           <Text className="text-amber-800 mb-3">
-                            Importar esses dados <strong>distorcer\u00e1 os c\u00e1lculos de consumo, custo por km e TCO</strong>, pois o sistema usa a diferen\u00e7a entre od\u00f4metros para calcular dist\u00e2ncias percorridas.
+                            Importar esses dados <strong>distorcerá os cálculos de consumo, custo por km e TCO</strong>, pois o sistema usa a diferença entre odômetros para calcular distâncias percorridas.
                           </Text>
                           <Text className="text-amber-800">
-                            Deseja prosseguir mesmo assim? Recomendamos cancelar e ajustar o CSV com quilometragens pr\u00f3ximas \u00e0 realidade do ve\u00edculo.
+                            Deseja prosseguir mesmo assim? Recomendamos cancelar e ajustar o CSV com quilometragens próximas à realidade do veículo.
                           </Text>
                         </View>
                       </View>
@@ -1987,7 +1987,7 @@ export default function Dashboard() {
                           if (diff > 10000) {
                             return (
                               <View key={index} className="text-xs text-red-700 mb-1 font-mono">
-                                Linha {index + 1}: {row.type} - {formatNumber(row.odometer)} km (diferen\u00e7a: {formatNumber(diff)} km)
+                                Linha {index + 1}: {row.type} - {formatNumber(row.odometer)} km (diferença: {formatNumber(diff)} km)
                               </View>
                             );
                           }
@@ -2001,7 +2001,7 @@ export default function Dashboard() {
                       onPress={handleCancelImport}
                       className="flex-1 py-3 rounded-lg items-center justify-center font-semibold border border-slate-300 bg-white text-slate-700"
                     >
-                      <Text>Cancelar Importa\u00e7\u00e3o</Text>
+                      <Text>Cancelar Importação</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={handleConfirmImportDespiteMismatch}
@@ -2025,7 +2025,7 @@ export default function Dashboard() {
             <Text className="text-lg font-semibold text-text text-center">Indique e Ganhe Plano Pro</Text>
           </View>
           <Text className="text-sm text-textSecondary text-center mt-1 mb-4">
-            A cada motorista ativo indicado, voce ganha 1 mes gratis de Plano Pro.
+            A cada motorista ativo indicado, você ganha 1 mês grátis de Plano Pro.
           </Text>
           <Image
             source={{
@@ -2034,7 +2034,7 @@ export default function Dashboard() {
             className="w-36 h-36 rounded-lg bg-white mb-3"
           />
           <View className="w-full items-center mb-3">
-            <Text className="text-sm text-textSecondary">Seu codigo:</Text>
+            <Text className="text-sm text-textSecondary">Seu código:</Text>
             <Text className="text-xl font-bold text-text font-mono">{referralData.code}</Text>
           </View>
           <View className="w-full items-center mb-4">
@@ -2044,7 +2044,7 @@ export default function Dashboard() {
             <View className="w-full items-center mb-4">
               <View className="bg-emerald-50 border border-emerald-200 rounded-full px-3 py-1">
                 <Text className="text-sm font-medium text-emerald-700">
-                  Plano Pro ativo at\u00e9 {new Date(referralData.proUntil).toLocaleDateString('pt-BR')}
+                  Plano Pro ativo até {new Date(referralData.proUntil).toLocaleDateString('pt-BR')}
                 </Text>
               </View>
             </View>
@@ -2054,7 +2054,7 @@ export default function Dashboard() {
             className="w-full mt-4 py-3 rounded-xl bg-primary flex-row items-center justify-center gap-2"
           >
             <Ionicons name="share-social-outline" size={22} color="white" />
-            <Text className="text-white font-semibold">Compartilhar Link de Indicacao</Text>
+            <Text className="text-white font-semibold">Compartilhar Link de Indicação</Text>
           </TouchableOpacity>
         </View>
       )}
