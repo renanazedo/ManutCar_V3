@@ -165,12 +165,10 @@ Deno.serve(async (req) => {
       });
     }
 
-    const token = authHeader.slice(7);
-    const supabaseUser = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      global: { headers: { Authorization: `Bearer ${token}` } },
-    });
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    const supabaseUser = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-    const { data: { user }, error: userError } = await supabaseUser.auth.getUser();
+    const { data: { user }, error: userError } = await supabaseUser.auth.getUser(token);
     if (userError || !user) {
       return new Response(JSON.stringify({ error: 'Invalid or expired token' }), {
         status: 401,
