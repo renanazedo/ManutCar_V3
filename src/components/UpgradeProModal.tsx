@@ -51,15 +51,22 @@ export function UpgradeProModal({ visible, onClose, initialReason }: UpgradeProM
     setError(null);
 
     try {
-      const { data: { session } } = await supabase.auth.getSession();
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
 
-      if (!session) {
-        Alert.alert('Erro', 'Você precisa estar logado para assinar. Faça login e tente novamente.');
+      if (sessionError || !session?.access_token) {
+        Alert.alert(
+          'Sessão expirada',
+          'Por favor, faça login novamente para continuar.',
+          [{ text: 'OK' }]
+        );
         setLoading(false);
         return;
       }
 
       const { data, error: invokeError } = await supabase.functions.invoke('create-checkout', {
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
         body: {
           plan: PLANS[selectedPlan].stripePlan,
           method,
@@ -68,7 +75,22 @@ export function UpgradeProModal({ visible, onClose, initialReason }: UpgradeProM
       });
 
       if (invokeError) {
-        throw new Error(invokeError.message || 'Erro ao criar checkout');
+        let errorMessage = invokeError.message || 'Erro ao criar checkout';
+        
+        if (typeof invokeError.context?.json === 'function') {
+          try {
+            const errorBody = await invokeError.context.json();
+            if (errorBody?.error) {
+              errorMessage = errorBody.error;
+            } else if (errorBody?.message) {
+              errorMessage = errorBody.message;
+            }
+          } catch {
+            // Ignora erro de parsing, usa mensagem original
+          }
+        }
+        
+        throw new Error(errorMessage);
       }
 
       if (!data?.url) {
