@@ -166,10 +166,11 @@ Deno.serve(async (req) => {
     }
 
     const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-    const supabaseUser = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
-    const { data: { user }, error: userError } = await supabaseUser.auth.getUser(token);
+    const { data: { user }, error: userError } = await supabaseAdmin.auth.getUser(token);
     if (userError || !user) {
+      console.error("Auth getUser failed:", userError?.message);
       return new Response(JSON.stringify({ error: 'Invalid or expired token' }), {
         status: 401,
         headers: corsHeaders(),
@@ -196,7 +197,6 @@ Deno.serve(async (req) => {
     const sanitizedReturnUrl = returnUrl && returnUrl.startsWith('http') ? returnUrl : APP_BASE_URL;
     const { priceId, mode, days } = getPriceId(plan, method);
 
-    const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
     const customerId = await getOrCreateStripeCustomer(user.id, user.email, supabaseAdmin);
     const sessionUrl = await createCheckoutSession(
       customerId,
