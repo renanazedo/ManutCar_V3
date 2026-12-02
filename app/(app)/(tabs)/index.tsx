@@ -1273,7 +1273,7 @@ export default function Dashboard() {
           pricePerLiter: r.pricePerLiter,
           totalCost: r.totalCost,
           fuelType: r.fuelType,
-          stationName: r.stationName,
+          stationName: r.stationName ?? undefined,
           deletedAt: r.deletedAt,
         })),
         maintenances: maintenanceRecordsList.map(r => ({
