@@ -49,6 +49,17 @@ function getPriceId(plan: 'monthly' | 'annual', method: 'card' | 'pix'): { price
   return { priceId: STRIPE_PRICE_ANNUAL_PIX, mode: 'payment', days: 365 };
 }
 
+function decodeJwtPayload(token: string): { iss?: string; exp?: number } | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const payload = JSON.parse(atob(parts[1]));
+    return { iss: payload.iss, exp: payload.exp };
+  } catch {
+    return null;
+  }
+}
+
 async function getOrCreateStripeCustomer(userId: string, email: string | undefined, supabaseAdmin: ReturnType<typeof createClient>): Promise<string> {
   const { data: profile } = await supabaseAdmin
     .from('profiles')
@@ -166,12 +177,22 @@ Deno.serve(async (req) => {
     }
 
     const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-    const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+    const decoded = decodeJwtPayload(token);
 
-    const { data: { user }, error: userError } = await supabaseAdmin.auth.getUser(token);
+    const authClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    const { data: { user }, error: userError } = await authClient.auth.getUser(token);
+
     if (userError || !user) {
-      console.error("Auth getUser failed:", userError?.message);
-      return new Response(JSON.stringify({ error: 'Invalid or expired token' }), {
+      console.error('Auth failed:', {
+        message: userError?.message,
+        status: userError?.status,
+        tokenIss: decoded?.iss,
+        expectedUrl: SUPABASE_URL,
+      });
+      return new Response(JSON.stringify({ error: `Token invalido: ${userError?.message || 'sessao expirada'}` }), {
         status: 401,
         headers: corsHeaders(),
       });
@@ -197,6 +218,7 @@ Deno.serve(async (req) => {
     const sanitizedReturnUrl = returnUrl && returnUrl.startsWith('http') ? returnUrl : APP_BASE_URL;
     const { priceId, mode, days } = getPriceId(plan, method);
 
+    const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
     const customerId = await getOrCreateStripeCustomer(user.id, user.email, supabaseAdmin);
     const sessionUrl = await createCheckoutSession(
       customerId,
