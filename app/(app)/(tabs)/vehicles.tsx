@@ -1,10 +1,10 @@
-import { View, Text, TouchableOpacity, TextInput, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator, FlatList, Modal, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator, FlatList, Modal, Alert, AppState } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Vehicle from '@/database/models/Vehicle';
 import FuelRecord from '@/database/models/FuelRecord';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
@@ -14,6 +14,7 @@ import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeBras
 import { useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { UpgradeProModal } from '@/components/UpgradeProModal';
 
 export default function Vehicles() {
   const database = useDatabase();
@@ -48,6 +49,10 @@ export default function Vehicles() {
   // Freemium / Pro plan state
   const [proUntil, setProUntil] = useState<string | null>(null);
   const [planReady, setPlanReady] = useState(false);
+
+  // UpgradeProModal state
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [upgradeInitialReason, setUpgradeInitialReason] = useState<string | undefined>(undefined);
 
   const scrollRef = useRef<ScrollView>(null);
 
@@ -167,56 +172,56 @@ export default function Vehicles() {
   }, [isProActive, vehicles.length]);
 
   // Load referral / Pro data from cache and Supabase
-  useEffect(() => {
+  const loadPlanData = useCallback(async () => {
     if (!user?.id) {
       setProUntil(null);
       setPlanReady(true);
       return;
     }
 
-    const loadPlanData = async () => {
-      let cached: { proUntil: string | null } | null = null;
-      try {
-        const stored = await AsyncStorage.getItem(`@manutcar_referral_${user.id}`);
-        if (stored) {
-          cached = JSON.parse(stored);
-          if (cached && typeof cached.proUntil === 'string') {
-            setProUntil(cached.proUntil);
-          }
+    let cached: { proUntil: string | null } | null = null;
+    try {
+      const stored = await AsyncStorage.getItem(`@manutcar_referral_${user.id}`);
+      if (stored) {
+        cached = JSON.parse(stored);
+        if (cached && typeof cached.proUntil === 'string') {
+          setProUntil(cached.proUntil);
         }
-      } catch (error) {
-        console.warn('Failed to load referral cache:', error);
       }
+    } catch (error) {
+      console.warn('Failed to load referral cache:', error);
+    }
 
-      if (!isOnline) {
-        setPlanReady(true);
-        return;
-      }
+    if (!isOnline) {
+      setPlanReady(true);
+      return;
+    }
 
-      try {
-        const { data, error } = await supabase.rpc('get_my_referral_summary');
-        if (!error) {
-          const row = Array.isArray(data) ? data[0] : data;
-          const freshUntil = row?.pro_until && typeof row.pro_until === 'string' ? row.pro_until : null;
-          setProUntil(freshUntil);
-          try {
-            await AsyncStorage.setItem(
-              `@manutcar_referral_${user.id}`,
-              JSON.stringify({ ...(cached || {}), proUntil: freshUntil })
-            );
-          } catch (e) {
-            console.warn('Failed to save referral cache:', e);
-          }
+    try {
+      const { data, error } = await supabase.rpc('get_my_referral_summary');
+      if (!error) {
+        const row = Array.isArray(data) ? data[0] : data;
+        const freshUntil = row?.pro_until && typeof row.pro_until === 'string' ? row.pro_until : null;
+        setProUntil(freshUntil);
+        try {
+          await AsyncStorage.setItem(
+            `@manutcar_referral_${user.id}`,
+            JSON.stringify({ ...(cached || {}), proUntil: freshUntil })
+          );
+        } catch (e) {
+          console.warn('Failed to save referral cache:', e);
         }
-      } catch (error) {
-        console.warn('Failed to fetch referral data:', error);
-      } finally {
-        setPlanReady(true);
       }
-    };
-
-    loadPlanData();
+    } catch (error) {
+      console.warn('Failed to fetch referral data:', error);
+    } finally {
+      setPlanReady(true);
+    }
   }, [user?.id, isOnline]);
+
+  useEffect(() => {
+    loadPlanData();
+  }, [loadPlanData]);
 
   // Load FIPE overrides
   useEffect(() => {
@@ -235,6 +240,37 @@ export default function Vehicles() {
     
     loadFipeOverrides();
   }, [vehicles, user?.id]);
+
+  // AppState and window focus listeners to refresh pro status after Stripe checkout
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const handleAppStateChange = (nextAppState: string) => {
+      if (nextAppState === 'active') {
+        loadPlanData();
+      }
+    };
+
+    const subscription = AppState.addEventListener('change', handleAppStateChange);
+
+    // Web visibility change listener
+    let visibilityHandler: (() => void) | null = null;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      visibilityHandler = () => {
+        if (!document.hidden) {
+          loadPlanData();
+        }
+      };
+      document.addEventListener('visibilitychange', visibilityHandler);
+    }
+
+    return () => {
+      subscription.remove();
+      if (visibilityHandler && typeof window !== 'undefined') {
+        document.removeEventListener('visibilitychange', visibilityHandler);
+      }
+    };
+  }, [user?.id, loadPlanData]);
 
   const resetForm = () => {
     setName('');
@@ -284,7 +320,9 @@ export default function Vehicles() {
   const handleAddVehiclePress = () => {
     if (!planReady) return;
     if (!canCreateVehicle) {
-      showFreeLimitAlert();
+      // Open UpgradeProModal with specific reason instead of dead-end alert
+      setUpgradeInitialReason('No Plano Gratis voce pode cadastrar 1 veiculo ativo. Assine o Plano Pro para gerenciar veiculos ilimitados.');
+      setShowUpgradeModal(true);
       return;
     }
     resetForm();
@@ -296,7 +334,8 @@ export default function Vehicles() {
     
     // Double-check freemium limit only for new vehicle creation
     if (!editingVehicle && (!planReady || !canCreateVehicle)) {
-      showFreeLimitAlert();
+      setUpgradeInitialReason('No Plano Gratis voce pode cadastrar 1 veiculo ativo. Assine o Plano Pro para gerenciar veiculos ilimitados.');
+      setShowUpgradeModal(true);
       return;
     }
 
@@ -1011,6 +1050,12 @@ export default function Vehicles() {
       </ScrollView>
       
       {renderEditFipeModal()}
+      
+      <UpgradeProModal
+        visible={showUpgradeModal}
+        onClose={() => setShowUpgradeModal(false)}
+        initialReason={upgradeInitialReason}
+      />
     </KeyboardAvoidingView>
   );
 }
