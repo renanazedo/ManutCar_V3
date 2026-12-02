@@ -1,5 +1,5 @@
 # Roadmap & Status de Desenvolvimento — ManutCar V3
-**Última atualização:** 01/12/2026 — 10:15
+**Última atualização:** 01/12/2026 — 21:46
 **Repositório:** `renanazedo/ManutCar_V3` (branch `main`)
 **Deploy Web/PWA:** `manutcarv3.vercel.app`
 **Princípio:** Cada fase entrega valor real no celular e no navegador (Offline-First), sem infraestrutura invisível e sem complexidade desnecessária.
@@ -49,19 +49,24 @@
 
 ---
 
-## 🚀 Fase 4 — Crescimento e Monetização: Sistema de Indicações QR Code + Padrinho (Próxima — Ativa 🔄)
-- [ ] **Tabela `profiles` no Supabase com RLS:** Campos `referral_code` (único), `referred_by` (FK para `profiles`), `pro_until` (timestamp expiração Plano Pro); acesso aberto a todos os usuários autenticados.
-- [ ] **Captura Silenciosa de `?ref=CODIGO` na Entrada do App:** Leitura via `expo-router` / `useLocalSearchParams` no `_layout` raiz; persistência no `profiles.referred_by` no primeiro login/cadastro; funciona via link compartilhado ou QR Code.
-- [ ] **Referral Card no Rodapé do Dashboard (`index.tsx`):**
-  - Link compartilhável `manutcarv3.vercel.app?ref=SEU_CODIGO`.
-  - QR Code gerado client-side (ex: `qrcode.react` leve) com o mesmo link.
-  - Contador de indicações válidas e lógica de recompensa: **1 mês grátis de Plano Pro por motorista ativo indicado** (ativo = ≥1 abastecimento ou ganho nos últimos 30 dias).
-  - Botão nativo de compartilhamento (`Share.share` / Web Share API).
-- [ ] **Análise de Código Existente para Integração (Em andamento):** Revisão de `earnings.tsx`, `fuel.tsx` e `exportCsv.ts` para identificar pontos de integração do sistema de indicações (exibição de status Pro, validação de limites de veículos, inclusão de `referral_code` no CSV).
+## 🚀 Fase 4 — Crescimento e Monetização: Sistema de Indicações QR Code + Padrinho (Concluída ✅ — 100% validada em produção)
+- [x] **Tabela `profiles` e Recompensa Automática no Supabase:**
+  - Tabela `public.profiles` com RLS (`referral_code` único de 6 caracteres, `referred_by`, `pro_until`) e bloqueio de `UPDATE` direto pelo cliente.
+  - Trigger `on_auth_user_created_profile` para geração automática do código no cadastro + RPC segura `claim_referral(p_code)` contra auto-indicação.
+  - Ledger idempotente `public.referral_rewards` com triggers em `vehicles` e `fuel_records` concedendo **+30 dias de Plano Pro** ao padrinho assim que o indicado sincroniza 1 veículo ativo + 1 abastecimento ativo.
+- [x] **Captura Silenciosa de `?ref=CODIGO` na Entrada do App (`app/_layout.tsx`):**
+  - Leitura automática via `useGlobalSearchParams` e fallback Web na montagem antes de redirecionamentos, persistência em `@manutcar_pending_ref` e vinculação automática pós-login.
+- [x] **Referral Card + QR Code no Rodapé do Dashboard (`app/(app)/(tabs)/index.tsx`):**
+  - Link compartilhável `manutcarv3.vercel.app?ref=SEU_CODIGO`, QR Code gerado sem dependências externas (`qrserver.com`), contador de indicações totais/ativas, data de validade do Plano Pro, botão nativo de compartilhamento e cache offline por usuário (`@manutcar_referral_${user.id}`).
+- [x] **Regra Freemium Offline-First na Tela de Veículos (`app/(app)/(tabs)/vehicles.tsx`):**
+  - Limite de 1 veículo ativo no Plano Grátis e veículos ilimitados quando `proUntil > agora` (usando cache local + atualização silenciosa online), mantendo edição e exclusão totalmente liberadas.
+- [x] **Identidade Visual Pro no Dashboard (`app/(app)/(tabs)/index.tsx`):**
+  - Pílula dourada `PRO` discreta no cabeçalho quando o Plano Pro está ativo, com rolagem suave até o card de validade e indicações no rodapé.
 
 ---
 
-## 📦 Fase 5 — Lançamento, Gamificação & Validação de Mercado (Futura)
-- [ ] **Gamificação & Árvore de Indicações (Etapa 2):** Liberação automática de meses grátis do Plano Pro ao atingir metas de motoristas ativos indicados + visualização da rede/árvore de padrinhos no Painel Admin.
-- [ ] **Monetização Freemium (Stripe / Webhooks):** Plano Grátis (1 veículo + indicações para desbloquear Pro) e Plano Pro (multi-veículos, relatórios avançados e sem anúncios).
-- [ ] **Beta Fechado & Lançamento Público:** Testes com 20–50 motoristas de aplicativo reais, métricas de retenção (WAU) e publicação nas lojas / divulgação orgânica.
+## 📦 Fase 5 — Lançamento, Monetização Direta & Recursos Pro (Próxima — Ativa 🔄)
+- [ ] **Checkout Direto Plano Pro (Stripe / Pix):** Assinatura mensal/anual com webhook atualizando `profiles.pro_until` automaticamente.
+- [ ] **Relatórios Avançados & TCO por Modelo:** Exportação em PDF/Excel para Imposto de Renda e análise comparativa de Custo Total por Quilômetro.
+- [ ] **Ganhos Uber e 99 via Encaminhamento de E-mail:** Importação automática dos resumos diários enviados pelos aplicativos sem exigir senha.
+- [ ] **Beta Fechado & Lançamento Público:** Testes com motoristas reais, métricas de retenção (WAU) e publicação / divulgação orgânica.
