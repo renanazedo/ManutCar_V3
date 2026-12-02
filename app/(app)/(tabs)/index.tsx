@@ -15,6 +15,7 @@ import {
   Linking,
   Image,
   Share,
+  AppState,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -32,6 +33,7 @@ import { parseManutCarCsv, getCsvTemplateContent, ParsedCsvRow, CsvImportResult 
 import { exportAdvancedReportPdf, exportAdvancedReportCsv, ReportPeriod } from '@/src/utils/advancedReport';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '@/lib/supabase';
+import { UpgradeProModal } from '@/src/components/UpgradeProModal';
 
 const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
 const FUEL_TYPES_GNV = ['GNV'];
@@ -254,6 +256,8 @@ export default function Dashboard() {
   const [referralData, setReferralData] = useState<{ code: string; total: number; active: number; proUntil: string | null } | null>(null);
   const [reportPeriod, setReportPeriod] = useState<ReportPeriod>('current_month');
   const [isGeneratingReport, setIsGeneratingReport] = useState(false);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [upgradeReason, setUpgradeReason] = useState('');
 
   // ScrollView ref for PRO badge navigation
   const scrollViewRef = useRef<ScrollView>(null);
@@ -677,55 +681,139 @@ export default function Dashboard() {
   };
 
   // Fetch referral data
-  useEffect(() => {
+  const fetchReferralData = useCallback(async () => {
     if (!user?.id) return;
 
-    const loadReferralData = async () => {
-      // Load from local cache first
+    // Load from local cache first
+    try {
+      const cached = await AsyncStorage.getItem(`@manutcar_referral_${user.id}`);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && parsed.code) {
+          setReferralData({
+            code: parsed.code,
+            total: Number(parsed.total || 0),
+            active: Number(parsed.active || 0),
+            proUntil: parsed.proUntil || null,
+          });
+        }
+      }
+    } catch (error) {
+      console.warn('Failed to load referral cache:', error);
+    }
+
+    // Fetch fresh data if online
+    if (isOnline) {
       try {
-        const cached = await AsyncStorage.getItem(`@manutcar_referral_${user.id}`);
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (parsed && parsed.code) {
-            setReferralData({
-              code: parsed.code,
-              total: Number(parsed.total || 0),
-              active: Number(parsed.active || 0),
-              proUntil: parsed.proUntil || null,
-            });
+        const { data, error } = await supabase.rpc('get_my_referral_summary');
+        if (!error && Array.isArray(data) && data.length > 0) {
+          const row = data[0];
+          const fresh = {
+            code: row.referral_code,
+            total: Number(row.total_referrals || 0),
+            active: Number(row.active_referrals || 0),
+            proUntil: row.pro_until || null,
+          };
+          setReferralData(fresh);
+          try {
+            await AsyncStorage.setItem(`@manutcar_referral_${user.id}`, JSON.stringify(fresh));
+          } catch (e) {
+            console.warn('Failed to save referral cache:', e);
           }
         }
       } catch (error) {
-        console.warn('Failed to load referral cache:', error);
+        console.warn('Failed to fetch referral data:', error);
       }
-
-      // Fetch fresh data if online
-      if (isOnline) {
-        try {
-          const { data, error } = await supabase.rpc('get_my_referral_summary');
-          if (!error && Array.isArray(data) && data.length > 0) {
-            const row = data[0];
-            const fresh = {
-              code: row.referral_code,
-              total: Number(row.total_referrals || 0),
-              active: Number(row.active_referrals || 0),
-              proUntil: row.pro_until || null,
-            };
-            setReferralData(fresh);
-            try {
-              await AsyncStorage.setItem(`@manutcar_referral_${user.id}`, JSON.stringify(fresh));
-            } catch (e) {
-              console.warn('Failed to save referral cache:', e);
-            }
-          }
-        } catch (error) {
-          console.warn('Failed to fetch referral data:', error);
-        }
-      }
-    };
-
-    loadReferralData();
+    }
   }, [user?.id, isOnline]);
+
+  useEffect(() => {
+    fetchReferralData();
+  }, [fetchReferralData]);
+
+  // Refresh pro status from Supabase profile
+  const refreshProStatus = useCallback(async () => {
+    if (!user?.id) return;
+
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('pro_until')
+        .eq('id', user.id)
+        .single();
+
+      if (!error && data) {
+        const proUntil = data.pro_until;
+        setReferralData(prev => {
+          if (!prev) return null;
+          const updated = { ...prev, proUntil };
+          try {
+            AsyncStorage.setItem(`@manutcar_referral_${user.id}`, JSON.stringify(updated));
+          } catch (e) {
+            console.warn('Failed to save referral cache:', e);
+          }
+          return updated;
+        });
+      }
+    } catch (error) {
+      console.warn('Failed to refresh pro status:', error);
+    }
+  }, [user?.id]);
+
+  // Handle app foreground / window focus to refresh pro status
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      const handleFocus = () => {
+        refreshProStatus();
+      };
+      const handleVisibilityChange = () => {
+        if (!document.hidden) {
+          refreshProStatus();
+        }
+      };
+
+      window.addEventListener('focus', handleFocus);
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+
+      return () => {
+        window.removeEventListener('focus', handleFocus);
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      };
+    } else {
+      const subscription = AppState.addEventListener('change', (nextAppState) => {
+        if (nextAppState === 'active') {
+          refreshProStatus();
+        }
+      });
+
+      return () => {
+        subscription.remove();
+      };
+    }
+  }, [refreshProStatus]);
+
+  // Handle checkout=success on web
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const searchParams = new URLSearchParams(window.location.search);
+      if (searchParams.get('checkout') === 'success') {
+        // Force refresh pro status
+        refreshProStatus().then(() => {
+          // Show success alert
+          Alert.alert(
+            'Plano Pro Ativado! 🎉',
+            'Sua assinatura foi confirmada. Agora você tem acesso a relatórios avançados, veículos ilimitados e backup na nuvem.',
+            [{ text: 'OK' }]
+          );
+        });
+
+        // Clean the query param without reload
+        const url = new URL(window.location.href);
+        url.searchParams.delete('checkout');
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
+  }, [refreshProStatus]);
 
   // Subscribe to WatermelonDB collection changes for reactive updates
   useEffect(() => {
@@ -1228,15 +1316,8 @@ export default function Dashboard() {
     }
 
     if (!isProActive) {
-      Alert.alert(
-        'Recurso exclusivo do Plano Pro!',
-        'Indique um amigo abaixo e ganhe 30 dias grátis.',
-        [{ text: 'OK' }]
-      );
-      // Scroll to referral card
-      if (scrollViewRef.current) {
-        scrollViewRef.current.scrollToEnd({ animated: true });
-      }
+      setUpgradeReason('Desbloqueie Relatórios Avançados em PDF e Planilha Contador');
+      setShowUpgradeModal(true);
       return;
     }
 
@@ -2012,6 +2093,13 @@ export default function Dashboard() {
                   </View>
                 </View>
               </Modal>
+
+              {/* Upgrade Pro Modal */}
+              <UpgradeProModal
+                visible={showUpgradeModal}
+                onClose={() => setShowUpgradeModal(false)}
+                initialReason={upgradeReason}
+              />
             </>
           )}
         </>
