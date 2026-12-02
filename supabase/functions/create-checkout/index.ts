@@ -71,16 +71,19 @@ async function getOrCreateStripeCustomer(userId: string, email: string | undefin
     return profile.stripe_customer_id;
   }
 
+  const params = new URLSearchParams();
+  if (email) {
+    params.append('email', email);
+  }
+  params.append('metadata[supabase_user_id]', userId);
+
   const customerRes = await fetch('https://api.stripe.com/v1/customers', {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${STRIPE_SECRET_KEY}`,
       'Content-Type': 'application/x-www-form-urlencoded',
     },
-    body: new URLSearchParams({
-      email: email || '',
-      metadata: JSON.stringify({ user_id: userId }),
-    }),
+    body: params,
   });
 
   if (!customerRes.ok) {
@@ -118,7 +121,7 @@ async function createCheckoutSession(
     'payment_method_types[0]': method,
     'line_items[0][price]': priceId,
     'line_items[0][quantity]': '1',
-    'metadata[user_id]': userId,
+    'metadata[supabase_user_id]': userId,
     'metadata[plan]': plan,
     'metadata[method]': method,
     'metadata[days]': String(days),
@@ -127,7 +130,7 @@ async function createCheckoutSession(
   });
 
   if (mode === 'subscription') {
-    params.append('subscription_data[metadata][user_id]', userId);
+    params.append('subscription_data[metadata][supabase_user_id]', userId);
     params.append('subscription_data[metadata][plan]', plan);
     params.append('subscription_data[metadata][days]', String(days));
   }
