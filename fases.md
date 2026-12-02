@@ -57,6 +57,7 @@
   - QR Code gerado client-side (ex: `qrcode.react` leve) com o mesmo link.
   - Contador de indicações válidas e lógica de recompensa: **1 mês grátis de Plano Pro por motorista ativo indicado** (ativo = ≥1 abastecimento ou ganho nos últimos 30 dias).
   - Botão nativo de compartilhamento (`Share.share` / Web Share API).
+- [ ] **Análise de Código Existente para Integração (Em andamento):** Revisão de `earnings.tsx`, `fuel.tsx` e `exportCsv.ts` para identificar pontos de integração do sistema de indicações (exibição de status Pro, validação de limites de veículos, inclusão de `referral_code` no CSV).
 
 ---
 
