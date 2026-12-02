@@ -14,7 +14,7 @@ import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeBras
 import { useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { UpgradeProModal } from '@/components/UpgradeProModal';
+import { UpgradeProModal } from '@/src/components/UpgradeProModal';
 
 export default function Vehicles() {
   const database = useDatabase();

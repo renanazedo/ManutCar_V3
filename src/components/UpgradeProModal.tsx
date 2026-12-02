@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Modal, View, Text, TouchableOpacity, ActivityIndicator, Alert, Linking, Platform } from 'react-native';
-import supabase from '../../lib/supabase';
+import { supabase } from '@/lib/supabase';
 
 type Plan = 'monthly' | 'annual';
 type PaymentMethod = 'card' | 'pix';
@@ -11,19 +11,27 @@ interface UpgradeProModalProps {
   initialReason?: string;
 }
 
-const PLANS = {
+interface PlanConfig {
+  label: string;
+  price: string;
+  period: string;
+  badge?: string;
+  stripePlan: Plan;
+}
+
+const PLANS: Record<Plan, PlanConfig> = {
   monthly: {
     label: 'Mensal',
     price: 'R$ 14,90',
     period: 'mês',
-    stripePlan: 'monthly' as Plan,
+    stripePlan: 'monthly',
   },
   annual: {
     label: 'Anual',
     price: 'R$ 119,90',
     period: 'ano',
     badge: 'Economize 33%',
-    stripePlan: 'annual' as Plan,
+    stripePlan: 'annual',
   },
 };
 
@@ -123,30 +131,33 @@ export function UpgradeProModal({ visible, onClose, initialReason }: UpgradeProM
           <View className="mb-6">
             <Text className="text-sm font-medium text-slate-500 mb-3">Escolha seu plano</Text>
             <View className="flex-row gap-3">
-              {Object.entries(PLANS).map(([key, plan]) => (
-                <TouchableOpacity
-                  key={key}
-                  onPress={() => setSelectedPlan(key as Plan)}
-                  className={`flex-1 p-4 rounded-xl border-2 transition-colors ${
-                    selectedPlan === key
-                      ? 'bg-emerald-50 border-emerald-500'
-                      : 'bg-slate-50 border-slate-200'
-                  }`}
-                >
-                  <View className="flex-row justify-between items-start mb-2">
-                    <Text className="font-semibold text-slate-900">{plan.label}</Text>
-                    {plan.badge && (
-                      <View className="bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded-full">
-                        {plan.badge}
-                      </View>
-                    )}
-                  </View>
-                  <View className="mb-1">
-                    <Text className="text-2xl font-bold text-slate-900">{plan.price}</Text>
-                    <Text className="text-sm text-slate-500">/{plan.period}</Text>
-                  </View>
-                </TouchableOpacity>
-              ))}
+              {(Object.keys(PLANS) as Plan[]).map((key) => {
+                const plan = PLANS[key];
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    onPress={() => setSelectedPlan(key)}
+                    className={`flex-1 p-4 rounded-xl border-2 transition-colors ${
+                      selectedPlan === key
+                        ? 'bg-emerald-50 border-emerald-500'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
+                    <View className="flex-row justify-between items-start mb-2">
+                      <Text className="font-semibold text-slate-900">{plan.label}</Text>
+                      {plan.badge && (
+                        <View className="bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded-full">
+                          {plan.badge}
+                        </View>
+                      )}
+                    </View>
+                    <View className="mb-1">
+                      <Text className="text-2xl font-bold text-slate-900">{plan.price}</Text>
+                      <Text className="text-sm text-slate-500">/{plan.period}</Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           </View>
 
