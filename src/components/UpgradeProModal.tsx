@@ -51,12 +51,21 @@ export function UpgradeProModal({ visible, onClose, initialReason }: UpgradeProM
     setError(null);
 
     try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      // Tenta renovar a sessão primeiro (atualiza token expirado no localStorage)
+      const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
+      
+      let session = refreshed?.session;
+      
+      // Fallback: se refreshSession não retornou sessão, tenta getSession
+      if (!session) {
+        const { data: { session: currentSession }, error: sessionError } = await supabase.auth.getSession();
+        session = currentSession;
+      }
 
-      if (sessionError || !session?.access_token) {
+      if (!session?.access_token) {
         Alert.alert(
           'Sessão expirada',
-          'Por favor, faça login novamente para continuar.',
+          'Sua sessão expirou. Por favor, faça logout e login novamente para continuar.',
           [{ text: 'OK' }]
         );
         setLoading(false);
