@@ -10,6 +10,7 @@ import Vehicle from '@/database/models/Vehicle';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import { scheduleDocumentReminder } from '@/src/utils/notifications';
 import { formatDateDigitsInput, parseBrDateToTimestamp, formatTimestampToBrDate } from '@/src/utils/dateMask';
+import { extractTextFromPdfFile, parseVehicleOrDriverDocument, ParsedCnhData, ParsedCrlvData } from '@/src/utils/documentParser';
 
 const SERVICE_TYPES = [
   'Óleo',
@@ -20,7 +21,8 @@ const SERVICE_TYPES = [
   'IPVA',
   'Seguro',
   'Vistoria GNV',
-  'Outro'
+  'Outro',
+  'CNH'
 ] as const;
 type ServiceType = typeof SERVICE_TYPES[number];
 
@@ -28,7 +30,8 @@ const DOCUMENT_CATEGORIES: ServiceType[] = [
   'CRLV / Licenciamento',
   'IPVA',
   'Seguro',
-  'Vistoria GNV'
+  'Vistoria GNV',
+  'CNH'
 ];
 
 const INSTALLMENT_TYPES: ServiceType[] = ['IPVA', 'Seguro'];
@@ -71,6 +74,8 @@ function getServiceTypeColor(type: ServiceType): string {
       return 'bg-indigo-500';
     case 'Vistoria GNV':
       return 'bg-orange-500';
+    case 'CNH':
+      return 'bg-teal-500';
     default:
       return 'bg-green-500';
   }
@@ -193,6 +198,14 @@ export default function Maintenance() {
     installment: '',
     insuranceNote: '',
   });
+
+  // Import document states
+  const [showImportBlock, setShowImportBlock] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [isImporting, setIsImporting] = useState(false);
+  const [importResult, setImportResult] = useState<ParsedCnhData | ParsedCrlvData | null>(null);
+  const [importWarning, setImportWarning] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const scrollRef = useRef<ScrollView>(null);
   const presetAppliedRef = useRef<string>('');
@@ -373,6 +386,93 @@ export default function Maintenance() {
   const isDocCategory = selectedVehicle ? isDocumentCategory(formData.serviceType) : false;
   const isInstallmentCategory = selectedVehicle ? isInstallmentType(formData.serviceType) : false;
 
+  // Handle import result and update form
+  useEffect(() => {
+    if (importResult) {
+      if (importResult.docType === 'CNH') {
+        const cnhData = importResult as ParsedCnhData;
+        setFormData(prev => ({
+          ...prev,
+          serviceType: 'CNH',
+          dueDate: cnhData.validUntil || '',
+          insuranceNote: cnhData.rawSummary || '',
+        }));
+        if (!cnhData.hasEar) {
+          setImportWarning('Atenção: CNH importada não possui observação EAR (Exerce Atividade Remunerada), exigida para motorista de aplicativo.');
+        } else {
+          setImportWarning(null);
+        }
+      } else if (importResult.docType === 'CRLV') {
+        const crlvData = importResult as ParsedCrlvData;
+        setFormData(prev => ({
+          ...prev,
+          serviceType: 'CRLV / Licenciamento',
+          dueDate: crlvData.dueDate || '',
+          insuranceNote: crlvData.rawSummary || '',
+        }));
+        setImportWarning(null);
+      }
+      setImportResult(null);
+      setShowImportBlock(false);
+      setImportText('');
+    }
+  }, [importResult]);
+
+  const handleImportFromPdf = async () => {
+    if (Platform.OS !== 'web') return;
+    fileInputRef.current?.click();
+  };
+
+  const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    
+    setIsImporting(true);
+    setImportWarning(null);
+    
+    try {
+      const text = await extractTextFromPdfFile(file);
+      const result = parseVehicleOrDriverDocument(text);
+      if (result) {
+        setImportResult(result);
+      } else {
+        setImportWarning('Não foi possível reconhecer o documento. Tente colar o texto manualmente.');
+      }
+    } catch (error) {
+      console.error('Erro ao importar PDF:', error);
+      setImportWarning('Erro ao ler o arquivo PDF. Tente colar o texto manualmente.');
+    } finally {
+      setIsImporting(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleImportFromText = async () => {
+    if (!importText.trim()) {
+      setImportWarning('Cole o texto do documento antes de extrair.');
+      return;
+    }
+    
+    setIsImporting(true);
+    setImportWarning(null);
+    
+    try {
+      const result = parseVehicleOrDriverDocument(importText);
+      if (result) {
+        setImportResult(result);
+      } else {
+        setImportWarning('Não foi possível reconhecer o documento. Verifique se o texto está correto.');
+      }
+    } catch (error) {
+      console.error('Erro ao processar texto:', error);
+      setImportWarning('Erro ao processar o texto.');
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
   if (!user) {
     return (
       <View className="flex-1 bg-background items-center justify-center">
@@ -440,6 +540,10 @@ export default function Maintenance() {
     });
     setShowForm(false);
     setEditingRecord(null);
+    setShowImportBlock(false);
+    setImportText('');
+    setImportResult(null);
+    setImportWarning(null);
     presetAppliedRef.current = '';
   };
 
@@ -753,6 +857,91 @@ export default function Maintenance() {
                   ))}
                 </View>
               </View>
+
+              {/* Import Document Block */}
+              {isDocCategory && (
+                <View className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                  <View className="flex-row items-center justify-between mb-2">
+                    <Text className="text-sm font-medium text-blue-800 flex-row items-center gap-1">
+                      <Ionicons name="document-text-outline" size={16} />
+                      Importar CNH ou CRLV Digital (Custo Zero)
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => setShowImportBlock(!showImportBlock)}
+                      className="text-xs text-blue-600"
+                    >
+                      {showImportBlock ? 'Ocultar' : 'Mostrar'}
+                    </TouchableOpacity>
+                  </View>
+                  
+                  {showImportBlock && (
+                    <View className="space-y-3">
+                      {Platform.OS === 'web' && (
+                        <View>
+                          <Text className="text-xs text-blue-700 mb-1">Na Web: selecione o PDF exportado do app CDT</Text>
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept=".pdf,application/pdf"
+                            onChange={handleFileSelect as any}
+                            style={{ display: 'none' }}
+                          />
+                          <TouchableOpacity
+                            onPress={handleImportFromPdf}
+                            disabled={isImporting}
+                            className="bg-blue-100 border border-blue-300 p-2 rounded-lg flex-row items-center justify-center gap-2"
+                          >
+                            <Ionicons name={isImporting ? 'refresh' : 'document-outline'} size={20} color={isImporting ? '#3B82F6' : '#1E3A8A'} className={isImporting ? 'animate-spin' : ''} />
+                            <Text className="text-blue-800 font-medium text-sm">
+                              {isImporting ? 'Processando PDF...' : 'Selecionar PDF (CDT)'}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                      
+                      <View>
+                        <Text className="text-xs text-blue-700 mb-1">Em qualquer plataforma: cole o texto do documento</Text>
+                        <TextInput
+                          value={importText}
+                          onChangeText={setImportText}
+                          placeholder="Cole aqui o texto extraído da CNH ou CRLV Digital..."
+                          className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                          multiline
+                          numberOfLines={3}
+                          maxLength={5000}
+                          placeholderTextColor="#64748B"
+                          style={{ color: '#0F172A' }}
+                        />
+                        <TouchableOpacity
+                          onPress={handleImportFromText}
+                          disabled={isImporting || !importText.trim()}
+                          className={`mt-2 bg-primary p-2 rounded-lg flex-row items-center justify-center gap-2 ${isImporting || !importText.trim() ? 'opacity-50' : ''}`}
+                        >
+                          <Ionicons name={isImporting ? 'refresh' : 'search-outline'} size={20} color="#fff" className={isImporting ? 'animate-spin' : ''} />
+                          <Text className="text-white font-medium text-sm">
+                            {isImporting ? 'Extraindo dados...' : 'Extrair dados'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                      
+                      {importWarning && (
+                        <View className={`p-2 rounded-lg flex-row items-start gap-2 ${
+                          importWarning.includes('Atenção') || importWarning.includes('não possui') 
+                            ? 'bg-amber-50 border border-amber-200' 
+                            : 'bg-red-50 border border-red-200'
+                        }`}>
+                          <Ionicons 
+                            name={importWarning.includes('Atenção') || importWarning.includes('não possui') ? 'alert-circle-outline' : 'close-circle-outline'} 
+                            size={18} 
+                            color={importWarning.includes('Atenção') || importWarning.includes('não possui') ? '#F59E0B' : '#EF4444'} 
+                          />
+                          <Text className="text-xs flex-1 text-slate-700">{importWarning}</Text>
+                        </View>
+                      )}
+                    </View>
+                  )}
+                </View>
+              )}
 
               {isDocCategory ? (
                 <>
