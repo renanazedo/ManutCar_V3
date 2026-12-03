@@ -362,7 +362,7 @@ export default function Vehicles() {
 
     setSaving(true);
     try {
-      let savedVehicle: Vehicle;
+      let savedVehicle: Vehicle | null = null;
       
       await database.write(async () => {
         if (editingVehicle) {
