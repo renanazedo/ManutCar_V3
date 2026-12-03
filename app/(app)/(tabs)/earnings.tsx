@@ -21,7 +21,7 @@ import Vehicle from '@/database/models/Vehicle';
 import DailyEarning from '@/database/models/DailyEarning';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '@/lib/supabase';
-import UpgradeProModal from '@/src/components/UpgradeProModal';
+import { UpgradeProModal } from '@/src/components/UpgradeProModal';
 import {
   parseEarningsText,
   parseEarningsPdfFile,
@@ -442,7 +442,8 @@ export default function Earnings() {
         // Check for duplicates against existing earnings
         const existingMap = new Map<string, DailyEarning>();
         earningsList.forEach(e => {
-          const key = `${e.date.split('T')[0]}|${e.platform}|${Math.round(e.amount * 100)}`;
+          const dateStr = e.date instanceof Date ? e.date.toISOString().split('T')[0] : e.date.split('T')[0];
+          const key = `${dateStr}|${e.platform}|${Math.round(e.amount * 100)}`;
           existingMap.set(key, e);
         });
 
@@ -483,7 +484,8 @@ export default function Earnings() {
       } else {
         const existingMap = new Map<string, DailyEarning>();
         earningsList.forEach(e => {
-          const key = `${e.date.split('T')[0]}|${e.platform}|${Math.round(e.amount * 100)}`;
+          const dateStr = e.date instanceof Date ? e.date.toISOString().split('T')[0] : e.date.split('T')[0];
+          const key = `${dateStr}|${e.platform}|${Math.round(e.amount * 100)}`;
           existingMap.set(key, e);
         });
 
@@ -1098,62 +1100,65 @@ export default function Earnings() {
             </Text>
           </View>
         ) : (
-          earningsList.map((item) => (
-            <View key={item.id} className="bg-white rounded-xl border border-slate-200 p-4 mb-3 shadow-sm">
-              <View className="flex-row justify-between items-start mb-3">
-                <View className="flex-row items-center gap-2">
-                  <View
-                    className="w-8 h-8 rounded-lg flex-row items-center justify-center"
-                    style={{ backgroundColor: getPlatformColor(item.platform) }}
-                  >
-                    <Text className="text-xs font-bold" style={{ color: getPlatformTextColor(item.platform) }}>
-                      {item.platform === 'Uber' ? 'UB' : item.platform === '99' ? '99' : item.platform === 'InDrive' ? 'ID' : 'PR'}
-                    </Text>
-                  </View>
-                  <View>
-                    <Text className="font-semibold text-text">{item.platform}</Text>
-                    <Text className="text-xs text-textSecondary">{formatDate(item.date)}</Text>
-                  </View>
-                </View>
-                <View className="flex-row items-center gap-2">
-                  <TouchableOpacity
-                    onPress={() => populateFormForEdit(item)}
-                    className="bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200"
-                  >
-                    <Text className="text-slate-700 font-semibold text-sm">Editar</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => handleDelete(item)}
-                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                    className="bg-red-50 px-3 py-1.5 rounded-lg border border-red-200"
-                  >
-                    <Text className="text-red-600 font-semibold text-sm">Excluir</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              <View className="flex-row items-center justify-between">
-                <View className="flex-row items-center gap-4">
-                  <View className="flex-row items-center gap-1">
-                    <Ionicons name="cash-outline" size={18} color="#059669" />
-                    <Text className="text-xl font-bold text-emerald-700">{formatCurrency(item.amount)}</Text>
-                  </View>
-                  {item.kmDriven && item.kmDriven > 0 && (
-                    <View className="flex-row items-center gap-1 border-l border-slate-200 pl-4">
-                      <Ionicons name="speedometer-outline" size={18} color="#64748B" />
-                      <Text className="text-slate-700 font-medium">{formatNumber(item.kmDriven)} km</Text>
+          earningsList.map((item) => {
+            const itemDate = item.date instanceof Date ? item.date.toISOString().split('T')[0] : item.date.split('T')[0];
+            return (
+              <View key={item.id} className="bg-white rounded-xl border border-slate-200 p-4 mb-3 shadow-sm">
+                <View className="flex-row justify-between items-start mb-3">
+                  <View className="flex-row items-center gap-2">
+                    <View
+                      className="w-8 h-8 rounded-lg flex-row items-center justify-center"
+                      style={{ backgroundColor: getPlatformColor(item.platform) }}
+                    >
+                      <Text className="text-xs font-bold" style={{ color: getPlatformTextColor(item.platform) }}>
+                        {item.platform === 'Uber' ? 'UB' : item.platform === '99' ? '99' : item.platform === 'InDrive' ? 'ID' : 'PR'}
+                      </Text>
                     </View>
-                  )}
+                    <View>
+                      <Text className="font-semibold text-text">{item.platform}</Text>
+                      <Text className="text-xs text-textSecondary">{formatDate(item.date)}</Text>
+                    </View>
+                  </View>
+                  <View className="flex-row items-center gap-2">
+                    <TouchableOpacity
+                      onPress={() => populateFormForEdit(item)}
+                      className="bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200"
+                    >
+                      <Text className="text-slate-700 font-semibold text-sm">Editar</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => handleDelete(item)}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      className="bg-red-50 px-3 py-1.5 rounded-lg border border-red-200"
+                    >
+                      <Text className="text-red-600 font-semibold text-sm">Excluir</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-              </View>
 
-              {item.notes && (
-                <View className="mt-3 pt-3 border-t border-slate-100">
-                  <Text className="text-sm text-textSecondary">{item.notes}</Text>
+                <View className="flex-row items-center justify-between">
+                  <View className="flex-row items-center gap-4">
+                    <View className="flex-row items-center gap-1">
+                      <Ionicons name="cash-outline" size={18} color="#059669" />
+                      <Text className="text-xl font-bold text-emerald-700">{formatCurrency(item.amount)}</Text>
+                    </View>
+                    {item.kmDriven && item.kmDriven > 0 && (
+                      <View className="flex-row items-center gap-1 border-l border-slate-200 pl-4">
+                        <Ionicons name="speedometer-outline" size={18} color="#64748B" />
+                        <Text className="text-slate-700 font-medium">{formatNumber(item.kmDriven)} km</Text>
+                      </View>
+                    )}
+                  </View>
                 </View>
-              )}
-            </View>
-          ))
+
+                {item.notes && (
+                  <View className="mt-3 pt-3 border-t border-slate-100">
+                    <Text className="text-sm text-textSecondary">{item.notes}</Text>
+                  </View>
+                )}
+              </View>
+            );
+          })
         )}
       </View>
     </ScrollView>
