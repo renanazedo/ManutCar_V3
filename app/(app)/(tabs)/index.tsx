@@ -31,6 +31,7 @@ import { findVehicleTco } from '@/constants/vehicleCatalog';
 import { exportToCsv } from '@/utils/exportCsv';
 import { parseManutCarCsv, getCsvTemplateContent, ParsedCsvRow, CsvImportResult } from '@/src/utils/csvImporter';
 import { exportAdvancedReportPdf, exportAdvancedReportCsv, ReportPeriod } from '@/src/utils/advancedReport';
+import { calculateRealisticTco, RealisticTcoBreakdown } from '@/src/utils/tcoEngine';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '@/lib/supabase';
 import { UpgradeProModal } from '@/src/components/UpgradeProModal';
@@ -58,6 +59,10 @@ function formatNumber(value: number): string {
 
 function formatConsumption(value: number): string {
   return (value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+function formatTcoPerKm(value: number): string {
+  return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function toTimestamp(value: unknown): number {
@@ -320,15 +325,87 @@ export default function Dashboard() {
     [maintenanceRecordsList, endOfToday]
   );
 
+  // Current month filtered data
+  const currentMonthFuelRecords = useMemo(
+    () => (fuelRecordsList || []).filter((r: FuelRecord) => isInCurrentMonth(r.date)),
+    [fuelRecordsList]
+  );
+  const currentMonthMaintenanceRecords = useMemo(
+    () => (realizedMaintenanceRecords || []).filter((r: MaintenanceRecord) => isInCurrentMonth(r.date)),
+    [realizedMaintenanceRecords]
+  );
+  const currentMonthEarnings = useMemo(
+    () => (earningsList || []).filter((r: DailyEarning) => isInCurrentMonth(r.date)),
+    [earningsList]
+  );
+
   const currentMonthSpending = useMemo(() => {
-    const fuelThisMonth = (fuelRecordsList || [])
-      .filter((r: FuelRecord) => isInCurrentMonth(r.date))
-      .reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
-    const maintenanceThisMonth = (realizedMaintenanceRecords || [])
-      .filter((r: MaintenanceRecord) => isInCurrentMonth(r.date))
-      .reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
+    const fuelThisMonth = currentMonthFuelRecords.reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
+    const maintenanceThisMonth = currentMonthMaintenanceRecords.reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
     return fuelThisMonth + maintenanceThisMonth;
-  }, [fuelRecordsList, realizedMaintenanceRecords]);
+  }, [currentMonthFuelRecords, currentMonthMaintenanceRecords]);
+
+  const currentMonthKm = useMemo(() => {
+    return currentMonthEarnings.reduce((sum: number, r: DailyEarning) => sum + (r.kmDriven || 0), 0);
+  }, [currentMonthEarnings]);
+
+  const currentMonthFuelCost = useMemo(() => {
+    return currentMonthFuelRecords.reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
+  }, [currentMonthFuelRecords]);
+
+  const currentMonthMaintenanceCost = useMemo(() => {
+    return currentMonthMaintenanceRecords.reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
+  }, [currentMonthMaintenanceRecords]);
+
+  // All-time data
+  const allTimeFuelCost = useMemo(() => {
+    return (fuelRecordsList || []).reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
+  }, [fuelRecordsList]);
+
+  const allTimeMaintenanceCost = useMemo(() => {
+    return (realizedMaintenanceRecords || []).reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
+  }, [realizedMaintenanceRecords]);
+
+  const allTimeKm = useMemo(() => {
+    return (earningsList || []).reduce((sum: number, r: DailyEarning) => sum + (r.kmDriven || 0), 0);
+  }, [earningsList]);
+
+  // TCO Engine calculations
+  const currentMonthTco = useMemo((): RealisticTcoBreakdown | null => {
+    if (!selectedVehicle) return null;
+    return calculateRealisticTco({
+      vehicle: {
+        brand: selectedVehicle.brand || null,
+        model: selectedVehicle.model || null,
+        year: selectedVehicle.year || null,
+        fuelType: selectedVehicle.fuelType || null,
+        plate: selectedVehicle.plate || null,
+        fipeValue: (selectedVehicle as any).fipeValue ?? null,
+        fipeSource: (selectedVehicle as any).fipeSource ?? null,
+      },
+      periodKm: currentMonthKm,
+      periodFuelCost: currentMonthFuelCost,
+      periodMaintenanceCost: currentMonthMaintenanceCost,
+    });
+  }, [selectedVehicle, currentMonthKm, currentMonthFuelCost, currentMonthMaintenanceCost]);
+
+  const allTimeTco = useMemo((): RealisticTcoBreakdown | null => {
+    if (!selectedVehicle) return null;
+    return calculateRealisticTco({
+      vehicle: {
+        brand: selectedVehicle.brand || null,
+        model: selectedVehicle.model || null,
+        year: selectedVehicle.year || null,
+        fuelType: selectedVehicle.fuelType || null,
+        plate: selectedVehicle.plate || null,
+        fipeValue: (selectedVehicle as any).fipeValue ?? null,
+        fipeSource: (selectedVehicle as any).fipeSource ?? null,
+      },
+      periodKm: allTimeKm,
+      periodFuelCost: allTimeFuelCost,
+      periodMaintenanceCost: allTimeMaintenanceCost,
+    });
+  }, [selectedVehicle, allTimeKm, allTimeFuelCost, allTimeMaintenanceCost]);
 
   const costPerKm = useMemo(() => {
     const records = fuelRecordsList || [];
@@ -537,12 +614,8 @@ export default function Dashboard() {
   }, [maintenanceRecordsList, selectedVehicle]);
 
   const chartData = useMemo(() => {
-    const fuel = (fuelRecordsList || [])
-      .filter((r: FuelRecord) => isInCurrentMonth(r.date))
-      .reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
-    const maintenance = (realizedMaintenanceRecords || [])
-      .filter((r: MaintenanceRecord) => isInCurrentMonth(r.date))
-      .reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
+    const fuel = currentMonthFuelRecords.reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
+    const maintenance = currentMonthMaintenanceRecords.reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
     const total = fuel + maintenance;
     if (total === 0) return { fuel: 0, maintenance: 0, fuelPct: 0, maintenancePct: 0 };
     return {
@@ -551,7 +624,7 @@ export default function Dashboard() {
       fuelPct: (fuel / total) * 100,
       maintenancePct: (maintenance / total) * 100,
     };
-  }, [fuelRecordsList, realizedMaintenanceRecords]);
+  }, [currentMonthFuelRecords, currentMonthMaintenanceRecords]);
 
   const tcoData = useMemo(() => {
     if (!selectedVehicle) return null;
@@ -575,32 +648,15 @@ export default function Dashboard() {
   }, [selectedVehicle, costPerKm, profitMargin]);
 
   const currentMonthProfit = useMemo(() => {
-    const earningsThisMonth = (earningsList || [])
-      .filter((r: DailyEarning) => isInCurrentMonth(r.date))
-      .reduce((sum: number, r: DailyEarning) => sum + (r.amount || 0), 0);
-
-    const kmDrivenThisMonth = (earningsList || [])
-      .filter((r: DailyEarning) => isInCurrentMonth(r.date))
-      .reduce((sum: number, r: DailyEarning) => sum + (r.kmDriven || 0), 0);
+    const earningsThisMonth = currentMonthEarnings.reduce((sum: number, r: DailyEarning) => sum + (r.amount || 0), 0);
 
     const spendingThisMonth = currentMonthSpending;
 
     let suggestedReserve = 0;
     let reservePerKm = 0;
-    if (tcoData && kmDrivenThisMonth > 0) {
-      reservePerKm = tcoData.tcoEstimado;
-      suggestedReserve = kmDrivenThisMonth * reservePerKm;
-    } else if (tcoData && (fuelRecordsList || []).length >= 2) {
-      const odometers = (fuelRecordsList || [])
-        .filter((r: FuelRecord) => isInCurrentMonth(r.date))
-        .map((r: FuelRecord) => r.odometer || 0);
-      if (odometers.length >= 2) {
-        const kmInMonth = Math.max(...odometers) - Math.min(...odometers);
-        if (kmInMonth > 0) {
-          reservePerKm = tcoData.tcoEstimado;
-          suggestedReserve = kmInMonth * reservePerKm;
-        }
-      }
+    if (currentMonthTco && currentMonthKm > 0) {
+      reservePerKm = currentMonthTco.totalTcoPerKm;
+      suggestedReserve = currentMonthTco.suggestedReserveTotal;
     }
 
     const netProfit = earningsThisMonth - spendingThisMonth - suggestedReserve;
@@ -609,32 +665,25 @@ export default function Dashboard() {
       earnings: earningsThisMonth,
       spending: spendingThisMonth,
       netProfit,
-      kmDriven: kmDrivenThisMonth,
+      kmDriven: currentMonthKm,
       suggestedReserve,
       reservePerKm,
     };
-  }, [earningsList, fuelRecordsList, currentMonthSpending, tcoData]);
+  }, [currentMonthEarnings, currentMonthSpending, currentMonthKm, currentMonthTco]);
 
   const totalProfit = useMemo(() => {
     const totalEarnings = (earningsList || []).reduce((sum: number, r: DailyEarning) => sum + (r.amount || 0), 0);
-    const totalKmDriven = (earningsList || []).reduce((sum: number, r: DailyEarning) => sum + (r.kmDriven || 0), 0);
+    const totalKmDriven = allTimeKm;
 
-    const totalFuel = (fuelRecordsList || []).reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
-    const totalMaintenance = (realizedMaintenanceRecords || []).reduce((sum: number, r: MaintenanceRecord) => sum + (r.cost || 0), 0);
+    const totalFuel = allTimeFuelCost;
+    const totalMaintenance = allTimeMaintenanceCost;
     const totalSpending = totalFuel + totalMaintenance;
 
     let suggestedReserve = 0;
     let reservePerKm = 0;
-    if (tcoData && totalKmDriven > 0) {
-      reservePerKm = tcoData.tcoEstimado;
-      suggestedReserve = totalKmDriven * reservePerKm;
-    } else if (tcoData && (fuelRecordsList || []).length >= 2) {
-      const odometers = (fuelRecordsList || []).map((r: FuelRecord) => r.odometer || 0);
-      const totalKm = Math.max(...odometers) - Math.min(...odometers);
-      if (totalKm > 0) {
-        reservePerKm = tcoData.tcoEstimado;
-        suggestedReserve = totalKm * reservePerKm;
-      }
+    if (allTimeTco && totalKmDriven > 0) {
+      reservePerKm = allTimeTco.totalTcoPerKm;
+      suggestedReserve = allTimeTco.suggestedReserveTotal;
     }
 
     const netProfit = totalEarnings - totalSpending - suggestedReserve;
@@ -647,7 +696,7 @@ export default function Dashboard() {
       suggestedReserve,
       reservePerKm,
     };
-  }, [earningsList, fuelRecordsList, realizedMaintenanceRecords, tcoData]);
+  }, [earningsList, allTimeFuelCost, allTimeMaintenanceCost, allTimeKm, allTimeTco]);
 
   // Load last import batch from AsyncStorage on mount
   useEffect(() => {
@@ -1232,7 +1281,7 @@ export default function Dashboard() {
       }
 
       const confirmed = await confirmDelete(`Desfazer o último registro?\n\n${detailMessage}`);
-      if (!confirmed) return;
+      if (!confirmed) return.
 
       await database.write(async () => {
         const collection = database.collections.get(table);
@@ -1577,14 +1626,22 @@ export default function Dashboard() {
                       <View className="flex-row items-center gap-2">
                         <Ionicons name="car-outline" size={20} color="#059669" />
                         <View>
-                          <Text className="text-xs text-emerald-700 font-medium">Reserva Sugerida do Carro</Text>
+                          <Text className="text-xs text-emerald-700 font-medium">Reserva Sugerida do Carro (TCO Realista)</Text>
                           <Text className="text-sm text-emerald-900">
-                            {formatNumber(currentMonthProfit.kmDriven)} km × R$ {currentMonthProfit.reservePerKm.toFixed(2).replace('.', ',')}/km
+                            {formatNumber(currentMonthProfit.kmDriven)} km × R$ {formatTcoPerKm(currentMonthProfit.reservePerKm)}/km
                           </Text>
                           <Text className="text-xs text-emerald-600 mt-0.5">(já descontada do lucro)</Text>
                         </View>
                       </View>
                       <Text className="text-lg font-bold text-emerald-700">{formatCurrency(currentMonthProfit.suggestedReserve)}</Text>
+                    </View>
+                  )}
+                  {currentMonthTco && currentMonthTco.isUsingFallbackVariable && (
+                    <View className="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3 flex-row items-center gap-2">
+                      <Ionicons name="information-circle-outline" size={18} color="#F59E0B" />
+                      <Text className="text-xs text-amber-800">
+                        <strong>Aviso:</strong> Menos de 100 km registrados no período. Usando média estimada do catálogo para custo variável.
+                      </Text>
                     </View>
                   )}
                 </View>
@@ -1612,14 +1669,22 @@ export default function Dashboard() {
                       <View className="flex-row items-center gap-2">
                         <Ionicons name="car-outline" size={20} color="#0D9488" />
                         <View>
-                          <Text className="text-xs text-teal-700 font-medium">Reserva Sugerida do Carro</Text>
+                          <Text className="text-xs text-teal-700 font-medium">Reserva Sugerida do Carro (TCO Realista)</Text>
                           <Text className="text-sm text-teal-900">
-                            {formatNumber(totalProfit.kmDriven)} km × R$ {totalProfit.reservePerKm.toFixed(2).replace('.', ',')}/km
+                            {formatNumber(totalProfit.kmDriven)} km × R$ {formatTcoPerKm(totalProfit.reservePerKm)}/km
                           </Text>
                           <Text className="text-xs text-teal-600 mt-0.5">(já descontada do lucro)</Text>
                         </View>
                       </View>
                       <Text className="text-lg font-bold text-teal-700">{formatCurrency(totalProfit.suggestedReserve)}</Text>
+                    </View>
+                  )}
+                  {allTimeTco && allTimeTco.isUsingFallbackVariable && (
+                    <View className="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3 flex-row items-center gap-2">
+                      <Ionicons name="information-circle-outline" size={18} color="#F59E0B" />
+                      <Text className="text-xs text-amber-800">
+                        <strong>Aviso:</strong> Menos de 100 km registrados no total. Usando média estimada do catálogo para custo variável.
+                      </Text>
                     </View>
                   )}
                 </View>
@@ -1673,6 +1738,72 @@ export default function Dashboard() {
                 </View>
               )}
 
+              {/* TCO Realista Breakdown Card */}
+              {(currentMonthTco || allTimeTco) && (
+                <View className="m-4 p-4 bg-surface rounded-xl border border-border">
+                  <Text className="text-lg font-semibold text-text mb-3 flex-row items-center gap-2">
+                    <Ionicons name="analytics-outline" size={22} color="#1E3A8A" />
+                    Detalhamento do TCO Realista
+                  </Text>
+                  
+                  {currentMonthTco && (
+                    <View className="mb-4 p-3 bg-white rounded-lg border border-slate-200">
+                      <Text className="text-xs font-medium text-slate-600 uppercase tracking-wider mb-2">Mês Atual</Text>
+                      <View className="space-y-1 text-sm">
+                        <View className="flex-row justify-between">
+                          <Text className="text-textSecondary">Custo Variável Observado (Comb. + Manut.)</Text>
+                          <Text className="font-medium text-text">R$ {formatTcoPerKm(currentMonthTco.observedVariablePerKm)}/km</Text>
+                        </View>
+                        <View className="flex-row justify-between">
+                          <Text className="text-textSecondary">Custos Fixos + Depreciação Estimados</Text>
+                          <Text className="font-medium text-text">R$ {formatTcoPerKm(currentMonthTco.estimatedFixedPerKm)}/km</Text>
+                        </View>
+                        <View className="flex-row justify-between">
+                          <Text className="text-textSecondary">Provisão de Desgaste (sem dupla contagem)</Text>
+                          <Text className="font-medium text-text">R$ {formatTcoPerKm(currentMonthTco.estimatedWearProvisionPerKm)}/km</Text>
+                        </View>
+                        <View className="flex-row justify-between border-t border-slate-200 pt-1 mt-1">
+                          <Text className="font-semibold text-text">TCO Total Realista</Text>
+                          <Text className="font-bold text-primary">R$ {formatTcoPerKm(currentMonthTco.totalTcoPerKm)}/km</Text>
+                        </View>
+                        <View className="flex-row justify-between text-xs text-slate-500 mt-1">
+                          <Text>FIPE usada: R$ {formatNumber(currentMonthTco.fipeUsed)} ({currentMonthTco.fipeSource === 'api' ? 'Oficial' : currentMonthTco.fipeSource === 'manual' ? 'Manual' : 'Estimada'})</Text>
+                          <Text>Reserva sugerida: {formatCurrency(currentMonthTco.suggestedReserveTotal)}</Text>
+                        </View>
+                      </View>
+                    </View>
+                  )}
+                  
+                  {allTimeTco && (
+                    <View className="p-3 bg-white rounded-lg border border-slate-200">
+                      <Text className="text-xs font-medium text-slate-600 uppercase tracking-wider mb-2">Todo Período</Text>
+                      <View className="space-y-1 text-sm">
+                        <View className="flex-row justify-between">
+                          <Text className="text-textSecondary">Custo Variável Observado (Comb. + Manut.)</Text>
+                          <Text className="font-medium text-text">R$ {formatTcoPerKm(allTimeTco.observedVariablePerKm)}/km</Text>
+                        </View>
+                        <View className="flex-row justify-between">
+                          <Text className="text-textSecondary">Custos Fixos + Depreciação Estimados</Text>
+                          <Text className="font-medium text-text">R$ {formatTcoPerKm(allTimeTco.estimatedFixedPerKm)}/km</Text>
+                        </View>
+                        <View className="flex-row justify-between">
+                          <Text className="text-textSecondary">Provisão de Desgaste (sem dupla contagem)</Text>
+                          <Text className="font-medium text-text">R$ {formatTcoPerKm(allTimeTco.estimatedWearProvisionPerKm)}/km</Text>
+                        </View>
+                        <View className="flex-row justify-between border-t border-slate-200 pt-1 mt-1">
+                          <Text className="font-semibold text-text">TCO Total Realista</Text>
+                          <Text className="font-bold text-primary">R$ {formatTcoPerKm(allTimeTco.totalTcoPerKm)}/km</Text>
+                        </View>
+                        <View className="flex-row justify-between text-xs text-slate-500 mt-1">
+                          <Text>FIPE usada: R$ {formatNumber(allTimeTco.fipeUsed)} ({allTimeTco.fipeSource === 'api' ? 'Oficial' : allTimeTco.fipeSource === 'manual' ? 'Manual' : 'Estimada'})</Text>
+                          <Text>Reserva sugerida: {formatCurrency(allTimeTco.suggestedReserveTotal)}</Text>
+                        </View>
+                      </View>
+                    </View>
+                  )}
+                </View>
+              )}
+
               <View className="px-4 pb-4 grid grid-cols-2 gap-3">
                 <View className="bg-surface p-4 rounded-xl border border-border items-center">
                   <Text className="text-sm text-textSecondary mb-1 text-center">Gasto no Mês Atual</Text>
@@ -1680,7 +1811,7 @@ export default function Dashboard() {
                 </View>
 
                 <View className="bg-surface p-4 rounded-xl border border-border items-center">
-                  <Text className="text-sm text-textSecondary mb-1 text-center">Custo por Km</Text>
+                  <Text className="text-sm text-textSecondary mb-1 text-center">Custo por Km (Observado)</Text>
                   <Text className="text-2xl font-bold text-text text-center">
                     {costPerKm !== null ? `R$ ${costPerKm.toFixed(2).replace('.', ',')}` : '--'}
                   </Text>

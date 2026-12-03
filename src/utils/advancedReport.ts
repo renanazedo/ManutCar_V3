@@ -1,4 +1,5 @@
 import { Platform, Share } from 'react-native';
+import { calculateRealisticTco, RealisticTcoBreakdown } from './tcoEngine';
 
 export type ReportPeriod = 'current_month' | 'all_time';
 
@@ -11,6 +12,8 @@ export interface ReportVehicle {
   plate?: string;
   currentOdometer?: number;
   fuelType?: string;
+  fipeValue?: number | null;
+  fipeSource?: string | null;
 }
 
 export interface ReportFuelRecord {
@@ -81,6 +84,7 @@ interface AdvancedReportResult {
   netProfitPerKm: number;
   minRecommendedFarePerKm: number;
   monthlyRows: MonthlyRow[];
+  tcoBreakdown: RealisticTcoBreakdown | null;
 }
 
 function normalizeDate(value: number | Date | undefined | null): Date | null {
@@ -114,6 +118,10 @@ function formatBrNumber(value: number): string {
 
 function formatBrCurrency(value: number): string {
   return `R$ ${formatBrNumber(value)}`;
+}
+
+function formatTcoPerKm(value: number): string {
+  return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 export function buildAdvancedReport(input: AdvancedReportInput): AdvancedReportResult {
@@ -209,6 +217,25 @@ export function buildAdvancedReport(input: AdvancedReportInput): AdvancedReportR
 
   const monthlyRows = Array.from(monthlyMap.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
 
+  // Calculate TCO breakdown using the unified engine
+  let tcoBreakdown: RealisticTcoBreakdown | null = null;
+  if (selectedVehicle) {
+    tcoBreakdown = calculateRealisticTco({
+      vehicle: {
+        brand: selectedVehicle.brand ?? null,
+        model: selectedVehicle.model ?? null,
+        year: selectedVehicle.year ?? null,
+        fuelType: selectedVehicle.fuelType ?? null,
+        plate: selectedVehicle.plate ?? null,
+        fipeValue: selectedVehicle.fipeValue ?? null,
+        fipeSource: selectedVehicle.fipeSource ?? null,
+      },
+      periodKm: totalKm,
+      periodFuelCost: totalFuelCost,
+      periodMaintenanceCost: totalMaintenanceCost,
+    });
+  }
+
   return {
     totalEarnings,
     earningsByPlatform,
@@ -222,16 +249,17 @@ export function buildAdvancedReport(input: AdvancedReportInput): AdvancedReportR
     netProfitPerKm,
     minRecommendedFarePerKm,
     monthlyRows,
+    tcoBreakdown,
   };
 }
 
 function generateReportHtml(report: AdvancedReportResult, input: AdvancedReportInput): string {
   const { selectedVehicle, period } = input;
-  const periodLabel = period === 'current_month' ? 'M\u00EAs Atual' : 'Todo o Per\u00EDodo';
+  const periodLabel = period === 'current_month' ? 'Mês Atual' : 'Todo o Período';
   const generationDate = new Date().toLocaleString('pt-BR');
   const vehicleInfo = selectedVehicle
     ? `${selectedVehicle.name} ${selectedVehicle.plate ? `(${selectedVehicle.plate})` : ''}`
-    : 'Todos os Ve\u00EDculos';
+    : 'Todos os Veículos';
 
   const rowsHtml = report.monthlyRows
     .map(
@@ -260,12 +288,55 @@ function generateReportHtml(report: AdvancedReportResult, input: AdvancedReportI
     )
     .join('');
 
+  // TCO Breakdown HTML
+  let tcoHtml = '';
+  if (report.tcoBreakdown) {
+    const tco = report.tcoBreakdown;
+    const fallbackWarning = tco.isUsingFallbackVariable
+      ? `<div class="fallback-warning"><strong>Aviso:</strong> Menos de 100 km registrados no período. Custo variável baseado na média estimada do catálogo.</div>`
+      : '';
+
+    tcoHtml = `
+  <div class="section">
+    <div class="section-title">TCO Realista (Custo Total de Propriedade)</div>
+    <div class="cards" style="grid-template-columns: repeat(3, 1fr);">
+      <div class="card">
+        <div class="card-title">Custo Variável Observado</div>
+        <div class="card-value">R$ ${formatTcoPerKm(tco.observedVariablePerKm)}/km</div>
+        <div class="card-subtitle">Combustível: R$ ${formatTcoPerKm(tco.observedFuelPerKm)}/km</div>
+        <div class="card-subtitle">Manutenção: R$ ${formatTcoPerKm(tco.observedMaintenancePerKm)}/km</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Custos Fixos + Depreciação</div>
+        <div class="card-value">R$ ${formatTcoPerKm(tco.estimatedFixedPerKm)}/km</div>
+        <div class="card-subtitle">Depreciação 8% + Seguro 5% + IPVA + CRLV</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Provisão de Desgaste</div>
+        <div class="card-value">R$ ${formatTcoPerKm(tco.estimatedWearProvisionPerKm)}/km</div>
+        <div class="card-subtitle">Base por categoria menos manutenção observada</div>
+      </div>
+    </div>
+    <div class="tco-total">
+      <div class="tco-total-label">TCO Total Realista</div>
+      <div class="tco-total-value">R$ ${formatTcoPerKm(tco.totalTcoPerKm)}/km</div>
+      <div class="tco-total-subtitle">Reserva sugerida para o período: ${formatBrCurrency(tco.suggestedReserveTotal)}</div>
+    </div>
+    <div class="tco-meta">
+      <span>FIPE usada: R$ ${formatBrNumber(tco.fipeUsed)} (${tco.fipeSource === 'api' ? 'Oficial' : tco.fipeSource === 'manual' ? 'Manual' : 'Estimada'})</span>
+      <span>Tarifa mínima recomendada (+35%): R$ ${formatTcoPerKm(tco.totalTcoPerKm * 1.35)}/km</span>
+    </div>
+    ${fallbackWarning}
+  </div>
+    `.trim();
+  }
+
   return `
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <title>Relat\u00F3rio Avan\u00E7ado ManutCar V3</title>
+  <title>Relatório Avançado ManutCar V3</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 1.4; color: #1a1a1a; padding: 20mm; }
@@ -281,6 +352,7 @@ function generateReportHtml(report: AdvancedReportResult, input: AdvancedReportI
     .card-value { font-size: 20px; font-weight: 700; color: #1e293b; }
     .card-value.positive { color: #059669; }
     .card-value.negative { color: #dc2626; }
+    .card-subtitle { font-size: 10px; color: #64748b; margin-top: 4px; }
     .section { margin-bottom: 24px; }
     .section-title { font-size: 14px; font-weight: 600; color: #1e293b; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #e2e8f0; }
     table { width: 100%; border-collapse: collapse; font-size: 11px; }
@@ -291,6 +363,12 @@ function generateReportHtml(report: AdvancedReportResult, input: AdvancedReportI
     tr:last-child td { border-bottom: none; }
     .positive { color: #059669; }
     .negative { color: #dc2626; }
+    .tco-total { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 16px; margin-top: 16px; text-align: center; }
+    .tco-total-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: #166534; margin-bottom: 4px; }
+    .tco-total-value { font-size: 28px; font-weight: 700; color: #166534; }
+    .tco-total-subtitle { font-size: 11px; color: #166534; margin-top: 4px; }
+    .tco-meta { display: flex; justify-content: space-between; margin-top: 12px; font-size: 11px; color: #64748b; }
+    .fallback-warning { background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 10px; margin-top: 12px; font-size: 11px; color: #92400e; }
     .footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid #e2e8f0; font-size: 10px; color: #6b7280; text-align: center; line-height: 1.6; }
     @media print {
       .no-print { display: none; }
@@ -303,11 +381,11 @@ function generateReportHtml(report: AdvancedReportResult, input: AdvancedReportI
   <div class="header">
     <div>
       <div class="brand">ManutCar V3</div>
-      <div class="subtitle">Relat\u00F3rio Financeiro Avan\u00E7ado e TCO</div>
+      <div class="subtitle">Relatório Financeiro Avançado e TCO</div>
     </div>
     <div class="meta">
-      <div><strong>Ve\u00EDculo:</strong> ${vehicleInfo}</div>
-      <div><strong>Per\u00EDodo:</strong> ${periodLabel}</div>
+      <div><strong>Veículo:</strong> ${vehicleInfo}</div>
+      <div><strong>Período:</strong> ${periodLabel}</div>
       <div><strong>Gerado em:</strong> ${generationDate}</div>
     </div>
   </div>
@@ -322,7 +400,7 @@ function generateReportHtml(report: AdvancedReportResult, input: AdvancedReportI
       <div class="card-value negative">${formatBrCurrency(report.totalExpenses)}</div>
     </div>
     <div class="card">
-      <div class="card-title">Resultado L\u00EDquido</div>
+      <div class="card-title">Resultado Líquido</div>
       <div class="card-value ${report.netOperationalResult >= 0 ? 'positive' : 'negative'}">${formatBrCurrency(report.netOperationalResult)}</div>
     </div>
     <div class="card">
@@ -330,7 +408,7 @@ function generateReportHtml(report: AdvancedReportResult, input: AdvancedReportI
       <div class="card-value">${formatBrCurrency(report.realCostPerKm)}</div>
     </div>
     <div class="card">
-      <div class="card-title">Tarifa M\u00EDnima Rec. / km</div>
+      <div class="card-title">Tarifa Mínima Rec. / km</div>
       <div class="card-value">${formatBrCurrency(report.minRecommendedFarePerKm)}</div>
     </div>
   </div>
@@ -342,7 +420,7 @@ function generateReportHtml(report: AdvancedReportResult, input: AdvancedReportI
         <tr>
           <th>Plataforma</th>
           <th>Receita</th>
-          <th>Participa\u00E7\u00E3o</th>
+          <th>Participação</th>
         </tr>
       </thead>
       <tbody>
@@ -356,16 +434,18 @@ function generateReportHtml(report: AdvancedReportResult, input: AdvancedReportI
     </table>
   </div>
 
+  ${tcoHtml}
+
   <div class="section">
-    <div class="section-title">Evolu\u00E7\u00E3o Mensal</div>
+    <div class="section-title">Evolução Mensal</div>
     <table>
       <thead>
         <tr>
-          <th>M\u00EAs</th>
+          <th>Mês</th>
           <th>Receita</th>
-          <th>Combust\u00EDvel</th>
-          <th>Manuten\u00E7\u00E3o</th>
-          <th>Saldo L\u00EDquido</th>
+          <th>Combustível</th>
+          <th>Manutenção</th>
+          <th>Saldo Líquido</th>
           <th>Km</th>
         </tr>
       </thead>
@@ -376,7 +456,7 @@ function generateReportHtml(report: AdvancedReportResult, input: AdvancedReportI
   </div>
 
   <div class="footer">
-    Relat\u00F3rio auxiliar gerado pelo ManutCar V3 para confer\u00EAncia financeira e apoio ao contador/IR. N\u00E3o substitui apura\u00E7\u00E3o fiscal oficial.
+    Relatório auxiliar gerado pelo ManutCar V3 para conferência financeira e apoio ao contador/IR. Não substitui apuração fiscal oficial.
   </div>
 </body>
 </html>
@@ -435,6 +515,26 @@ export async function exportAdvancedReportPdf(input: AdvancedReportInput): Promi
     lines.push(`Lucro Liquido / km: ${formatBrCurrency(report.netProfitPerKm)}`);
     lines.push(`Tarifa Minima Recomendada / km: ${formatBrCurrency(report.minRecommendedFarePerKm)}`);
     lines.push('');
+    
+    if (report.tcoBreakdown) {
+      const tco = report.tcoBreakdown;
+      lines.push('DETALHAMENTO TCO REALISTA');
+      lines.push('-------------------------');
+      lines.push(`Custo Variavel Observado: R$ ${formatTcoPerKm(tco.observedVariablePerKm)}/km`);
+      lines.push(`  - Combustivel: R$ ${formatTcoPerKm(tco.observedFuelPerKm)}/km`);
+      lines.push(`  - Manutencao: R$ ${formatTcoPerKm(tco.observedMaintenancePerKm)}/km`);
+      lines.push(`Custos Fixos + Depreciacao: R$ ${formatTcoPerKm(tco.estimatedFixedPerKm)}/km`);
+      lines.push(`Provisao de Desgaste: R$ ${formatTcoPerKm(tco.estimatedWearProvisionPerKm)}/km`);
+      lines.push(`TCO Total Realista: R$ ${formatTcoPerKm(tco.totalTcoPerKm)}/km`);
+      lines.push(`Reserva Sugerida: ${formatBrCurrency(tco.suggestedReserveTotal)}`);
+      lines.push(`FIPE Usada: R$ ${formatBrNumber(tco.fipeUsed)} (${tco.fipeSource === 'api' ? 'Oficial' : tco.fipeSource === 'manual' ? 'Manual' : 'Estimada'})`);
+      lines.push(`Tarifa Minima Recomendada (+35%): R$ ${formatTcoPerKm(tco.totalTcoPerKm * 1.35)}/km`);
+      if (tco.isUsingFallbackVariable) {
+        lines.push('AVISO: Menos de 100 km registrados. Usando media estimada do catalogo.');
+      }
+      lines.push('');
+    }
+    
     lines.push('RECEITA POR PLATAFORMA');
     lines.push('----------------------');
     Object.entries(report.earningsByPlatform).forEach(([platform, amount]) => {
@@ -489,6 +589,23 @@ export async function exportAdvancedReportCsv(input: AdvancedReportInput): Promi
   lines.push(`Lucro Liquido / km;${formatBrCurrency(report.netProfitPerKm)}`);
   lines.push(`Tarifa Minima Recomendada / km;${formatBrCurrency(report.minRecommendedFarePerKm)}`);
   lines.push('');
+
+  if (report.tcoBreakdown) {
+    const tco = report.tcoBreakdown;
+    lines.push('DETALHAMENTO TCO REALISTA');
+    lines.push('Metrica;Valor');
+    lines.push(`Custo Variavel Observado (Comb. + Manut.);R$ ${formatTcoPerKm(tco.observedVariablePerKm)}/km`);
+    lines.push(`  Combustivel;R$ ${formatTcoPerKm(tco.observedFuelPerKm)}/km`);
+    lines.push(`  Manutencao;R$ ${formatTcoPerKm(tco.observedMaintenancePerKm)}/km`);
+    lines.push(`Custos Fixos + Depreciacao Estimados;R$ ${formatTcoPerKm(tco.estimatedFixedPerKm)}/km`);
+    lines.push(`Provisao de Desgaste (sem dupla contagem);R$ ${formatTcoPerKm(tco.estimatedWearProvisionPerKm)}/km`);
+    lines.push(`TCO Total Realista;R$ ${formatTcoPerKm(tco.totalTcoPerKm)}/km`);
+    lines.push(`Reserva Sugerida Total;${formatBrCurrency(tco.suggestedReserveTotal)}`);
+    lines.push(`FIPE Usada;R$ ${formatBrNumber(tco.fipeUsed)} (${tco.fipeSource === 'api' ? 'Oficial' : tco.fipeSource === 'manual' ? 'Manual' : 'Estimada'})`);
+    lines.push(`Tarifa Minima Recomendada (+35%);R$ ${formatTcoPerKm(tco.totalTcoPerKm * 1.35)}/km`);
+    lines.push(`Usando Fallback Estimado;${tco.isUsingFallbackVariable ? 'Sim' : 'Não'}`);
+    lines.push('');
+  }
 
   lines.push('RECEITA POR PLATAFORMA');
   lines.push('Plataforma;Receita;Participacao %');
