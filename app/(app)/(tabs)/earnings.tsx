@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,8 @@ import {
   Keyboard,
   FlatList,
   Platform,
+  Modal,
+  ActivityIndicator,
 } from 'react-native';
 import { useDatabase } from '@nozbe/watermelondb/react';
 import { Q } from '@nozbe/watermelondb';
@@ -17,6 +19,16 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSync } from '@/contexts/SyncContext';
 import Vehicle from '@/database/models/Vehicle';
 import DailyEarning from '@/database/models/DailyEarning';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { supabase } from '@/lib/supabase';
+import UpgradeProModal from '@/src/components/UpgradeProModal';
+import {
+  parseEarningsText,
+  parseEarningsPdfFile,
+  ParsedEarningItem,
+  EarningPlatform,
+  EarningsParseResult,
+} from '@/src/utils/earningsParser';
 
 const PLATFORMS = ['Uber', '99', 'InDrive', 'Particular'] as const;
 type PlatformType = typeof PLATFORMS[number];
@@ -27,6 +39,9 @@ const PLATFORM_STYLES: Record<PlatformType, string> = {
   InDrive: 'bg-orange-500 border-orange-500',
   Particular: 'bg-emerald-600 border-emerald-600',
 };
+
+const IMPORT_PLATFORMS = ['Auto', 'Uber', '99'] as const;
+type ImportPlatformType = typeof IMPORT_PLATFORMS[number];
 
 function formatCurrency(value: number): string {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -42,6 +57,11 @@ function formatDate(date: Date): string {
     month: '2-digit',
     year: 'numeric',
   });
+}
+
+function formatDateShort(dateStr: string): string {
+  const d = new Date(dateStr + 'T00:00:00');
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 // Cross-platform confirmation helper
@@ -74,6 +94,21 @@ export default function Earnings() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [dbReady, setDbReady] = useState(false);
+
+  // Import related state
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importPlatform, setImportPlatform] = useState<ImportPlatformType>('Auto');
+  const [importPreview, setImportPreview] = useState<(ParsedEarningItem & { isDuplicate?: boolean })[]>([]);
+  const [importLoading, setImportLoading] = useState(false);
+  const [importError, setImportError] = useState('');
+  const [isPro, setIsPro] = useState(false);
+  const [proChecked, setProChecked] = useState(false);
+  const [monthlyImportCount, setMonthlyImportCount] = useState(0);
+  const [lastImportedIds, setLastImportedIds] = useState<string[]>([]);
+  const [showUndoBanner, setShowUndoBanner] = useState(false);
+  const [upgradeModalVisible, setUpgradeModalVisible] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Reactive vehicles query
   const vehiclesQuery = useMemo(
@@ -153,6 +188,72 @@ export default function Earnings() {
     [vehiclesList, selectedVehicleId]
   );
 
+  // Freemium check - same pattern as vehicles.tsx
+  useEffect(() => {
+    if (!user) return;
+    let mounted = true;
+
+    const checkProStatus = async () => {
+      try {
+        const cacheKey = `@manutcar_referral_${user.id}`;
+        const cached = await AsyncStorage.getItem(cacheKey);
+        let proUntil: string | null = null;
+
+        if (cached) {
+          try {
+            const parsed = JSON.parse(cached);
+            proUntil = parsed.proUntil ?? null;
+          } catch {
+            proUntil = null;
+          }
+        }
+
+        // Silent refresh from Supabase
+        try {
+          const { data, error } = await supabase
+            .from('profiles')
+            .select('pro_until')
+            .eq('id', user.id)
+            .maybeSingle();
+
+          if (!error && data?.pro_until) {
+            proUntil = data.pro_until;
+            await AsyncStorage.setItem(cacheKey, JSON.stringify({ proUntil }));
+          }
+        } catch {
+          // Ignore network errors, use cache
+        }
+
+        if (mounted) {
+          const isProNow = proUntil ? new Date(proUntil) > new Date() : false;
+          setIsPro(isProNow);
+          setProChecked(true);
+        }
+      } catch {
+        if (mounted) {
+          setIsPro(false);
+          setProChecked(true);
+        }
+      }
+    };
+
+    checkProStatus();
+    return () => { mounted = false; };
+  }, [user]);
+
+  // Monthly import count
+  useEffect(() => {
+    if (!user || !proChecked) return;
+    const now = new Date();
+    const monthKey = `${now.getFullYear()}_${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const storageKey = `@manutcar_earnings_imports_${user.id}_${monthKey}`;
+
+    AsyncStorage.getItem(storageKey).then((val) => {
+      const count = val ? parseInt(val, 10) : 0;
+      setMonthlyImportCount(count);
+    });
+  }, [user, proChecked]);
+
   const handleSync = async () => {
     await syncNow();
   };
@@ -215,7 +316,6 @@ export default function Earnings() {
             record.amount = amountValue;
             record.kmDriven = kmValue;
             record.notes = notes.trim() || '';
-            // updatedAt is @readonly - managed automatically by WatermelonDB
           });
         });
       } else {
@@ -226,7 +326,6 @@ export default function Earnings() {
           Alert.alert('Erro', msg);
           return;
         }
-        // Ensure vehicleId is set to the active vehicle's exact local id
         const vehicleId = selectedVehicleId!;
         if (!vehicleId) {
           setErrorMsg('Veículo não selecionado.');
@@ -241,7 +340,6 @@ export default function Earnings() {
             record.kmDriven = kmValue;
             record.date = now;
             record.notes = notes.trim() || '';
-            // createdAt and updatedAt are @readonly - managed automatically
           });
         });
       }
@@ -260,14 +358,12 @@ export default function Earnings() {
     if (!confirmed) return;
 
     try {
-      // Optimistic update - remove from local list immediately
       setEarningsList(prev => prev.filter(e => e.id !== record.id));
 
       await database.write(async () => {
         await record.markAsDeleted();
       });
 
-      // Trigger sync after deletion
       if (isOnline) {
         await syncNow();
       }
@@ -275,7 +371,6 @@ export default function Earnings() {
       const errorMessage = error instanceof Error ? error.message : String(error);
       console.error('[Earnings] Erro ao excluir ganho:', error);
       Alert.alert('Erro ao Excluir', `Não foi possível excluir: ${errorMessage}`, [{ text: 'OK' }]);
-      // Re-fetch would happen via subscription, but we could also re-add optimistically if needed
     }
   };
 
@@ -296,6 +391,237 @@ export default function Earnings() {
       case 'InDrive': return '#FFFFFF';
       case 'Particular': return '#FFFFFF';
       default: return '#FFFFFF';
+    }
+  };
+
+  // Import functionality
+  const checkImportLimit = (): boolean => {
+    if (isPro) return true;
+    return monthlyImportCount < 5;
+  };
+
+  const openImportModal = () => {
+    if (!selectedVehicleId) {
+      Alert.alert('Atenção', 'Selecione um veículo antes de importar ganhos.');
+      return;
+    }
+    if (!checkImportLimit()) {
+      setUpgradeModalVisible(true);
+      return;
+    }
+    setImportText('');
+    setImportPlatform('Auto');
+    setImportPreview([]);
+    setImportError('');
+    setShowImportModal(true);
+  };
+
+  const closeImportModal = () => {
+    setShowImportModal(false);
+    setImportText('');
+    setImportPreview([]);
+    setImportError('');
+  };
+
+  const parseImportText = async () => {
+    if (!importText.trim()) {
+      setImportError('Cole o texto do resumo ou selecione um arquivo.');
+      return;
+    }
+    setImportLoading(true);
+    setImportError('');
+
+    try {
+      const preferredPlatform = importPlatform === 'Auto' ? undefined : importPlatform;
+      const result: EarningsParseResult = parseEarningsText(importText, preferredPlatform, true);
+      
+      if (result.items.length === 0) {
+        setImportError('Nenhum ganho identificado. Verifique o formato do texto.');
+        setImportPreview([]);
+      } else {
+        // Check for duplicates against existing earnings
+        const existingMap = new Map<string, DailyEarning>();
+        earningsList.forEach(e => {
+          const key = `${e.date.split('T')[0]}|${e.platform}|${Math.round(e.amount * 100)}`;
+          existingMap.set(key, e);
+        });
+
+        const itemsWithDupCheck = result.items.map(item => {
+          const itemDate = item.date.split('T')[0];
+          const key = `${itemDate}|${item.platform}|${Math.round(item.amount * 100)}`;
+          return { ...item, isDuplicate: existingMap.has(key) };
+        });
+
+        setImportPreview(itemsWithDupCheck);
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Erro ao analisar texto';
+      setImportError(msg);
+      setImportPreview([]);
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const handleFileSelect = async (file: File) => {
+    setImportLoading(true);
+    setImportError('');
+
+    try {
+      let result: EarningsParseResult;
+      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        result = await parseEarningsPdfFile(file);
+      } else {
+        const text = await file.text();
+        const preferredPlatform = importPlatform === 'Auto' ? undefined : importPlatform;
+        result = parseEarningsText(text, preferredPlatform, true);
+      }
+
+      if (result.items.length === 0) {
+        setImportError('Nenhum ganho identificado no arquivo.');
+        setImportPreview([]);
+      } else {
+        const existingMap = new Map<string, DailyEarning>();
+        earningsList.forEach(e => {
+          const key = `${e.date.split('T')[0]}|${e.platform}|${Math.round(e.amount * 100)}`;
+          existingMap.set(key, e);
+        });
+
+        const itemsWithDupCheck = result.items.map(item => {
+          const itemDate = item.date.split('T')[0];
+          const key = `${itemDate}|${item.platform}|${Math.round(item.amount * 100)}`;
+          return { ...item, isDuplicate: existingMap.has(key) };
+        });
+
+        setImportPreview(itemsWithDupCheck);
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Erro ao processar arquivo';
+      setImportError(msg);
+      setImportPreview([]);
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const triggerFileInput = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      handleFileSelect(file);
+    }
+    // Reset input to allow selecting same file again
+    if (e.target) e.target.value = '';
+  };
+
+  const updatePreviewItem = (index: number, field: 'amount' | 'kmDriven', value: string) => {
+    setImportPreview(prev => {
+      const next = [...prev];
+      const numValue = field === 'amount' ? parseFloat(value.replace(',', '.')) : parseFloat(value.replace(',', '.'));
+      next[index] = { ...next[index], [field]: isNaN(numValue) ? 0 : numValue };
+      return next;
+    });
+  };
+
+  const removePreviewItem = (index: number) => {
+    setImportPreview(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const confirmImport = async () => {
+    if (!selectedVehicleId || !user?.id) return;
+    if (importPreview.length === 0) {
+      setImportError('Nenhum item para importar.');
+      return;
+    }
+
+    const validItems = importPreview.filter(item => item.amount > 0);
+    if (validItems.length === 0) {
+      setImportError('Todos os itens têm valor zero.');
+      return;
+    }
+
+    setImportLoading(true);
+    setImportError('');
+
+    try {
+      const now = new Date();
+      const createdIds: string[] = [];
+
+      await database.write(async () => {
+        const earningsCollection = database.collections.get<DailyEarning>('daily_earnings');
+        if (!earningsCollection) throw new Error('Tabela de ganhos não disponível');
+
+        for (const item of validItems) {
+          const record = await earningsCollection.create((r) => {
+            r.userId = user!.id;
+            r.vehicleId = selectedVehicleId!;
+            r.platform = item.platform;
+            r.amount = item.amount;
+            r.kmDriven = item.kmDriven || 0;
+            r.date = new Date(item.date);
+            r.notes = item.notes || '';
+          });
+          createdIds.push(record.id);
+        }
+      });
+
+      // Update monthly import count
+      const nowDate = new Date();
+      const monthKey = `${nowDate.getFullYear()}_${String(nowDate.getMonth() + 1).padStart(2, '0')}`;
+      const storageKey = `@manutcar_earnings_imports_${user.id}_${monthKey}`;
+      const newCount = monthlyImportCount + 1;
+      await AsyncStorage.setItem(storageKey, String(newCount));
+      setMonthlyImportCount(newCount);
+
+      setLastImportedIds(createdIds);
+      setShowUndoBanner(true);
+      closeImportModal();
+
+      // Auto-hide undo banner after 10 seconds
+      setTimeout(() => setShowUndoBanner(false), 10000);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Erro ao importar ganhos';
+      setImportError(msg);
+      Alert.alert('Erro na Importação', msg, [{ text: 'OK' }]);
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const undoLastImport = async () => {
+    if (lastImportedIds.length === 0) return;
+
+    const confirmed = await confirmDelete(`Desfazer importação de ${lastImportedIds.length} registro(s)?`);
+    if (!confirmed) return;
+
+    try {
+      await database.write(async () => {
+        for (const id of lastImportedIds) {
+          const record = await database.collections.get<DailyEarning>('daily_earnings').find(id);
+          await record.markAsDeleted();
+        }
+      });
+
+      // Decrement import count
+      const nowDate = new Date();
+      const monthKey = `${nowDate.getFullYear()}_${String(nowDate.getMonth() + 1).padStart(2, '0')}`;
+      const storageKey = `@manutcar_earnings_imports_${user?.id}_${monthKey}`;
+      const newCount = Math.max(0, monthlyImportCount - 1);
+      await AsyncStorage.setItem(storageKey, String(newCount));
+      setMonthlyImportCount(newCount);
+
+      setLastImportedIds([]);
+      setShowUndoBanner(false);
+
+      if (isOnline) {
+        await syncNow();
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Erro ao desfazer importação';
+      Alert.alert('Erro', msg, [{ text: 'OK' }]);
     }
   };
 
@@ -371,22 +697,52 @@ export default function Earnings() {
         </View>
       )}
 
-      {/* Quick Form */}
-      <TouchableOpacity
-        onPress={() => {
-          if (!editingRecord) {
-            resetForm();
-            setShowForm(true);
-          }
-        }}
-        className={`m-4 p-4 rounded-xl border-2 border-dashed flex-row items-center justify-center gap-2 ${
-          showForm || editingRecord ? 'hidden' : ''
-        }`}
-      >
-        <Ionicons name="add-circle-outline" size={24} color="#1E3A8A" />
-        <Text className="text-primary font-semibold">Lançar Ganho do Turno</Text>
-      </TouchableOpacity>
+      {/* Import Button & Quick Form Row */}
+      <View className="px-4 mb-2 flex-row items-center gap-2">
+        {selectedVehicleId && (
+          <TouchableOpacity
+            onPress={openImportModal}
+            className="flex-1 bg-slate-100 border border-slate-300 rounded-xl py-3 px-4 flex-row items-center justify-center gap-2"
+            disabled={importLoading}
+          >
+            <Ionicons name="download-outline" size={20} color="#1E3A8A" />
+            <Text className="text-primary font-semibold text-sm">Importar Uber / 99</Text>
+            {!isPro && monthlyImportCount > 0 && (
+              <View className="bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded-full">
+                {monthlyImportCount}/5
+              </View>
+            )}
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity
+          onPress={() => {
+            if (!editingRecord) {
+              resetForm();
+              setShowForm(true);
+            }
+          }}
+          className={`flex-1 p-4 rounded-xl border-2 border-dashed flex-row items-center justify-center gap-2 ${
+            showForm || editingRecord ? 'hidden' : ''
+          }`}
+        >
+          <Ionicons name="add-circle-outline" size={24} color="#1E3A8A" />
+          <Text className="text-primary font-semibold">Lançar Ganho</Text>
+        </TouchableOpacity>
+      </View>
 
+      {/* Undo Banner */}
+      {showUndoBanner && lastImportedIds.length > 0 && (
+        <View className="mx-4 mb-3 p-3 bg-amber-50 border border-amber-200 rounded-lg flex-row items-center justify-between">
+          <Text className="text-sm text-amber-800">
+            {lastImportedIds.length} ganho(s) importado(s)
+          </Text>
+          <TouchableOpacity onPress={undoLastImport} className="text-amber-700 font-semibold text-sm">
+            Desfazer
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Quick Form */}
       {showForm && (
         <View className="m-4 p-4 bg-surface rounded-xl border border-border">
           <View className="flex-row justify-between items-center mb-4">
@@ -516,6 +872,209 @@ export default function Earnings() {
         </View>
       )}
 
+      {/* Import Modal */}
+      <Modal visible={showImportModal} animationType="slide" transparent={true} onRequestClose={closeImportModal}>
+        <View className="flex-1 bg-black/50 justify-center items-center p-4">
+          <View className="w-full max-w-md bg-white rounded-2xl p-6 shadow-xl max-h-[90vh]">
+            <View className="flex-row justify-between items-start mb-4">
+              <Text className="text-2xl font-bold text-slate-900">Importar Ganhos Uber / 99</Text>
+              <TouchableOpacity onPress={closeImportModal} className="p-2">
+                <Text className="text-2xl text-slate-500">×</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Platform Selector for Import */}
+            <View className="mb-4">
+              <Text className="text-sm font-medium text-slate-700 mb-2">Plataforma de origem</Text>
+              <View className="flex-row gap-2">
+                {IMPORT_PLATFORMS.map((p) => (
+                  <TouchableOpacity
+                    key={p}
+                    onPress={() => setImportPlatform(p)}
+                    className={`flex-1 px-3 py-2 rounded-lg border-2 items-center justify-center ${
+                      importPlatform === p
+                        ? 'bg-primary border-primary'
+                        : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    <Text
+                      className={`font-semibold text-sm ${
+                        importPlatform === p ? 'text-white' : 'text-slate-800'
+                      }`}
+                    >
+                      {p}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
+            {/* File Input (Web only) */}
+            {Platform.OS === 'web' && (
+              <View className="mb-4">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pdf,.csv"
+                  onChange={handleFileChange}
+                  style={{ display: 'none' }}
+                />
+                <TouchableOpacity
+                  onPress={triggerFileInput}
+                  className="w-full bg-slate-100 border-2 border-dashed border-slate-300 rounded-xl py-4 px-4 flex-row items-center justify-center gap-2"
+                  disabled={importLoading}
+                >
+                  <Ionicons name="document-outline" size={24} color="#64748B" />
+                  <Text className="text-slate-600 font-medium">Selecionar PDF (Resumo Fiscal Uber) ou CSV</Text>
+                </TouchableOpacity>
+                <Text className="text-xs text-slate-500 text-center mt-2">
+                  PDF: Resumo Fiscal Mensal Uber | CSV: Extrato Uber/99
+                </Text>
+              </View>
+            )}
+
+            {/* Text Input Area */}
+            <View className="mb-4">
+              <Text className="text-sm font-medium text-slate-700 mb-2">
+                Ou cole o resumo do app Uber Driver / 99 Motorista
+              </Text>
+              <TextInput
+                value={importText}
+                onChangeText={setImportText}
+                placeholder="Cole aqui o texto do resumo diário/semanal ou CSV..."
+                placeholderTextColor="#9CA3AF"
+                style={{ color: '#0F172A' }}
+                className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base"
+                multiline
+                numberOfLines={6}
+              />
+            </View>
+
+            {/* Analyze Button */}
+            <TouchableOpacity
+              onPress={parseImportText}
+              disabled={importLoading || !importText.trim()}
+              className="w-full bg-primary py-3 rounded-lg flex-row items-center justify-center gap-2 mb-4 disabled:opacity-50"
+            >
+              {importLoading ? (
+                <ActivityIndicator color="white" size="small" />
+              ) : (
+                <>
+                  <Ionicons name="search-outline" size={20} color="white" />
+                  <Text className="text-white font-semibold">Analisar</Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            {/* Error Message */}
+            {importError && (
+              <View className="mb-3 p-3 bg-red-50 border border-red-200 rounded-lg">
+                <Text className="text-sm text-red-700 text-center">{importError}</Text>
+              </View>
+            )}
+
+            {/* Preview List */}
+            {importPreview.length > 0 && (
+              <View className="mb-4 max-h-60 overflow-y-auto">
+                <View className="flex-row justify-between items-center mb-2">
+                  <Text className="font-semibold text-slate-800">Pré-visualização ({importPreview.length} itens)</Text>
+                  {importPreview.some(i => (i as any).isDuplicate) && (
+                    <View className="bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded-full">
+                      Possíveis duplicatas detectadas
+                    </View>
+                  )}
+                </View>
+                {importPreview.map((item, index) => (
+                  <View key={`${item.id}-${index}`} className="bg-slate-50 border border-slate-200 rounded-lg p-3 mb-2">
+                    <View className="flex-row justify-between items-start mb-2">
+                      <View className="flex-row items-center gap-2">
+                        <View
+                          className="w-7 h-7 rounded-lg flex-row items-center justify-center"
+                          style={{ backgroundColor: getPlatformColor(item.platform) }}
+                        >
+                          <Text className="text-xs font-bold" style={{ color: getPlatformTextColor(item.platform) }}>
+                            {item.platform === 'Uber' ? 'UB' : item.platform === '99' ? '99' : item.platform === 'InDrive' ? 'ID' : 'PR'}
+                          </Text>
+                        </View>
+                        <View>
+                          <Text className="font-semibold text-slate-900">{item.platform}</Text>
+                          <Text className="text-xs text-slate-500">{formatDateShort(item.date)}</Text>
+                        </View>
+                      </View>
+                      {(item as any).isDuplicate && (
+                        <View className="bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded-full">
+                          Duplicata
+                        </View>
+                      )}
+                    </View>
+
+                    <View className="flex-row items-center gap-4 mb-2">
+                      <View className="flex-1">
+                        <Text className="text-xs text-slate-500 mb-1">Valor (R$)</Text>
+                        <TextInput
+                          value={item.amount.toFixed(2).replace('.', ',')}
+                          onChangeText={(v) => updatePreviewItem(index, 'amount', v)}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base font-medium text-right"
+                          keyboardType="decimal-pad"
+                        />
+                      </View>
+                      <View className="flex-1">
+                        <Text className="text-xs text-slate-500 mb-1">Km</Text>
+                        <TextInput
+                          value={item.kmDriven ? item.kmDriven.toString() : ''}
+                          onChangeText={(v) => updatePreviewItem(index, 'kmDriven', v)}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base font-medium text-right"
+                          keyboardType="decimal-pad"
+                        />
+                      </View>
+                    </View>
+
+                    {item.notes && (
+                      <View className="mb-2">
+                        <Text className="text-xs text-slate-500 mb-1">Observação</Text>
+                        <Text className="text-sm text-slate-700">{item.notes}</Text>
+                      </View>
+                    )}
+
+                    <TouchableOpacity
+                      onPress={() => removePreviewItem(index)}
+                      className="text-red-600 text-sm font-medium"
+                    >
+                      Remover item
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {/* Confirm Import Button */}
+            {importPreview.length > 0 && (
+              <TouchableOpacity
+                onPress={confirmImport}
+                disabled={importLoading}
+                className="w-full bg-emerald-600 py-3 rounded-lg flex-row items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {importLoading ? (
+                  <ActivityIndicator color="white" size="small" />
+                ) : (
+                  <>
+                    <Ionicons name="checkmark-circle-outline" size={20} color="white" />
+                    <Text className="text-white font-semibold">Confirmar Importação ({importPreview.filter(i => i.amount > 0).length} itens)</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Upgrade Pro Modal */}
+      <UpgradeProModal
+        visible={upgradeModalVisible}
+        onClose={() => setUpgradeModalVisible(false)}
+        initialReason="Limite de 5 importações/mês atingido no Plano Grátis. Upgrade para importações ilimitadas."
+      />
+
       {/* Earnings List */}
       <View className="px-4">
         {loading ? (
@@ -535,7 +1094,7 @@ export default function Earnings() {
               Nenhum ganho lançado
             </Text>
             <Text className="text-textSecondary text-center mt-1">
-              Toque em "Lançar Ganho do Turno" para começar
+              Toque em "Lançar Ganho do Turno" ou "Importar Uber / 99" para começar
             </Text>
           </View>
         ) : (
