@@ -1,0 +1,427 @@
+import { VEHICLE_CATALOG, VehicleModel } from '@/constants/vehicleCatalog';
+
+export interface ParsedCrlvData {
+  docType: 'CRLV';
+  plate?: string;
+  brand?: string;
+  model?: string;
+  year?: number;
+  renavam?: string;
+  exerciseYear?: number;
+  fuelType?: string;
+  dueDate?: string;
+  rawSummary: string;
+}
+
+export interface ParsedCnhData {
+  docType: 'CNH';
+  validUntil?: string;
+  category?: string;
+  hasEar: boolean;
+  rawSummary: string;
+}
+
+export type ParsedDocumentResult = ParsedCrlvData | ParsedCnhData | null;
+
+function normalizeText(text: string): string {
+  return text
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractStringsFromPdfContent(content: string): string[] {
+  const strings: string[] = [];
+  
+  let inBtEt = false;
+  let buffer = '';
+  
+  for (let i = 0; i < content.length; i++) {
+    const char = content[i];
+    const nextChar = content[i + 1] || '';
+    
+    if (char === 'B' && nextChar === 'T') {
+      inBtEt = true;
+      buffer = '';
+      i++;
+      continue;
+    }
+    
+    if (char === 'E' && nextChar === 'T') {
+      inBtEt = false;
+      i++;
+      continue;
+    }
+    
+    if (!inBtEt) continue;
+    
+    if (char === '(') {
+      let str = '';
+      let depth = 1;
+      let j = i + 1;
+      while (j < content.length && depth > 0) {
+        const c = content[j];
+        if (c === '(') depth++;
+        else if (c === ')') depth--;
+        if (depth > 0) str += c;
+        j++;
+      }
+      if (str) strings.push(str);
+      i = j - 1;
+      continue;
+    }
+    
+    if (char === '<') {
+      let hex = '';
+      let j = i + 1;
+      while (j < content.length && content[j] !== '>') {
+        hex += content[j];
+        j++;
+      }
+      if (hex) {
+        try {
+          const bytes = new Uint8Array(hex.match(/.{1,2}/g)?.map(b => parseInt(b, 16)) || []);
+          const decoded = new TextDecoder('utf-16be').decode(bytes);
+          if (decoded.trim()) strings.push(decoded);
+        } catch {
+          try {
+            const bytes = new Uint8Array(hex.match(/.{1,2}/g)?.map(b => parseInt(b, 16)) || []);
+            const decoded = new TextDecoder('utf-8').decode(bytes);
+            if (decoded.trim()) strings.push(decoded);
+          } catch {}
+        }
+      }
+      i = j;
+      continue;
+    }
+    
+    if (/[TJ\*'"]/.test(char)) {
+      buffer += ' ';
+    }
+  }
+  
+  return strings;
+}
+
+async function decompressFlate(data: Uint8Array): Promise<Uint8Array | null> {
+  try {
+    const stream = new DecompressionStream('deflate');
+    const writer = stream.writable.getWriter();
+    writer.write(data);
+    writer.close();
+    const result = await new Response(stream.readable).arrayBuffer();
+    return new Uint8Array(result);
+  } catch {
+    try {
+      const stream = new DecompressionStream('deflate-raw');
+      const writer = stream.writable.getWriter();
+      writer.write(data);
+      writer.close();
+      const result = await new Response(stream.readable).arrayBuffer();
+      return new Uint8Array(result);
+    } catch {
+      return null;
+    }
+  }
+}
+
+function extractTextFromPdfBytes(bytes: Uint8Array): string {
+  const content = new TextDecoder('latin1').decode(bytes);
+  const allStrings: string[] = [];
+  
+  const streamRegex = /stream\s+([\s\S]*?)\s+endstream/g;
+  let match;
+  
+  while ((match = streamRegex.exec(content)) !== null) {
+    const streamContent = match[1];
+    const streamBytes = new TextEncoder().encode(streamContent);
+    
+    let decompressed: Uint8Array | null = null;
+    if (content.includes('/FlateDecode') || content.includes('/Fl')) {
+      decompressed = await decompressFlate(streamBytes);
+    }
+    
+    const textContent = decompressed 
+      ? new TextDecoder('latin1').decode(decompressed)
+      : streamContent;
+    
+    const strings = extractStringsFromPdfContent(textContent);
+    allStrings.push(...strings);
+  }
+  
+  const directStrings = extractStringsFromPdfContent(content);
+  allStrings.push(...directStrings);
+  
+  return allStrings.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+export async function extractTextFromPdfFile(file: File): Promise<string> {
+  const arrayBuffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(arrayBuffer);
+  return extractTextFromPdfBytes(bytes);
+}
+
+function detectDocumentType(normalized: string): 'CNH' | 'CRLV' | null {
+  const cnhKeywords = [
+    'CARTEIRA NACIONAL DE HABILITACAO',
+    'CNH',
+    'CATEGORIA',
+    'VALIDADE',
+    'PRIMEIRA HABILITACAO',
+    'REGISTRO'
+  ];
+  
+  const crlvKeywords = [
+    'CERTIFICADO DE REGISTRO E LICENCIAMENTO',
+    'CRLV',
+    'RENAVAM',
+    'PLACA',
+    'EXERCICIO',
+    'CHASSI'
+  ];
+  
+  let cnhScore = 0;
+  let crlvScore = 0;
+  
+  for (const kw of cnhKeywords) {
+    if (normalized.includes(kw)) cnhScore++;
+  }
+  
+  for (const kw of crlvKeywords) {
+    if (normalized.includes(kw)) crlvScore++;
+  }
+  
+  if (cnhScore > crlvScore && cnhScore > 0) return 'CNH';
+  if (crlvScore > cnhScore && crlvScore > 0) return 'CRLV';
+  return null;
+}
+
+function extractCnhData(normalized: string, rawText: string): ParsedCnhData {
+  let validUntil: string | undefined;
+  let category: string | undefined;
+  let hasEar = false;
+  
+  const validityMatch = normalized.match(/VALIDADE\s*:?\s*(\d{2}\/\d{2}\/\d{4})/);
+  if (validityMatch) {
+    validUntil = validityMatch[1];
+  } else {
+    const dateMatches = rawText.match(/\d{2}\/\d{2}\/\d{4}/g);
+    if (dateMatches) {
+      const futureDates = dateMatches
+        .map(d => new Date(d.split('/').reverse().join('-')))
+        .filter(d => !isNaN(d.getTime()) && d > new Date())
+        .sort((a, b) => b.getTime() - a.getTime());
+      if (futureDates.length > 0) {
+        const d = futureDates[0];
+        validUntil = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+      }
+    }
+  }
+  
+  const catMatch = normalized.match(/(?:CAT|CATEGORIA)\s*:?\s*([ABDE]{1,2})/);
+  if (catMatch) {
+    category = catMatch[1];
+  }
+  
+  hasEar = normalized.includes('EAR') || normalized.includes('EXERCE ATIVIDADE REMUNERADA');
+  
+  const catLabel = category ? `Cat. ${category}` : 'Categoria nao identificada';
+  const earLabel = hasEar ? 'EAR: Ativo' : 'Sem EAR (atencao para app)';
+  const rawSummary = `CNH ${catLabel} | ${earLabel}`;
+  
+  return {
+    docType: 'CNH',
+    validUntil,
+    category,
+    hasEar,
+    rawSummary
+  };
+}
+
+function extractPlate(normalized: string): string | undefined {
+  const mercosulMatch = normalized.match(/[A-Z]{3}\d[A-Z]\d{2}/);
+  if (mercosulMatch) return mercosulMatch[0];
+  
+  const oldMatch = normalized.match(/[A-Z]{3}\d{4}/);
+  if (oldMatch) return oldMatch[0];
+  
+  return undefined;
+}
+
+function extractRenavam(normalized: string): string | undefined {
+  const match = normalized.match(/RENAVAM\s*:?\s*(\d{9,11})/);
+  if (match) return match[1];
+  
+  const nearRenavam = normalized.match(/RENAVAM.{0,20}(\d{9,11})/);
+  if (nearRenavam) return nearRenavam[1];
+  
+  return undefined;
+}
+
+function extractExerciseYear(normalized: string): number | undefined {
+  const match = normalized.match(/EXERCICIO\s*:?\s*(20[2-3]\d)/);
+  if (match) return parseInt(match[1], 10);
+  
+  const nearExercise = normalized.match(/EXERCICIO.{0,10}(20[2-3]\d)/);
+  if (nearExercise) return parseInt(nearExercise[1], 10);
+  
+  return undefined;
+}
+
+function extractYear(normalized: string): number | undefined {
+  const patterns = [
+    /ANO\s*(?:MODELO|FABRICACAO)\s*:?\s*(19[9]\d|20[0-2]\d)/,
+    /(?:MODELO|FABRICACAO)\s*:?\s*(19[9]\d|20[0-2]\d)/,
+    /\b(19[9]\d|20[0-2]\d)\b/
+  ];
+  
+  for (const pattern of patterns) {
+    const match = normalized.match(pattern);
+    if (match) {
+      const year = parseInt(match[1], 10);
+      if (year >= 1990 && year <= 2030) return year;
+    }
+  }
+  
+  return undefined;
+}
+
+function extractFuelType(normalized: string): string | undefined {
+  const fuelMap: Record<string, string> = {
+    'GASOLINA': 'Gasolina',
+    'ETANOL': 'Etanol',
+    'ALCOOL': 'Etanol',
+    'FLEX': 'Flex',
+    'DIESEL': 'Diesel',
+    'GNV': 'GNV',
+    'GAS NATURAL': 'GNV',
+    'ELETRICO': 'Eletrico',
+    'ELETRICA': 'Eletrico',
+    'HIBRIDO': 'Flex',
+    'HIBRIDA': 'Flex'
+  };
+  
+  for (const [key, value] of Object.entries(fuelMap)) {
+    if (normalized.includes(key)) return value;
+  }
+  
+  return undefined;
+}
+
+function matchVehicleFromCatalog(brandHint?: string, modelHint?: string): { brand: string; model: string } | null {
+  const allModels: Array<{ brand: string; model: VehicleModel }> = [];
+  
+  for (const brandData of VEHICLE_CATALOG) {
+    for (const model of brandData.models) {
+      allModels.push({ brand: brandData.brand, model });
+    }
+  }
+  
+  if (brandHint) {
+    const brandMatch = allModels.find(m => 
+      normalizeText(m.brand).includes(normalizeText(brandHint))
+    );
+    if (brandMatch) {
+      if (modelHint) {
+        const modelMatch = allModels
+          .filter(m => m.brand === brandMatch.brand)
+          .find(m => normalizeText(m.model.name).includes(normalizeText(modelHint)));
+        if (modelMatch) return { brand: modelMatch.brand, model: modelMatch.model.name };
+      }
+      return { brand: brandMatch.brand, model: brandMatch.model.name };
+    }
+  }
+  
+  if (modelHint) {
+    const modelMatch = allModels.find(m => 
+      normalizeText(m.model.name).includes(normalizeText(modelHint))
+    );
+    if (modelMatch) return { brand: modelMatch.brand, model: modelMatch.model.name };
+  }
+  
+  return null;
+}
+
+function estimateDueDate(plate: string, exerciseYear: number): string | undefined {
+  const lastDigit = plate.replace(/\D/g, '').slice(-1);
+  if (!lastDigit) return undefined;
+  
+  const digit = parseInt(lastDigit, 10);
+  let month: number;
+  
+  if (digit === 1 || digit === 2) month = 7;
+  else if (digit === 3 || digit === 4) month = 8;
+  else if (digit === 5 || digit === 6) month = 9;
+  else if (digit === 7 || digit === 8) month = 10;
+  else month = 11;
+  
+  const lastDay = new Date(exerciseYear, month + 1, 0).getDate();
+  return `${String(lastDay).padStart(2, '0')}/${String(month + 1).padStart(2, '0')}/${exerciseYear}`;
+}
+
+function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
+  const plate = extractPlate(normalized);
+  const renavam = extractRenavam(normalized);
+  const exerciseYear = extractExerciseYear(normalized) || new Date().getFullYear();
+  const year = extractYear(normalized);
+  const fuelType = extractFuelType(normalized);
+  
+  let brand: string | undefined;
+  let model: string | undefined;
+  
+  const brandMatch = normalized.match(/MARCA\s*:?\s*([A-Z\s]+)/);
+  const modelMatch = normalized.match(/(?:MODELO|VEICULO)\s*:?\s*([A-Z0-9\s]+)/);
+  
+  const catalogMatch = matchVehicleFromCatalog(
+    brandMatch?.[1]?.trim(),
+    modelMatch?.[1]?.trim()
+  );
+  
+  if (catalogMatch) {
+    brand = catalogMatch.brand;
+    model = catalogMatch.model;
+  } else {
+    brand = brandMatch?.[1]?.trim();
+    model = modelMatch?.[1]?.trim();
+  }
+  
+  const dueDate = plate ? estimateDueDate(plate, exerciseYear) : undefined;
+  
+  const parts: string[] = [];
+  if (plate) parts.push(`Placa ${plate}`);
+  if (renavam) parts.push(`Renavam ${renavam}`);
+  parts.push(`Exercicio ${exerciseYear}`);
+  const rawSummary = parts.join(' | ');
+  
+  return {
+    docType: 'CRLV',
+    plate,
+    brand,
+    model,
+    year,
+    renavam,
+    exerciseYear,
+    fuelType,
+    dueDate,
+    rawSummary
+  };
+}
+
+export function parseVehicleOrDriverDocument(rawText: string): ParsedDocumentResult {
+  if (!rawText || rawText.trim().length < 20) return null;
+  
+  const normalized = normalizeText(rawText);
+  const docType = detectDocumentType(normalized);
+  
+  if (docType === 'CNH') {
+    return extractCnhData(normalized, rawText);
+  }
+  
+  if (docType === 'CRLV') {
+    return extractCrlvData(normalized, rawText);
+  }
+  
+  return null;
+}
