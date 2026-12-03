@@ -11,7 +11,7 @@ import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import DailyEarning from '@/database/models/DailyEarning';
 import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
 import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeBrasilApi } from '../../../src/utils/vehicleTaxes';
-import { extractTextFromPdfFile, parseVehicleOrDriverDocument, ParsedCrlvData } from '@/utils/documentParser';
+import { extractTextFromPdfFile, parseVehicleOrDriverDocument, ParsedCrlvData } from '@/src/utils/documentParser';
 import { useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
