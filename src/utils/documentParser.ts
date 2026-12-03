@@ -186,7 +186,6 @@ async function extractTextFromPdfJs(file: File): Promise<string> {
 
   if (!workerConfigured) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = '';
-    pdfjsLib.GlobalWorkerOptions.disableWorker = true;
   }
 
   const arrayBuffer = await file.arrayBuffer();
