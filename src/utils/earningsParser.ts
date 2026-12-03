@@ -19,8 +19,8 @@ export interface EarningsParseResult {
 }
 
 const MONTHS_PT: Record<string, number> = {
-  janeiro: 1, janeiro: 1, jan: 1,
-  fevereiro: 2, fevereiro: 2, fev: 2,
+  janeiro: 1, jan: 1,
+  fevereiro: 2, fev: 2,
   marco: 3, março: 3, mar: 3,
   abril: 4, abr: 4,
   maio: 5, mai: 5,
