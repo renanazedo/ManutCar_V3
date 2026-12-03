@@ -1,7 +1,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export const schema = appSchema({
-  version: 3,
+  version: 4,
   tables: [
     tableSchema({
       name: 'vehicles',
@@ -14,6 +14,9 @@ export const schema = appSchema({
         { name: 'plate', type: 'string', isOptional: true },
         { name: 'current_odometer', type: 'number' },
         { name: 'fuel_type', type: 'string', isOptional: true },
+        { name: 'fipe_value', type: 'number', isOptional: true },
+        { name: 'fipe_updated_at', type: 'number', isOptional: true },
+        { name: 'fipe_source', type: 'string', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
         { name: 'deleted_at', type: 'number', isOptional: true },

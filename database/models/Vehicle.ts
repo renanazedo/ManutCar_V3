@@ -20,6 +20,9 @@ export default class Vehicle extends Model {
   @text('plate') plate!: string;
   @field('current_odometer') currentOdometer!: number;
   @text('fuel_type') fuelType!: string;
+  @field('fipe_value') fipeValue?: number;
+  @date('fipe_updated_at') fipeUpdatedAt?: Date;
+  @text('fipe_source') fipeSource?: 'api' | 'manual' | 'estimated';
   @readonly @date('created_at') createdAt!: Date;
   @date('updated_at') updatedAt!: Date;
   @date('deleted_at') deletedAt?: Date;
