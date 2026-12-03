@@ -43,6 +43,16 @@ const PLATFORM_STYLES: Record<PlatformType, string> = {
 const IMPORT_PLATFORMS = ['Auto', 'Uber', '99'] as const;
 type ImportPlatformType = typeof IMPORT_PLATFORMS[number];
 
+// Type for observed earnings data (date can be Date or string from WatermelonDB)
+interface ObservedEarning {
+  id: string;
+  platform: string;
+  amount: number;
+  km_driven: number | null;
+  date: Date | string;
+  notes: string | null;
+}
+
 function formatCurrency(value: number): string {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
@@ -51,8 +61,9 @@ function formatNumber(value: number): string {
   return value.toLocaleString('pt-BR');
 }
 
-function formatDate(date: Date): string {
-  return new Date(date).toLocaleDateString('pt-BR', {
+function formatDate(date: Date | string): string {
+  const d = date instanceof Date ? date : new Date(date);
+  return d.toLocaleDateString('pt-BR', {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -62,6 +73,11 @@ function formatDate(date: Date): string {
 function formatDateShort(dateStr: string): string {
   const d = new Date(dateStr + 'T00:00:00');
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+function getDateKey(date: Date | string): string {
+  const d = date instanceof Date ? date : new Date(date);
+  return d.toISOString().split('T')[0];
 }
 
 // Cross-platform confirmation helper
@@ -90,7 +106,7 @@ export default function Earnings() {
   const [kmDriven, setKmDriven] = useState('');
   const [notes, setNotes] = useState('');
   const [vehiclesList, setVehiclesList] = useState<Vehicle[]>([]);
-  const [earningsList, setEarningsList] = useState<DailyEarning[]>([]);
+  const [earningsList, setEarningsList] = useState<ObservedEarning[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [dbReady, setDbReady] = useState(false);
@@ -171,7 +187,7 @@ export default function Earnings() {
       'id', 'platform', 'amount', 'km_driven', 'date', 'notes'
     ]).subscribe(
       (earnings) => {
-        setEarningsList(earnings);
+        setEarningsList(earnings as unknown as ObservedEarning[]);
         setLoading(false);
       },
       (error) => {
@@ -440,10 +456,9 @@ export default function Earnings() {
         setImportPreview([]);
       } else {
         // Check for duplicates against existing earnings
-        const existingMap = new Map<string, DailyEarning>();
+        const existingMap = new Map<string, ObservedEarning>();
         earningsList.forEach(e => {
-          const dateStr = e.date instanceof Date ? e.date.toISOString().split('T')[0] : e.date.split('T')[0];
-          const key = `${dateStr}|${e.platform}|${Math.round(e.amount * 100)}`;
+          const key = `${getDateKey(e.date)}|${e.platform}|${Math.round(e.amount * 100)}`;
           existingMap.set(key, e);
         });
 
@@ -482,10 +497,9 @@ export default function Earnings() {
         setImportError('Nenhum ganho identificado no arquivo.');
         setImportPreview([]);
       } else {
-        const existingMap = new Map<string, DailyEarning>();
+        const existingMap = new Map<string, ObservedEarning>();
         earningsList.forEach(e => {
-          const dateStr = e.date instanceof Date ? e.date.toISOString().split('T')[0] : e.date.split('T')[0];
-          const key = `${dateStr}|${e.platform}|${Math.round(e.amount * 100)}`;
+          const key = `${getDateKey(e.date)}|${e.platform}|${Math.round(e.amount * 100)}`;
           existingMap.set(key, e);
         });
 
@@ -1100,65 +1114,62 @@ export default function Earnings() {
             </Text>
           </View>
         ) : (
-          earningsList.map((item) => {
-            const itemDate = item.date instanceof Date ? item.date.toISOString().split('T')[0] : item.date.split('T')[0];
-            return (
-              <View key={item.id} className="bg-white rounded-xl border border-slate-200 p-4 mb-3 shadow-sm">
-                <View className="flex-row justify-between items-start mb-3">
-                  <View className="flex-row items-center gap-2">
-                    <View
-                      className="w-8 h-8 rounded-lg flex-row items-center justify-center"
-                      style={{ backgroundColor: getPlatformColor(item.platform) }}
-                    >
-                      <Text className="text-xs font-bold" style={{ color: getPlatformTextColor(item.platform) }}>
-                        {item.platform === 'Uber' ? 'UB' : item.platform === '99' ? '99' : item.platform === 'InDrive' ? 'ID' : 'PR'}
-                      </Text>
-                    </View>
-                    <View>
-                      <Text className="font-semibold text-text">{item.platform}</Text>
-                      <Text className="text-xs text-textSecondary">{formatDate(item.date)}</Text>
-                    </View>
+          earningsList.map((item) => (
+            <View key={item.id} className="bg-white rounded-xl border border-slate-200 p-4 mb-3 shadow-sm">
+              <View className="flex-row justify-between items-start mb-3">
+                <View className="flex-row items-center gap-2">
+                  <View
+                    className="w-8 h-8 rounded-lg flex-row items-center justify-center"
+                    style={{ backgroundColor: getPlatformColor(item.platform) }}
+                  >
+                    <Text className="text-xs font-bold" style={{ color: getPlatformTextColor(item.platform) }}>
+                      {item.platform === 'Uber' ? 'UB' : item.platform === '99' ? '99' : item.platform === 'InDrive' ? 'ID' : 'PR'}
+                    </Text>
                   </View>
-                  <View className="flex-row items-center gap-2">
-                    <TouchableOpacity
-                      onPress={() => populateFormForEdit(item)}
-                      className="bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200"
-                    >
-                      <Text className="text-slate-700 font-semibold text-sm">Editar</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => handleDelete(item)}
-                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                      className="bg-red-50 px-3 py-1.5 rounded-lg border border-red-200"
-                    >
-                      <Text className="text-red-600 font-semibold text-sm">Excluir</Text>
-                    </TouchableOpacity>
+                  <View>
+                    <Text className="font-semibold text-text">{item.platform}</Text>
+                    <Text className="text-xs text-textSecondary">{formatDate(item.date)}</Text>
                   </View>
                 </View>
-
-                <View className="flex-row items-center justify-between">
-                  <View className="flex-row items-center gap-4">
-                    <View className="flex-row items-center gap-1">
-                      <Ionicons name="cash-outline" size={18} color="#059669" />
-                      <Text className="text-xl font-bold text-emerald-700">{formatCurrency(item.amount)}</Text>
-                    </View>
-                    {item.kmDriven && item.kmDriven > 0 && (
-                      <View className="flex-row items-center gap-1 border-l border-slate-200 pl-4">
-                        <Ionicons name="speedometer-outline" size={18} color="#64748B" />
-                        <Text className="text-slate-700 font-medium">{formatNumber(item.kmDriven)} km</Text>
-                      </View>
-                    )}
-                  </View>
+                <View className="flex-row items-center gap-2">
+                  <TouchableOpacity
+                    onPress={() => populateFormForEdit(item as unknown as DailyEarning)}
+                    className="bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200"
+                  >
+                    <Text className="text-slate-700 font-semibold text-sm">Editar</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => handleDelete(item as unknown as DailyEarning)}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    className="bg-red-50 px-3 py-1.5 rounded-lg border border-red-200"
+                  >
+                    <Text className="text-red-600 font-semibold text-sm">Excluir</Text>
+                  </TouchableOpacity>
                 </View>
-
-                {item.notes && (
-                  <View className="mt-3 pt-3 border-t border-slate-100">
-                    <Text className="text-sm text-textSecondary">{item.notes}</Text>
-                  </View>
-                )}
               </View>
-            );
-          })
+
+              <View className="flex-row items-center justify-between">
+                <View className="flex-row items-center gap-4">
+                  <View className="flex-row items-center gap-1">
+                    <Ionicons name="cash-outline" size={18} color="#059669" />
+                    <Text className="text-xl font-bold text-emerald-700">{formatCurrency(item.amount)}</Text>
+                  </View>
+                  {item.km_driven && item.km_driven > 0 && (
+                    <View className="flex-row items-center gap-1 border-l border-slate-200 pl-4">
+                      <Ionicons name="speedometer-outline" size={18} color="#64748B" />
+                      <Text className="text-slate-700 font-medium">{formatNumber(item.km_driven)} km</Text>
+                    </View>
+                  )}
+                </View>
+              </View>
+
+              {item.notes && (
+                <View className="mt-3 pt-3 border-t border-slate-100">
+                  <Text className="text-sm text-textSecondary">{item.notes}</Text>
+                </View>
+              )}
+            </View>
+          ))
         )}
       </View>
     </ScrollView>
