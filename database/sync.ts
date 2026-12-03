@@ -7,7 +7,7 @@ const TABLES = ['vehicles', 'fuel_records', 'maintenance_records', 'daily_earnin
 type TableName = (typeof TABLES)[number];
 
 const DATE_FIELDS: Record<TableName, string[]> = {
-  vehicles: ['created_at', 'updated_at', 'deleted_at'],
+  vehicles: ['created_at', 'updated_at', 'deleted_at', 'fipe_updated_at'],
   fuel_records: ['created_at', 'updated_at', 'deleted_at', 'date'],
   maintenance_records: ['created_at', 'updated_at', 'deleted_at', 'date', 'next_due_date'],
   daily_earnings: ['created_at', 'updated_at', 'deleted_at', 'date'],
@@ -116,6 +116,9 @@ function mapVehicleToSupabase(record: Record<string, unknown>): Record<string, u
     plate: record.plate ?? '',
     brand: record.brand ?? '',
     model: record.model ?? '',
+    fipe_value: record.fipe_value != null ? Number(record.fipe_value) : null,
+    fipe_source: record.fipe_source ?? null,
+    fipe_updated_at: record.fipe_updated_at != null ? Number(record.fipe_updated_at) : null,
   };
 }
 
@@ -148,6 +151,9 @@ function mapVehicleFromSupabase(record: Record<string, unknown>): Record<string,
   return {
     ...record,
     name: record.name ?? fallbackName,
+    fipe_value: record.fipe_value != null ? Number(record.fipe_value) : null,
+    fipe_source: record.fipe_source ?? null,
+    fipe_updated_at: record.fipe_updated_at != null ? Number(record.fipe_updated_at) : null,
   };
 }
 

@@ -1,5 +1,5 @@
 import { schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
-import { createTable } from '@nozbe/watermelondb/Schema/migrations';
+import { createTable, addColumns } from '@nozbe/watermelondb/Schema/migrations';
 
 export const migrations = schemaMigrations({
   migrations: [
@@ -26,6 +26,19 @@ export const migrations = schemaMigrations({
     {
       toVersion: 3,
       steps: [],
+    },
+    {
+      toVersion: 4,
+      steps: [
+        addColumns({
+          table: 'vehicles',
+          columns: [
+            { name: 'fipe_value', type: 'number', isOptional: true },
+            { name: 'fipe_source', type: 'string', isOptional: true },
+            { name: 'fipe_updated_at', type: 'number', isOptional: true },
+          ],
+        }),
+      ],
     },
   ],
 });
