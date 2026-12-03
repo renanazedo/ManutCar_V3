@@ -362,9 +362,8 @@ export default function Vehicles() {
 
     setSaving(true);
     try {
-      let savedVehicle: Vehicle | null = null;
-      
-      await database.write(async () => {
+      // Use database.write return value to properly type savedVehicle
+      const savedVehicle = await database.write(async () => {
         if (editingVehicle) {
           await editingVehicle.update((v) => {
             v.name = trimmedName;
@@ -375,9 +374,9 @@ export default function Vehicles() {
             v.fuelType = fuelType;
             v.year = year;
           });
-          savedVehicle = editingVehicle;
+          return editingVehicle;
         } else {
-          savedVehicle = await database.get<Vehicle>('vehicles').create((vehicle) => {
+          return await database.get<Vehicle>('vehicles').create((vehicle) => {
             vehicle.userId = user.id;
             vehicle.name = trimmedName;
             vehicle.brand = finalBrand;
