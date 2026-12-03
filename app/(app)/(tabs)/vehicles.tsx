@@ -11,6 +11,7 @@ import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import DailyEarning from '@/database/models/DailyEarning';
 import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
 import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeBrasilApi } from '../../../src/utils/vehicleTaxes';
+import { extractTextFromPdfFile, parseVehicleOrDriverDocument, ParsedCrlvData } from '@/utils/documentParser';
 import { useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -39,6 +40,12 @@ export default function Vehicles() {
   const [vehicleYear, setVehicleYear] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
+
+  // CRLV Import states
+  const [showPasteInput, setShowPasteInput] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [importLoading, setImportLoading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [buscarLoading, setBuscarLoading] = useState<Record<string, boolean>>({});
   const [editFipeModalVisible, setEditFipeModalVisible] = useState(false);
@@ -228,7 +235,6 @@ export default function Vehicles() {
     
     const migrateLegacyFipe = async () => {
       for (const vehicle of vehicles) {
-        // Check if vehicle has no fipeValue but has legacy override
         const hasLegacyOverride = await getSavedFipe(vehicle.id);
         const vehicleFipeValue = (vehicle as any).fipeValue;
         
@@ -241,7 +247,6 @@ export default function Vehicles() {
                 (v as any).fipeUpdatedAt = Date.now();
               });
             });
-            // Remove legacy key after successful migration
             await saveFipeOverride(vehicle.id, null);
           } catch (error) {
             console.warn(`Failed to migrate legacy FIPE for vehicle ${vehicle.id}:`, error);
@@ -265,7 +270,6 @@ export default function Vehicles() {
 
     const subscription = AppState.addEventListener('change', handleAppStateChange);
 
-    // Web visibility change listener
     let visibilityHandler: (() => void) | null = null;
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       visibilityHandler = () => {
@@ -296,6 +300,8 @@ export default function Vehicles() {
     setVehicleYear('');
     setSearchQuery('');
     setShowSearchResults(false);
+    setShowPasteInput(false);
+    setPasteText('');
     setEditingVehicle(null);
   };
 
@@ -312,6 +318,8 @@ export default function Vehicles() {
     setVehicleYear(String(vehicle.year || ''));
     setShowForm(true);
     setShowSearchResults(false);
+    setShowPasteInput(false);
+    setPasteText('');
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
@@ -340,6 +348,141 @@ export default function Vehicles() {
     setShowForm(true);
   };
 
+  // CRLV Import handlers
+  const handleFileImport = async (file: File) => {
+    if (!editingVehicle && !canCreateVehicle) {
+      setUpgradeInitialReason('No Plano Gratis voce pode cadastrar 1 veiculo ativo. Assine o Plano Pro para gerenciar veiculos ilimitados.');
+      setShowUpgradeModal(true);
+      return;
+    }
+
+    setImportLoading(true);
+    try {
+      const text = await extractTextFromPdfFile(file);
+      const result = parseVehicleOrDriverDocument(text);
+      handleParsedResult(result);
+    } catch (error) {
+      console.error('Erro ao importar PDF:', error);
+      Alert.alert('Erro', 'Não foi possível ler o arquivo PDF. Tente colar o texto do CDT ou preencha manualmente.');
+    } finally {
+      setImportLoading(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handlePasteImport = async () => {
+    if (!editingVehicle && !canCreateVehicle) {
+      setUpgradeInitialReason('No Plano Gratis voce pode cadastrar 1 veiculo ativo. Assine o Plano Pro para gerenciar veiculos ilimitados.');
+      setShowUpgradeModal(true);
+      return;
+    }
+
+    if (!pasteText.trim()) {
+      Alert.alert('Atenção', 'Cole o texto do CRLV Digital antes de continuar.');
+      return;
+    }
+
+    setImportLoading(true);
+    try {
+      const result = parseVehicleOrDriverDocument(pasteText);
+      handleParsedResult(result);
+    } catch (error) {
+      console.error('Erro ao processar texto:', error);
+      Alert.alert('Erro', 'Não foi possível processar o texto. Verifique se copiou o conteúdo completo do CRLV Digital.');
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const handleParsedResult = (result: ParsedCrlvData | null) => {
+    if (!result || result.docType !== 'CRLV') {
+      Alert.alert(
+        'Documento não reconhecido',
+        'Não foi possível identificar um CRLV Digital válido no arquivo/texto fornecido.\n\nVerifique se:\n• É um CRLV Digital (PDF do CDT)\n• O texto foi copiado completamente\n\nVocê pode preencher os dados manualmente.',
+        [{ text: 'OK' }]
+      );
+      return;
+    }
+
+    const crlv = result as ParsedCrlvData;
+    
+    // Auto-fill form fields
+    if (crlv.plate) {
+      setPlate(crlv.plate);
+    }
+    if (crlv.year) {
+      setVehicleYear(String(crlv.year));
+    }
+    if (crlv.brand) {
+      const brandMatch = VEHICLE_CATALOG.find(b => 
+        b.brand.toUpperCase() === crlv.brand?.toUpperCase()
+      );
+      if (brandMatch) {
+        setSelectedBrand(brandMatch.brand);
+        setCustomBrand(brandMatch.brand);
+      } else {
+        setCustomBrand(crlv.brand);
+        setSelectedBrand(null);
+      }
+    }
+    if (crlv.model) {
+      if (crlv.brand) {
+        const brandData = VEHICLE_CATALOG.find(b => b.brand === crlv.brand);
+        const modelMatch = brandData?.models.find(m => 
+          m.name.toUpperCase().includes(crlv.model!.toUpperCase()) ||
+          crlv.model!.toUpperCase().includes(m.name.toUpperCase())
+        );
+        if (modelMatch) {
+          setSelectedModel(modelMatch.name);
+          setCustomModel(modelMatch.name);
+        } else {
+          setCustomModel(crlv.model);
+          setSelectedModel(null);
+        }
+      } else {
+        setCustomModel(crlv.model);
+        setSelectedModel(null);
+      }
+    }
+
+    // Trigger FIPE lookup if we have brand, model, year
+    const finalBrand = crlv.brand || customBrand;
+    const finalModel = crlv.model || customModel;
+    const finalYear = crlv.year || (vehicleYear ? parseInt(vehicleYear, 10) : null);
+    
+    if (finalBrand && finalModel && finalYear) {
+      // Fire and forget FIPE lookup
+      buscarFipeBrasilApi(finalBrand, finalModel, finalYear)
+        .then(async (valor) => {
+          if (valor && valor > 0) {
+            try {
+              // We don't have a vehicle ID yet for new vehicles, so we'll just let the save handle it
+              // For editing, we could update immediately but let's keep it simple
+              console.log('FIPE encontrada para preenchimento automático:', valor);
+            } catch (error) {
+              console.warn('Background FIPE update failed:', error);
+            }
+          }
+        })
+        .catch(() => {
+          // Silently ignore
+        });
+    }
+
+    // Show success feedback with rawSummary
+    Alert.alert(
+      'CRLV Importado com Sucesso',
+      `${crlv.rawSummary}\n\nOs campos foram preenchidos automaticamente. Confira os dados e clique em Salvar.`,
+      [{ text: 'OK' }]
+    );
+
+    // Hide paste input after successful import
+    setShowPasteInput(false);
+    setPasteText('');
+  };
+
   const handleSave = async () => {
     if (!user?.id) return;
     
@@ -362,7 +505,6 @@ export default function Vehicles() {
 
     setSaving(true);
     try {
-      // Use database.write return value to properly type savedVehicle
       const savedVehicle = await database.write(async () => {
         if (editingVehicle) {
           await editingVehicle.update((v) => {
@@ -389,14 +531,11 @@ export default function Vehicles() {
         }
       });
       
-      // Background FIPE fetch for new/updated vehicle with brand, model, year
       if (savedVehicle && finalBrand && finalModel && year) {
         const vehicleId = savedVehicle.id;
         const currentSource = (savedVehicle as any).fipeSource;
         
-        // Only fetch if not manually set
         if (currentSource !== 'manual') {
-          // Fire and forget - no await, no UI blocking
           buscarFipeBrasilApi(finalBrand, finalModel, year)
             .then(async (valor) => {
               if (valor && valor > 0) {
@@ -414,9 +553,7 @@ export default function Vehicles() {
                 }
               }
             })
-            .catch(() => {
-              // Silently ignore network/offline errors
-            });
+            .catch(() => {});
         }
       }
       
@@ -497,7 +634,6 @@ export default function Vehicles() {
             (v as any).fipeUpdatedAt = Date.now();
           });
         });
-        // Also clear any legacy override
         await saveFipeOverride(vehicle.id, null);
         Alert.alert('Sucesso', `FIPE oficial encontrada: ${formatCurrency(valor)}`);
       } else {
@@ -541,7 +677,6 @@ export default function Vehicles() {
           (v as any).fipeUpdatedAt = Date.now();
         });
       });
-      // Clear legacy override if exists
       await saveFipeOverride(editFipeVehicleId, null);
       setEditFipeModalVisible(false);
       setEditFipeVehicleId(null);
@@ -828,6 +963,91 @@ export default function Vehicles() {
     );
   };
 
+  const renderCrlvImportBlock = () => (
+    <View className="bg-primary/5 border border-primary/20 rounded-lg p-3 mb-4">
+      <Text className="text-sm font-medium text-primary mb-2 flex-row items-center gap-1">
+        <Ionicons name="document-text-outline" size={16} color="#1E3A8A" />
+        Importar CRLV Digital
+      </Text>
+      <Text className="text-xs text-textSecondary mb-3">
+        Preencha automaticamente marca, modelo, ano e placa importando seu CRLV Digital
+      </Text>
+      
+      {Platform.OS === 'web' && (
+        <View className="mb-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,application/pdf"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleFileImport(file);
+            }}
+          />
+          <TouchableOpacity
+            onPress={() => fileInputRef.current?.click()}
+            disabled={importLoading}
+            className="w-full bg-white border border-primary/30 py-2 px-3 rounded-lg flex-row items-center justify-center gap-2"
+          >
+            {importLoading ? (
+              <ActivityIndicator size="small" color="#1E3A8A" />
+            ) : (
+              <Ionicons name="cloud-download-outline" size={18} color="#1E3A8A" />
+            )}
+            <Text className={importLoading ? 'text-slate-500' : 'text-primary font-medium'}>
+              {importLoading ? 'Processando...' : 'Importar CRLV Digital (PDF)'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      <View className="space-y-2">
+        <TouchableOpacity
+          onPress={() => setShowPasteInput(!showPasteInput)}
+          className={`w-full bg-white border py-2 px-3 rounded-lg flex-row items-center justify-center gap-2 ${
+            showPasteInput ? 'border-primary bg-primary/5' : 'border-slate-300'
+          }`}
+        >
+          <Ionicons name={showPasteInput ? 'remove-circle-outline' : 'clipboard-outline'} size={18} color="#1E3A8A" />
+          <Text className={showPasteInput ? 'text-primary font-medium' : 'text-slate-700 font-medium'}>
+            {showPasteInput ? 'Ocultar colar texto' : 'Colar texto do CDT'}
+          </Text>
+        </TouchableOpacity>
+
+        {showPasteInput && (
+          <View className="space-y-2">
+            <TextInput
+              value={pasteText}
+              onChangeText={setPasteText}
+              placeholder="Cole aqui o texto copiado do CRLV Digital (CDT)..."
+              className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+              multiline
+              numberOfLines={4}
+              maxLength={5000}
+              placeholderTextColor="#64748B"
+              style={{ color: '#0F172A' }}
+            />
+            <TouchableOpacity
+              onPress={handlePasteImport}
+              disabled={importLoading || !pasteText.trim()}
+              className="w-full bg-primary py-2 px-3 rounded-lg flex-row items-center justify-center gap-2"
+            >
+              {importLoading ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Ionicons name="checkmark-circle-outline" size={18} color="#fff" />
+              )}
+              <Text className={importLoading || !pasteText.trim() ? 'text-white/70' : 'text-white font-medium'}>
+                {importLoading ? 'Processando...' : 'Preencher dados'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+    </View>
+  );
+
   const renderForm = () => (
     <View className="bg-surface rounded-xl p-4 border border-border mb-4 animate-fade-in">
       <View className="flex-row justify-between items-center mb-4">
@@ -838,6 +1058,9 @@ export default function Vehicles() {
           <Ionicons name="close" size={24} color="#64748B" />
         </TouchableOpacity>
       </View>
+
+      {/* CRLV Import Block - only for new vehicles */}
+      {!editingVehicle && renderCrlvImportBlock()}
 
       <View className="space-y-3">
         <TextInput
@@ -1065,7 +1288,6 @@ export default function Vehicles() {
               </View>
             </View>
             
-            {/* Add Vehicle Button with Freemium logic */}
             <TouchableOpacity
               onPress={handleAddVehiclePress}
               disabled={!planReady}
@@ -1077,7 +1299,6 @@ export default function Vehicles() {
 
           {showForm && renderForm()}
 
-          {/* Freemium Info Banner */}
           {!isProActive && vehicles.length > 0 && (
             <View className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg flex-row items-center gap-3">
               <Ionicons name="information-circle-outline" size={24} color="#F59E0B" />
