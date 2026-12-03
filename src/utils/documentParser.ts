@@ -158,59 +158,82 @@ async function extractTextFromPdfBytesNative(bytes: Uint8Array): Promise<string>
   return allStrings.join(' ').replace(/\s+/g, ' ').trim();
 }
 
-async function extractTextFromPdfJs(file: File): Promise<string> {
-  if (typeof window === 'undefined') {
-    throw new Error('pdfjs only works in browser environment');
+let pdfjsLoadPromise: Promise<any> | null = null;
+let pdfjsLoadError: Error | null = null;
+
+async function loadPdfJsFromCdn(): Promise<any> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    throw new Error('PDF.js CDN loader only works in browser environment');
   }
 
-  const pdfjsLib = await import('pdfjs-dist');
-  const version = pdfjsLib.version || '4.8.69';
-  
-  const workerUrls = [
-    `https://unpkg.com/pdfjs-dist@${version}/build/pdf.worker.min.mjs`,
-    `https://cdn.jsdelivr.net/npm/pdfjs-dist@${version}/build/pdf.worker.min.mjs`,
-    `https://unpkg.com/pdfjs-dist@${version}/build/pdf.worker.min.js`,
-    `https://cdn.jsdelivr.net/npm/pdfjs-dist@${version}/build/pdf.worker.min.js`,
-  ];
-
-  let workerConfigured = false;
-  for (const url of workerUrls) {
-    try {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = url;
-      workerConfigured = true;
-      break;
-    } catch {
-      continue;
-    }
+  if ((window as any).pdfjsLib) {
+    return (window as any).pdfjsLib;
   }
 
-  if (!workerConfigured) {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+  if (pdfjsLoadPromise) {
+    return pdfjsLoadPromise;
   }
 
-  const arrayBuffer = await file.arrayBuffer();
-  const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
-  const pdf = await loadingTask.promise;
-  
-  let fullText = '';
-  for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-    const page = await pdf.getPage(pageNum);
-    const textContent = await page.getTextContent();
-    const pageText = textContent.items
-      .map((item: any) => item.str)
-      .join(' ');
-    fullText += pageText + '\n';
-  }
-  
-  return fullText.trim();
+  pdfjsLoadPromise = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      pdfjsLoadError = new Error('PDF.js CDN load timeout (8s)');
+      reject(pdfjsLoadError);
+    }, 8000);
+
+    const script = document.createElement('script');
+    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+    script.async = true;
+    script.onload = () => {
+      clearTimeout(timeout);
+      try {
+        const pdfjsLib = (window as any).pdfjsLib;
+        if (!pdfjsLib) {
+          throw new Error('pdfjsLib not found on window after script load');
+        }
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        pdfjsLoadPromise = null;
+        resolve(pdfjsLib);
+      } catch (err) {
+        pdfjsLoadError = err instanceof Error ? err : new Error(String(err));
+        pdfjsLoadPromise = null;
+        reject(pdfjsLoadError);
+      }
+    };
+    script.onerror = () => {
+      clearTimeout(timeout);
+      pdfjsLoadError = new Error('Failed to load PDF.js from CDN');
+      pdfjsLoadPromise = null;
+      reject(pdfjsLoadError);
+    };
+    document.head.appendChild(script);
+  });
+
+  return pdfjsLoadPromise;
 }
 
-export async function extractTextFromPdfFile(file: File): Promise<string> {
-  if (typeof window !== 'undefined' && 'PDFJSDev' in window === false) {
+async function extractTextFromPdfFile(file: File): Promise<string> {
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     try {
-      return await extractTextFromPdfJs(file);
+      const pdfjsLib = await loadPdfJsFromCdn();
+      const arrayBuffer = await file.arrayBuffer();
+      const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+      const pdf = await loadingTask.promise;
+      
+      let fullText = '';
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        const page = await pdf.getPage(pageNum);
+        const textContent = await page.getTextContent();
+        const pageText = textContent.items
+          .map((item: any) => item.str)
+          .join(' ');
+        fullText += pageText + '\n';
+      }
+      
+      if (fullText.trim()) {
+        return fullText.trim();
+      }
     } catch (error) {
-      console.warn('pdfjs extraction failed, falling back to native extractor:', error);
+      console.warn('PDF.js CDN extraction failed, falling back to native extractor:', error);
     }
   }
   
