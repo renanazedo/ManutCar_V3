@@ -40,7 +40,6 @@ export default function Vehicles() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
 
-  const [fipeOverrides, setFipeOverrides] = useState<Record<string, number>>({});
   const [buscarLoading, setBuscarLoading] = useState<Record<string, boolean>>({});
   const [editFipeModalVisible, setEditFipeModalVisible] = useState(false);
   const [editFipeVehicleId, setEditFipeVehicleId] = useState<string | null>(null);
@@ -223,23 +222,36 @@ export default function Vehicles() {
     loadPlanData();
   }, [loadPlanData]);
 
-  // Load FIPE overrides
+  // Migrate legacy FIPE overrides to Vehicle records
   useEffect(() => {
     if (!user?.id || vehicles.length === 0) return;
     
-    const loadFipeOverrides = async () => {
-      const overrides: Record<string, number> = {};
+    const migrateLegacyFipe = async () => {
       for (const vehicle of vehicles) {
-        const saved = await getSavedFipe(vehicle.id);
-        if (saved !== null) {
-          overrides[vehicle.id] = saved;
+        // Check if vehicle has no fipeValue but has legacy override
+        const hasLegacyOverride = await getSavedFipe(vehicle.id);
+        const vehicleFipeValue = (vehicle as any).fipeValue;
+        
+        if (hasLegacyOverride !== null && (vehicleFipeValue === null || vehicleFipeValue === undefined)) {
+          try {
+            await database.write(async () => {
+              await vehicle.update((v) => {
+                (v as any).fipeValue = hasLegacyOverride;
+                (v as any).fipeSource = 'manual';
+                (v as any).fipeUpdatedAt = Date.now();
+              });
+            });
+            // Remove legacy key after successful migration
+            await saveFipeOverride(vehicle.id, null);
+          } catch (error) {
+            console.warn(`Failed to migrate legacy FIPE for vehicle ${vehicle.id}:`, error);
+          }
         }
       }
-      setFipeOverrides(overrides);
     };
     
-    loadFipeOverrides();
-  }, [vehicles, user?.id]);
+    migrateLegacyFipe();
+  }, [vehicles, user?.id, database]);
 
   // AppState and window focus listeners to refresh pro status after Stripe checkout
   useEffect(() => {
@@ -320,7 +332,6 @@ export default function Vehicles() {
   const handleAddVehiclePress = () => {
     if (!planReady) return;
     if (!canCreateVehicle) {
-      // Open UpgradeProModal with specific reason instead of dead-end alert
       setUpgradeInitialReason('No Plano Gratis voce pode cadastrar 1 veiculo ativo. Assine o Plano Pro para gerenciar veiculos ilimitados.');
       setShowUpgradeModal(true);
       return;
@@ -332,7 +343,6 @@ export default function Vehicles() {
   const handleSave = async () => {
     if (!user?.id) return;
     
-    // Double-check freemium limit only for new vehicle creation
     if (!editingVehicle && (!planReady || !canCreateVehicle)) {
       setUpgradeInitialReason('No Plano Gratis voce pode cadastrar 1 veiculo ativo. Assine o Plano Pro para gerenciar veiculos ilimitados.');
       setShowUpgradeModal(true);
@@ -352,6 +362,8 @@ export default function Vehicles() {
 
     setSaving(true);
     try {
+      let savedVehicle: Vehicle;
+      
       await database.write(async () => {
         if (editingVehicle) {
           await editingVehicle.update((v) => {
@@ -363,8 +375,9 @@ export default function Vehicles() {
             v.fuelType = fuelType;
             v.year = year;
           });
+          savedVehicle = editingVehicle;
         } else {
-          await database.get<Vehicle>('vehicles').create((vehicle) => {
+          savedVehicle = await database.get<Vehicle>('vehicles').create((vehicle) => {
             vehicle.userId = user.id;
             vehicle.name = trimmedName;
             vehicle.brand = finalBrand;
@@ -376,6 +389,38 @@ export default function Vehicles() {
           });
         }
       });
+      
+      // Background FIPE fetch for new/updated vehicle with brand, model, year
+      if (savedVehicle && finalBrand && finalModel && year) {
+        const vehicleId = savedVehicle.id;
+        const currentSource = (savedVehicle as any).fipeSource;
+        
+        // Only fetch if not manually set
+        if (currentSource !== 'manual') {
+          // Fire and forget - no await, no UI blocking
+          buscarFipeBrasilApi(finalBrand, finalModel, year)
+            .then(async (valor) => {
+              if (valor && valor > 0) {
+                try {
+                  await database.write(async () => {
+                    const vehicle = await database.get<Vehicle>('vehicles').find(vehicleId);
+                    await vehicle.update((v) => {
+                      (v as any).fipeValue = valor;
+                      (v as any).fipeSource = 'api';
+                      (v as any).fipeUpdatedAt = Date.now();
+                    });
+                  });
+                } catch (error) {
+                  console.warn('Background FIPE update failed:', error);
+                }
+              }
+            })
+            .catch(() => {
+              // Silently ignore network/offline errors
+            });
+        }
+      }
+      
       resetForm();
       setShowForm(false);
       void syncNow();
@@ -446,8 +491,15 @@ export default function Vehicles() {
       const valor = await buscarFipeBrasilApi(vehicle.brand, vehicle.model, vehicle.year);
       
       if (valor && valor > 0) {
-        await saveFipeOverride(vehicle.id, valor);
-        setFipeOverrides(prev => ({ ...prev, [vehicle.id]: valor }));
+        await database.write(async () => {
+          await vehicle.update((v) => {
+            (v as any).fipeValue = valor;
+            (v as any).fipeSource = 'api';
+            (v as any).fipeUpdatedAt = Date.now();
+          });
+        });
+        // Also clear any legacy override
+        await saveFipeOverride(vehicle.id, null);
         Alert.alert('Sucesso', `FIPE oficial encontrada: ${formatCurrency(valor)}`);
       } else {
         Alert.alert(
@@ -465,9 +517,9 @@ export default function Vehicles() {
   };
 
   const handleEditFipePress = (vehicle: Vehicle) => {
-    const currentOverride = fipeOverrides[vehicle.id];
+    const currentFipeValue = (vehicle as any).fipeValue;
     setEditFipeVehicleId(vehicle.id);
-    setEditFipeValue(currentOverride ? String(currentOverride) : '');
+    setEditFipeValue(currentFipeValue ? String(currentFipeValue) : '');
     setEditFipeModalVisible(true);
   };
 
@@ -482,16 +534,16 @@ export default function Vehicles() {
     }
 
     try {
-      await saveFipeOverride(editFipeVehicleId, valor);
-      setFipeOverrides(prev => {
-        const next = { ...prev };
-        if (valor === null) {
-          delete next[editFipeVehicleId];
-        } else {
-          next[editFipeVehicleId] = valor;
-        }
-        return next;
+      await database.write(async () => {
+        const vehicle = await database.get<Vehicle>('vehicles').find(editFipeVehicleId!);
+        await vehicle.update((v) => {
+          (v as any).fipeValue = valor;
+          (v as any).fipeSource = valor !== null ? 'manual' : 'estimada';
+          (v as any).fipeUpdatedAt = Date.now();
+        });
       });
+      // Clear legacy override if exists
+      await saveFipeOverride(editFipeVehicleId, null);
       setEditFipeModalVisible(false);
       setEditFipeVehicleId(null);
       setEditFipeValue('');
@@ -502,6 +554,27 @@ export default function Vehicles() {
     }
   };
 
+  const getFipeDisplayInfo = (vehicle: Vehicle) => {
+    const fipeValue = (vehicle as any).fipeValue;
+    const fipeSource = (vehicle as any).fipeSource;
+    const fipeUpdatedAt = (vehicle as any).fipeUpdatedAt;
+    
+    if (fipeValue !== null && fipeValue !== undefined) {
+      let label = '';
+      if (fipeSource === 'api') label = 'FIPE Oficial';
+      else if (fipeSource === 'manual') label = 'FIPE Manual';
+      else label = 'FIPE';
+      
+      if (fipeUpdatedAt) {
+        const date = new Date(fipeUpdatedAt);
+        label += ` (${date.toLocaleDateString('pt-BR')})`;
+      }
+      return { value: fipeValue, label, source: fipeSource || 'estimada' };
+    }
+    
+    return { value: null, label: 'FIPE Est.', source: 'estimada' };
+  };
+
   const renderVehicleCard = (vehicle: Vehicle) => {
     const tco = findVehicleTco(vehicle.brand, vehicle.model, vehicle.fuelType) || 0;
     const uberLabel = getUberEligibilityLabel(
@@ -509,14 +582,15 @@ export default function Vehicles() {
       vehicle.year
     );
 
-    const fipeOverride = fipeOverrides[vehicle.id];
+    const fipeInfo = getFipeDisplayInfo(vehicle);
+    const fipeOverride = fipeInfo.value;
     const taxInfo = calcularImpostosVeiculo({
       plate: vehicle.plate,
       model: vehicle.model,
       brand: vehicle.brand,
       year: vehicle.year,
       fuelType: vehicle.fuelType,
-      fipeOverride,
+      fipeOverride: fipeOverride ?? undefined,
     });
 
     const isBuscarLoading = buscarLoading[vehicle.id];
@@ -559,10 +633,12 @@ export default function Vehicles() {
           <View className="mt-3 pt-3 border-t border-border/50">
             <View className="flex-row justify-between items-center text-sm">
               <Text className="text-textSecondary">
-                {taxInfo.fipeFonte === 'oficial' ? 'FIPE:' : 'FIPE Est.:'}
+                {fipeInfo.label}:
               </Text>
               <View className="flex-row items-center gap-2">
-                <Text className="font-medium text-text">R$ {formatCurrencyCompact(taxInfo.fipeEstimada)}</Text>
+                <Text className="font-medium text-text">
+                  {fipeInfo.value !== null ? `R$ ${formatCurrencyCompact(fipeInfo.value)}` : '—'}
+                </Text>
                 <TouchableOpacity
                   onPress={() => handleBuscarFipe(vehicle)}
                   disabled={isBuscarLoading || !vehicle.brand || !vehicle.model || !vehicle.year}
