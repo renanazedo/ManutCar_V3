@@ -1751,19 +1751,19 @@ export default function Dashboard() {
                       <Text className="text-xs font-medium text-slate-600 uppercase tracking-wider mb-2">Mês Atual</Text>
                       <View className="space-y-1 text-sm">
                         <View className="flex-row justify-between">
-                          <Text className="text-textSecondary">Custo Variável Observado (Comb. + Manut.)</Text>
-                          <Text className="font-medium text-text">R$ {formatTcoPerKm(currentMonthTco.observedVariablePerKm)}/km</Text>
+                          <Text className="text-slate-700">Custo Variável Observado (Comb. + Manut.)</Text>
+                          <Text className="font-semibold text-slate-800">R$ {formatTcoPerKm(currentMonthTco.observedVariablePerKm)}/km</Text>
                         </View>
                         <View className="flex-row justify-between">
-                          <Text className="text-textSecondary">Custos Fixos + Depreciação Estimados</Text>
-                          <Text className="font-medium text-text">R$ {formatTcoPerKm(currentMonthTco.estimatedFixedPerKm)}/km</Text>
+                          <Text className="text-slate-700">Custos Fixos + Depreciação Estimados</Text>
+                          <Text className="font-semibold text-slate-800">R$ {formatTcoPerKm(currentMonthTco.estimatedFixedPerKm)}/km</Text>
                         </View>
                         <View className="flex-row justify-between">
-                          <Text className="text-textSecondary">Provisão de Desgaste (sem dupla contagem)</Text>
-                          <Text className="font-medium text-text">R$ {formatTcoPerKm(currentMonthTco.estimatedWearProvisionPerKm)}/km</Text>
+                          <Text className="text-slate-700">Provisão de Desgaste (sem dupla contagem)</Text>
+                          <Text className="font-semibold text-slate-800">R$ {formatTcoPerKm(currentMonthTco.estimatedWearProvisionPerKm)}/km</Text>
                         </View>
                         <View className="flex-row justify-between border-t border-slate-200 pt-1 mt-1">
-                          <Text className="font-semibold text-text">TCO Total Realista</Text>
+                          <Text className="font-bold text-slate-900">TCO Total Realista</Text>
                           <Text className="font-bold text-primary">R$ {formatTcoPerKm(currentMonthTco.totalTcoPerKm)}/km</Text>
                         </View>
                         <View className="flex-row justify-between text-xs text-slate-500 mt-1">
@@ -1779,19 +1779,19 @@ export default function Dashboard() {
                       <Text className="text-xs font-medium text-slate-600 uppercase tracking-wider mb-2">Todo Período</Text>
                       <View className="space-y-1 text-sm">
                         <View className="flex-row justify-between">
-                          <Text className="text-textSecondary">Custo Variável Observado (Comb. + Manut.)</Text>
-                          <Text className="font-medium text-text">R$ {formatTcoPerKm(allTimeTco.observedVariablePerKm)}/km</Text>
+                          <Text className="text-slate-700">Custo Variável Observado (Comb. + Manut.)</Text>
+                          <Text className="font-semibold text-slate-800">R$ {formatTcoPerKm(allTimeTco.observedVariablePerKm)}/km</Text>
                         </View>
                         <View className="flex-row justify-between">
-                          <Text className="text-textSecondary">Custos Fixos + Depreciação Estimados</Text>
-                          <Text className="font-medium text-text">R$ {formatTcoPerKm(allTimeTco.estimatedFixedPerKm)}/km</Text>
+                          <Text className="text-slate-700">Custos Fixos + Depreciação Estimados</Text>
+                          <Text className="font-semibold text-slate-800">R$ {formatTcoPerKm(allTimeTco.estimatedFixedPerKm)}/km</Text>
                         </View>
                         <View className="flex-row justify-between">
-                          <Text className="text-textSecondary">Provisão de Desgaste (sem dupla contagem)</Text>
-                          <Text className="font-medium text-text">R$ {formatTcoPerKm(allTimeTco.estimatedWearProvisionPerKm)}/km</Text>
+                          <Text className="text-slate-700">Provisão de Desgaste (sem dupla contagem)</Text>
+                          <Text className="font-semibold text-slate-800">R$ {formatTcoPerKm(allTimeTco.estimatedWearProvisionPerKm)}/km</Text>
                         </View>
                         <View className="flex-row justify-between border-t border-slate-200 pt-1 mt-1">
-                          <Text className="font-semibold text-text">TCO Total Realista</Text>
+                          <Text className="font-bold text-slate-900">TCO Total Realista</Text>
                           <Text className="font-bold text-primary">R$ {formatTcoPerKm(allTimeTco.totalTcoPerKm)}/km</Text>
                         </View>
                         <View className="flex-row justify-between text-xs text-slate-500 mt-1">
