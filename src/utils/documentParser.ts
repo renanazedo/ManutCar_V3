@@ -127,7 +127,7 @@ async function decompressFlate(data: Uint8Array): Promise<Uint8Array | null> {
   }
 }
 
-function extractTextFromPdfBytes(bytes: Uint8Array): string {
+async function extractTextFromPdfBytes(bytes: Uint8Array): Promise<string> {
   const content = new TextDecoder('latin1').decode(bytes);
   const allStrings: string[] = [];
   
