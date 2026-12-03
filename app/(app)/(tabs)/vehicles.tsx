@@ -11,7 +11,7 @@ import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import DailyEarning from '@/database/models/DailyEarning';
 import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
 import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeBrasilApi } from '../../../src/utils/vehicleTaxes';
-import { extractTextFromPdfFile, parseVehicleOrDriverDocument, ParsedCrlvData } from '@/src/utils/documentParser';
+import { extractTextFromPdfFile, parseVehicleOrDriverDocument, ParsedCrlvData, ParsedDocumentResult } from '@/src/utils/documentParser';
 import { useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -396,7 +396,7 @@ export default function Vehicles() {
     }
   };
 
-  const handleParsedResult = (result: ParsedCrlvData | null) => {
+  const handleParsedResult = (result: ParsedDocumentResult) => {
     if (!result || result.docType !== 'CRLV') {
       Alert.alert(
         'Documento não reconhecido',
