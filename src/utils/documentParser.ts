@@ -1,5 +1,14 @@
 import { VEHICLE_CATALOG, VehicleModel } from '@/constants/vehicleCatalog';
 
+// Type declaration for tesseract.js to satisfy TypeScript when not installed
+declare module 'tesseract.js' {
+  export interface Worker {
+    recognize(image: string): Promise<{ data: { text: string } }>;
+    terminate(): Promise<void>;
+  }
+  export function createWorker(lang: string): Promise<Worker>;
+}
+
 export interface ParsedCrlvData {
   docType: 'CRLV';
   plate?: string;
