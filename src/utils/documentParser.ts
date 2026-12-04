@@ -1,4 +1,5 @@
 import { VEHICLE_CATALOG, VehicleModel } from '@/constants/vehicleCatalog';
+import { Platform } from 'react-native';
 
 export interface ParsedCrlvData {
   docType: 'CRLV';
@@ -131,12 +132,19 @@ function parseMarcaModelo(text: string): { brand?: string; model?: string } | nu
   
   const value = marcaModeloMatch[1].trim();
   const parts = value.split('/').map(p => p.trim()).filter(p => p);
-  if (parts.length >= 2) {
-    const brand = parts[0].replace(/^\d+\s*/, '');
-    const model = parts.slice(1).join(' ').replace(/^\d+\s*/, '');
-    return { brand, model };
+  if (parts.length < 2) return null;
+  
+  const brand = parts[0].replace(/^\d+\s*/, '');
+  const model = parts.slice(1).join(' ').replace(/^\d+\s*/, '');
+  
+  const catalogBrands = VEHICLE_CATALOG.map(b => normalizeText(b.brand));
+  const normBrand = normalizeText(brand);
+  
+  if (!catalogBrands.includes(normBrand)) {
+    return null;
   }
-  return null;
+  
+  return { brand, model };
 }
 
 function matchVehicleFromCatalog(brandHint?: string, modelHint?: string): { brand: string; model: string } | null {
@@ -350,14 +358,19 @@ function extractValidityFromOcrText(ocrText: string): string | undefined {
 }
 
 function extractCategoryFromOcrText(ocrText: string): string | undefined {
-  const normalized = normalizeText(ocrText);
+  const normalized = ocrText
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+  
   const validCategories = ['A', 'B', 'C', 'D', 'E', 'AB', 'AC', 'AD', 'AE'];
   
   const catPatterns = [
-    /CAT\s*\.?\s*HAB\s*\.?\s*([ABDE]{1,2})/i,
-    /CATEGORIA\s*\.?\s*([ABDE]{1,2})/i,
-    /CAT\s*\.?\s*([ABDE]{1,2})/i,
-    /HAB\s*\.?\s*([ABDE]{1,2})/i,
+    /CAT\s*\.?\s*HAB\s*\.?\s*([ABCDE]{1,2})/i,
+    /CATEGORIA\s*\.?\s*([ABCDE]{1,2})/i,
+    /CAT\s*\.?\s*([ABCDE]{1,2})/i,
+    /HAB\s*\.?\s*([ABCDE]{1,2})/i,
   ];
   
   for (const pattern of catPatterns) {
@@ -393,7 +406,11 @@ function extractCategoryFromOcrText(ocrText: string): string | undefined {
 }
 
 function extractEarFromOcrText(ocrText: string): boolean | null {
-  const normalized = normalizeText(ocrText);
+  const normalized = ocrText
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
   
   const positivePatterns = [
     /\bEAR\b/,
@@ -424,7 +441,7 @@ function extractEarFromOcrText(ocrText: string): boolean | null {
 }
 
 async function extractTextFromCnhImage(file: File): Promise<string> {
-  if (typeof window === 'undefined') return '';
+  if (Platform.OS !== 'web' || typeof document === 'undefined') return '';
   
   let worker: any = null;
   let canvas: HTMLCanvasElement | null = null;
@@ -477,27 +494,27 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
     }
     context.putImageData(imageData, 0, 0);
     
-    const dataUrl = canvas.toDataURL('image/png');
-    
     try {
-      // @ts-ignore - tesseract.js is optional dependency for OCR fallback
       const { createWorker } = await import('tesseract.js');
-      worker = await createWorker('por');
-      const { data: { text } } = await worker.recognize(dataUrl);
+      worker = await createWorker('por', 1, {
+        workerPath: '/tesseract/worker.min.js',
+        corePath: '/tesseract',
+        langPath: '/tesseract'
+      });
+      const { data: { text } } = await worker.recognize(canvas);
       return text;
-    } catch {
-      return '';
+    } finally {
+      if (worker) {
+        try {
+          await worker.terminate();
+        } catch {
+          // Ignore termination errors
+        }
+      }
     }
   } catch {
     return '';
   } finally {
-    if (worker) {
-      try {
-        await worker.terminate();
-      } catch {
-        // Ignore termination errors
-      }
-    }
     if (canvas) {
       canvas.width = 0;
       canvas.height = 0;
@@ -524,7 +541,7 @@ function extractCnhData(normalized: string, rawText: string, file?: File): Parse
   let category: string | undefined;
   let hasEar: boolean | null = null;
   
-  const catMatch = normalized.match(/(?:CAT|CATEGORIA|CAT\. HAB\.)\s*:?\s*([ABDE]{1,2})/);
+  const catMatch = normalized.match(/(?:CAT|CATEGORIA|CAT\. HAB\.)\s*:?\s*([ABCDE]{1,2})/);
   if (catMatch) {
     const validCategories = ['A', 'B', 'C', 'D', 'E', 'AB', 'AC', 'AD', 'AE'];
     if (validCategories.includes(catMatch[1])) {
@@ -697,7 +714,7 @@ async function extractQrCodeFromPdf(file: File): Promise<string> {
     await page.render({
       canvasContext: context,
       viewport: viewport
-    }).promise();
+    }).promise;
     
     const barcodeDetector = new (window as any).BarcodeDetector({ formats: ['qr_code'] });
     const barcodes = await barcodeDetector.detect(canvas);
