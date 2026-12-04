@@ -57,6 +57,14 @@ function extractCurrentPlate(normalized: string): string | undefined {
   return undefined;
 }
 
+function extractExerciseYear(normalized: string): number | undefined {
+  const yearMatch = normalized.match(/\b(20[2-3]\d)\b/);
+  if (yearMatch) {
+    return parseInt(yearMatch[1], 10);
+  }
+  return undefined;
+}
+
 function extractExerciseYearAfterPlate(normalized: string, plate: string): number | undefined {
   const plateIndex = normalized.indexOf(plate);
   if (plateIndex === -1) return undefined;
@@ -302,12 +310,17 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
     
     const dataUrl = canvas.toDataURL('image/png');
     
-    const { createWorker } = await import('tesseract.js');
-    const worker = await createWorker('por');
-    const { data: { text } } = await worker.recognize(dataUrl);
-    await worker.terminate();
-    
-    return text;
+    // Try to use tesseract.js if available, otherwise return empty
+    try {
+      const { createWorker } = await import('tesseract.js');
+      const worker = await createWorker('por');
+      const { data: { text } } = await worker.recognize(dataUrl);
+      await worker.terminate();
+      return text;
+    } catch {
+      // tesseract.js not available, return empty
+      return '';
+    }
   } catch {
     return '';
   }
