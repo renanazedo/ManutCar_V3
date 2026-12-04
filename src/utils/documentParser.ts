@@ -138,10 +138,18 @@ function parseMarcaModelo(text: string): { brand?: string; model?: string } | nu
     }
   }
 
-  const standaloneMatch = text.match(/\b([A-Z]{2,})\s*\/\s*([A-Z0-9\s\-\.]{2,})\b/);
-  if (standaloneMatch) {
+  const headerWords = ['MARCA', 'MODELO', 'VERSAO', 'ANTERIOR', 'UF', 'ESPECIE', 'TIPO', 'COMBUSTIVEL'];
+  const standaloneRegex = /\b([A-Z]{2,})\s*\/\s*([A-Z0-9][A-Z0-9\s\-\.]{1,})\b/gi;
+  let standaloneMatch;
+  
+  while ((standaloneMatch = standaloneRegex.exec(text)) !== null) {
     const brand = standaloneMatch[1].trim();
     const model = standaloneMatch[2].trim();
+    
+    if (headerWords.some(hw => normalizeText(hw) === normalizeText(brand))) {
+      continue;
+    }
+    
     const catalogBrands = VEHICLE_CATALOG.map(b => normalizeText(b.brand));
     if (catalogBrands.includes(normalizeText(brand))) {
       return { brand, model };
@@ -508,7 +516,6 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
   
   let worker: any = null;
   let fullCanvas: HTMLCanvasElement | null = null;
-  let croppedCanvas: HTMLCanvasElement | null = null;
   let pdf: any = null;
   let page: any = null;
   
@@ -546,22 +553,7 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
       viewport: viewport
     }).promise;
     
-    const cropWidth = Math.floor(fullCanvas.width * 0.55);
-    const cropHeight = fullCanvas.height;
-    croppedCanvas = document.createElement('canvas');
-    croppedCanvas.width = cropWidth;
-    croppedCanvas.height = cropHeight;
-    const cropContext = croppedCanvas.getContext('2d');
-    
-    if (!cropContext) return '';
-    
-    cropContext.drawImage(
-      fullCanvas,
-      0, 0, cropWidth, cropHeight,
-      0, 0, cropWidth, cropHeight
-    );
-    
-    const imageData = cropContext.getImageData(0, 0, cropWidth, cropHeight);
+    const imageData = fullContext.getImageData(0, 0, fullCanvas.width, fullCanvas.height);
     const data = imageData.data;
     for (let i = 0; i < data.length; i += 4) {
       const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
@@ -569,7 +561,7 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
       data[i + 1] = gray;
       data[i + 2] = gray;
     }
-    cropContext.putImageData(imageData, 0, 0);
+    fullContext.putImageData(imageData, 0, 0);
     
     try {
       const { createWorker } = await import('tesseract.js');
@@ -579,7 +571,7 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
         langPath: '/tesseract',
         gzip: false
       });
-      const { data: { text } } = await worker.recognize(croppedCanvas);
+      const { data: { text } } = await worker.recognize(fullCanvas);
       return text;
     } finally {
       if (worker) {
@@ -596,10 +588,6 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
     if (fullCanvas) {
       fullCanvas.width = 0;
       fullCanvas.height = 0;
-    }
-    if (croppedCanvas) {
-      croppedCanvas.width = 0;
-      croppedCanvas.height = 0;
     }
     if (page) {
       try {
