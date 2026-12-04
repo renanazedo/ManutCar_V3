@@ -458,6 +458,11 @@ export default function Vehicles() {
         setCustomModel(crlv.model);
         setSelectedModel(null);
       }
+      
+      // Auto-fill vehicle name if empty and we have a model from CRLV
+      if (!name.trim() && crlv.model) {
+        setName(crlv.model);
+      }
     }
 
     // Preencher tipo de combustível se disponível no CRLV
