@@ -537,112 +537,7 @@ function extractEarFromOcrText(ocrText: string): boolean | null {
   return null;
 }
 
-async function extractTextFromCnhImage(file: File): Promise<string> {
-  if (Platform.OS !== 'web' || typeof document === 'undefined') return '';
-  
-  let worker: any = null;
-  let fullCanvas: HTMLCanvasElement | null = null;
-  let pdf: any = null;
-  let page: any = null;
-  
-  try {
-    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf');
-    const pdfjs = (pdfjsLib as any).getDocument ? pdfjsLib : (pdfjsLib as any).default;
-    
-    if (pdfjs.GlobalWorkerOptions) {
-      pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
-    }
-    
-    const arrayBuffer = await file.arrayBuffer();
-    const loadingTask = pdfjs.getDocument({
-      data: new Uint8Array(arrayBuffer),
-      isEvalSupported: false,
-      useSystemFonts: true
-    });
-    
-    pdf = await loadingTask.promise;
-    page = await pdf.getPage(1);
-    
-    const viewport = page.getViewport({ scale: 3.0 });
-    fullCanvas = document.createElement('canvas');
-    fullCanvas.width = viewport.width;
-    fullCanvas.height = viewport.height;
-    const fullContext = fullCanvas.getContext('2d');
-    
-    if (!fullContext) return '';
-    
-    fullContext.fillStyle = '#FFFFFF';
-    fullContext.fillRect(0, 0, fullCanvas.width, fullCanvas.height);
-    
-    await page.render({
-      canvasContext: fullContext,
-      viewport: viewport
-    }).promise;
-    
-    const imageData = fullContext.getImageData(0, 0, fullCanvas.width, fullCanvas.height);
-    const data = imageData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      data[i] = gray;
-      data[i + 1] = gray;
-      data[i + 2] = gray;
-    }
-    fullContext.putImageData(imageData, 0, 0);
-    
-    try {
-      const { createWorker } = await import('tesseract.js');
-      try {
-        worker = await createWorker('por', 1, {
-          workerPath: '/tesseract/worker.min.js',
-          corePath: '/tesseract/tesseract-core-simd-lstm.wasm.js',
-          langPath: '/tesseract',
-          gzip: false
-        });
-      } catch (coreError) {
-        worker = await createWorker('por', 1, {
-          workerPath: '/tesseract/worker.min.js',
-          corePath: '/tesseract/tesseract-core-lstm.wasm.js',
-          langPath: '/tesseract',
-          gzip: false
-        });
-      }
-      const { data: { text } } = await worker.recognize(fullCanvas);
-      return text;
-    } finally {
-      if (worker) {
-        try {
-          await worker.terminate();
-        } catch {
-          // Ignore termination errors
-        }
-      }
-    }
-  } catch (error) {
-    console.warn('[CNH OCR]', error);
-    return '';
-  } finally {
-    if (fullCanvas) {
-      fullCanvas.width = 0;
-      fullCanvas.height = 0;
-    }
-    if (page) {
-      try {
-        page.cleanup();
-      } catch {
-        // Ignore cleanup errors
-      }
-    }
-    if (pdf) {
-      try {
-        pdf.destroy();
-      } catch {
-        // Ignore destroy errors
-      }
-    }
-  }
-}
-
-function extractCnhData(normalized: string, rawText: string, file?: File): ParsedCnhData {
+function extractCnhData(normalized: string, rawText: string): ParsedCnhData {
   let validUntil = extractMrzValidity(rawText);
   let category: string | undefined;
   let hasEar: boolean | null = null;
@@ -656,11 +551,6 @@ function extractCnhData(normalized: string, rawText: string, file?: File): Parse
   }
   
   hasEar = extractEarFromOcrText(rawText);
-  
-  const needsOcr = !validUntil || !category || hasEar === null;
-  if (needsOcr && file) {
-    // OCR will be handled in the async function
-  }
   
   const catLabel = category ? `Cat. ${category}` : 'Categoria nao identificada';
   const earLabel = hasEar === true ? 'EAR: Ativo' : hasEar === false ? 'EAR: Inativo' : 'EAR: Desconhecido';
@@ -888,31 +778,7 @@ export async function parseVehicleOrDriverDocumentFromFile(file: File): Promise<
     const docType = detectDocumentType(normalized);
     
     if (docType === 'CNH') {
-      let cnhData = extractCnhData(normalized, text, file);
-      
-      if (!cnhData.validUntil || !cnhData.category || cnhData.hasEar === null) {
-        const ocrText = await extractTextFromCnhImage(file);
-        if (ocrText) {
-          if (!cnhData.validUntil) {
-            const ocrValidity = extractValidityFromOcrText(ocrText);
-            if (ocrValidity) cnhData.validUntil = ocrValidity;
-          }
-          if (!cnhData.category) {
-            const ocrCategory = extractCategoryFromOcrText(ocrText);
-            if (ocrCategory) cnhData.category = ocrCategory;
-          }
-          if (cnhData.hasEar === null) {
-            const ocrEar = extractEarFromOcrText(ocrText);
-            if (ocrEar !== null) cnhData.hasEar = ocrEar;
-          }
-          
-          const catLabel = cnhData.category ? `Cat. ${cnhData.category}` : 'Categoria nao identificada';
-          const earLabel = cnhData.hasEar === true ? 'EAR: Ativo' : cnhData.hasEar === false ? 'EAR: Inativo' : 'EAR: Desconhecido';
-          cnhData.rawSummary = `CNH ${catLabel} | ${earLabel}`;
-        }
-      }
-      
-      return cnhData;
+      return extractCnhData(normalized, text);
     }
     
     if (docType === 'CRLV') {
