@@ -132,24 +132,44 @@ function matchVehicleFromCatalog(brandHint?: string, modelHint?: string): { bran
     }
   }
   
-  if (brandHint) {
+  const normBrandHint = brandHint ? normalizeText(brandHint) : '';
+  const normModelHint = modelHint ? normalizeText(modelHint) : '';
+  
+  if (normBrandHint && normModelHint) {
     const brandMatch = allModels.find(m => 
-      normalizeText(m.brand).includes(normalizeText(brandHint))
+      normalizeText(m.brand) === normBrandHint
     );
     if (brandMatch) {
-      if (modelHint) {
+      const exactModelMatch = allModels
+        .filter(m => m.brand === brandMatch.brand)
+        .find(m => normalizeText(m.model.name) === normModelHint);
+      if (exactModelMatch) return { brand: exactModelMatch.brand, model: exactModelMatch.model.name };
+      
+      const partialModelMatch = allModels
+        .filter(m => m.brand === brandMatch.brand)
+        .find(m => normModelHint.includes(normalizeText(m.model.name)));
+      if (partialModelMatch) return { brand: partialModelMatch.brand, model: partialModelMatch.model.name };
+    }
+  }
+  
+  if (normBrandHint) {
+    const brandMatch = allModels.find(m => 
+      normalizeText(m.brand) === normBrandHint
+    );
+    if (brandMatch) {
+      if (normModelHint) {
         const modelMatch = allModels
           .filter(m => m.brand === brandMatch.brand)
-          .find(m => normalizeText(m.model.name).includes(normalizeText(modelHint)));
+          .find(m => normModelHint.includes(normalizeText(m.model.name)));
         if (modelMatch) return { brand: modelMatch.brand, model: modelMatch.model.name };
       }
       return { brand: brandMatch.brand, model: brandMatch.model.name };
     }
   }
   
-  if (modelHint) {
+  if (normModelHint) {
     const modelMatch = allModels.find(m => 
-      normalizeText(m.model.name).includes(normalizeText(modelHint))
+      normModelHint.includes(normalizeText(m.model.name))
     );
     if (modelMatch) return { brand: modelMatch.brand, model: modelMatch.model.name };
   }
@@ -276,6 +296,92 @@ function extractMrzValidity(rawText: string): string | undefined {
   return undefined;
 }
 
+function extractValidityFromOcrText(ocrText: string): string | undefined {
+  const dateRegex = /(\d{2})\/(\d{2})\/(\d{4})/g;
+  const dates: Date[] = [];
+  let match;
+  
+  while ((match = dateRegex.exec(ocrText)) !== null) {
+    const day = parseInt(match[1], 10);
+    const month = parseInt(match[2], 10);
+    const year = parseInt(match[3], 10);
+    
+    if (year >= 2020 && year <= 2035 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const date = new Date(year, month - 1, day);
+      if (!isNaN(date.getTime())) {
+        dates.push(date);
+      }
+    }
+  }
+  
+  if (dates.length === 0) return undefined;
+  
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  
+  const futureDates = dates.filter(d => d >= now);
+  const targetDates = futureDates.length > 0 ? futureDates : dates;
+  
+  targetDates.sort((a, b) => b.getTime() - a.getTime());
+  const latest = targetDates[0];
+  
+  return `${String(latest.getDate()).padStart(2, '0')}/${String(latest.getMonth() + 1).padStart(2, '0')}/${latest.getFullYear()}`;
+}
+
+function extractCategoryFromOcrText(ocrText: string): string | undefined {
+  const normalized = normalizeText(ocrText);
+  const validCategories = ['AB', 'AC', 'AD', 'AE', 'A', 'B', 'C', 'D', 'E'];
+  
+  const catPatterns = [
+    /CAT\s*\.?\s*HAB\s*\.?\s*([ABDE]{1,2})/i,
+    /CATEGORIA\s*\.?\s*([ABDE]{1,2})/i,
+    /CAT\s*\.?\s*([ABDE]{1,2})/i,
+    /HAB\s*\.?\s*([ABDE]{1,2})/i,
+  ];
+  
+  for (const pattern of catPatterns) {
+    const match = normalized.match(pattern);
+    if (match && validCategories.includes(match[1])) {
+      return match[1];
+    }
+  }
+  
+  const lines = normalized.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.includes('VALIDADE') || line.includes('VALIDADE')) {
+      for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
+        const nextLine = lines[j].trim();
+        for (const cat of validCategories) {
+          if (nextLine === cat || nextLine.startsWith(cat + ' ') || nextLine.endsWith(' ' + cat)) {
+            return cat;
+          }
+        }
+      }
+    }
+  }
+  
+  for (const cat of validCategories) {
+    const regex = new RegExp(`\\b${cat}\\b`);
+    if (regex.test(normalized)) {
+      return cat;
+    }
+  }
+  
+  return undefined;
+}
+
+function extractEarFromOcrText(ocrText: string): boolean {
+  const normalized = normalizeText(ocrText);
+  
+  if (/\bEAR\b/.test(normalized)) return true;
+  if (normalized.includes('ATIVIDADE REMUNERADA')) return true;
+  if (normalized.includes('EXERCE ATIVIDADE REMUNERADA')) return true;
+  if (normalized.includes('REMUNERADA') && normalized.includes('ATIVIDADE')) return true;
+  
+  return false;
+}
+
 async function extractTextFromCnhImage(file: File): Promise<string> {
   if (typeof window === 'undefined') return '';
   
@@ -297,7 +403,7 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
     const pdf = await loadingTask.promise;
     const page = await pdf.getPage(1);
     
-    const viewport = page.getViewport({ scale: 2.0 });
+    const viewport = page.getViewport({ scale: 2.5 });
     const canvas = document.createElement('canvas');
     canvas.width = viewport.width;
     canvas.height = viewport.height;
@@ -305,14 +411,27 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
     
     if (!context) return '';
     
+    context.fillStyle = '#FFFFFF';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    
     await page.render({
       canvasContext: context,
       viewport: viewport
     }).promise;
     
+    const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+    const data = imageData.data;
+    for (let i = 0; i < data.length; i += 4) {
+      const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      const binary = gray > 128 ? 255 : 0;
+      data[i] = binary;
+      data[i + 1] = binary;
+      data[i + 2] = binary;
+    }
+    context.putImageData(imageData, 0, 0);
+    
     const dataUrl = canvas.toDataURL('image/png');
     
-    // Try to use tesseract.js if available, otherwise return empty
     try {
       // @ts-expect-error - optional dependency, may not be installed
       const { createWorker } = await import('tesseract.js');
@@ -321,7 +440,6 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
       await worker.terminate();
       return text;
     } catch {
-      // tesseract.js not available, return empty
       return '';
     }
   } catch {
@@ -341,11 +459,9 @@ function extractCnhData(normalized: string, rawText: string, file?: File): Parse
   
   hasEar = normalized.includes('EAR') || normalized.includes('EXERCE ATIVIDADE REMUNERADA');
   
-  if (!validUntil || !category) {
-    const needsOcr = !validUntil || !category;
-    if (needsOcr && file) {
-      // OCR will be handled in the async function
-    }
+  const needsOcr = !validUntil || !category;
+  if (needsOcr && file) {
+    // OCR will be handled in the async function
   }
   
   const catLabel = category ? `Cat. ${category}` : 'Categoria nao identificada';
@@ -486,7 +602,7 @@ async function extractQrCodeFromPdf(file: File): Promise<string> {
     await page.render({
       canvasContext: context,
       viewport: viewport
-    }).promise;
+    }).promise();
     
     const barcodeDetector = new (window as any).BarcodeDetector({ formats: ['qr_code'] });
     const barcodes = await barcodeDetector.detect(canvas);
@@ -540,11 +656,16 @@ export async function parseVehicleOrDriverDocumentFromFile(file: File): Promise<
       if (!cnhData.validUntil || !cnhData.category) {
         const ocrText = await extractTextFromCnhImage(file);
         if (ocrText) {
-          const ocrNormalized = normalizeText(ocrText);
-          const ocrData = extractCnhData(ocrNormalized, ocrText);
-          if (ocrData.validUntil) cnhData.validUntil = ocrData.validUntil;
-          if (ocrData.category) cnhData.category = ocrData.category;
-          if (ocrData.hasEar) cnhData.hasEar = ocrData.hasEar;
+          if (!cnhData.validUntil) {
+            const ocrValidity = extractValidityFromOcrText(ocrText);
+            if (ocrValidity) cnhData.validUntil = ocrValidity;
+          }
+          if (!cnhData.category) {
+            const ocrCategory = extractCategoryFromOcrText(ocrText);
+            if (ocrCategory) cnhData.category = ocrCategory;
+          }
+          const ocrEar = extractEarFromOcrText(ocrText);
+          if (ocrEar) cnhData.hasEar = true;
           
           const catLabel = cnhData.category ? `Cat. ${cnhData.category}` : 'Categoria nao identificada';
           const earLabel = cnhData.hasEar ? 'EAR: Ativo' : 'Sem EAR (atencao para app)';
