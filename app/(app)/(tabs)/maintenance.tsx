@@ -1043,7 +1043,7 @@ export default function Maintenance() {
                       <TextInput
                         value={formData.insuranceNote}
                         onChangeText={(value) => handleInputChange('insuranceNote', value)}
-                        placeholder="Ex: Categoria B, EAR, Observações..."
+                        placeholder="Ex: Categoria AB - Exerce Atividade Remunerada (EAR)"
                         className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                         maxLength={100}
                         placeholderTextColor="#64748B"
