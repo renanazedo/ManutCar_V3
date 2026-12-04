@@ -84,12 +84,17 @@ function extractStringsFromPdfContent(content: string): string[] {
       if (hex) {
         try {
           const bytes = new Uint8Array(hex.match(/.{1,2}/g)?.map(b => parseInt(b, 16)) || []);
-          const decoded = new TextDecoder('utf-16be').decode(bytes);
-          if (decoded.trim()) strings.push(decoded);
+          if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
+            const decoded = new TextDecoder('utf-16be').decode(bytes);
+            if (decoded.trim()) strings.push(decoded);
+          } else {
+            const decoded = new TextDecoder('latin1').decode(bytes);
+            if (decoded.trim()) strings.push(decoded);
+          }
         } catch {
           try {
             const bytes = new Uint8Array(hex.match(/.{1,2}/g)?.map(b => parseInt(b, 16)) || []);
-            const decoded = new TextDecoder('utf-8').decode(bytes);
+            const decoded = new TextDecoder('latin1').decode(bytes);
             if (decoded.trim()) strings.push(decoded);
           } catch {}
         }
@@ -128,9 +133,49 @@ async function decompressFlate(data: Uint8Array): Promise<Uint8Array | null> {
   }
 }
 
+function extractBfcharMap(content: string): Map<string, string> {
+  const map = new Map<string, string>();
+  const bfcharRegex = /beginbfchar\s+([\s\S]*?)\s+endbfchar/gi;
+  let match;
+  while ((match = bfcharRegex.exec(content)) !== null) {
+    const lines = match[1].trim().split(/\r?\n/);
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const parts = trimmed.match(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/);
+      if (parts) {
+        const src = parts[1].toUpperCase();
+        const dst = parts[2].toUpperCase();
+        map.set(src, dst);
+      }
+    }
+  }
+  return map;
+}
+
+function applyBfcharMap(hex: string, map: Map<string, string>): string {
+  const bytes = hex.match(/.{1,2}/g) || [];
+  let result = '';
+  for (const byte of bytes) {
+    const upper = byte.toUpperCase();
+    if (map.has(upper)) {
+      const mapped = map.get(upper)!;
+      const mappedBytes = mapped.match(/.{1,2}/g) || [];
+      for (const mb of mappedBytes) {
+        result += String.fromCharCode(parseInt(mb, 16));
+      }
+    } else {
+      result += String.fromCharCode(parseInt(byte, 16));
+    }
+  }
+  return result;
+}
+
 async function extractTextFromPdfBytesNative(bytes: Uint8Array): Promise<string> {
   const content = new TextDecoder('latin1').decode(bytes);
   const allStrings: string[] = [];
+  
+  const bfcharMap = extractBfcharMap(content);
   
   const streamRegex = /stream\s+([\s\S]*?)\s+endstream/g;
   let match;
@@ -155,88 +200,17 @@ async function extractTextFromPdfBytesNative(bytes: Uint8Array): Promise<string>
   const directStrings = extractStringsFromPdfContent(content);
   allStrings.push(...directStrings);
   
-  return allStrings.join(' ').replace(/\s+/g, ' ').trim();
-}
-
-let pdfjsLoadPromise: Promise<any> | null = null;
-let pdfjsLoadError: Error | null = null;
-
-async function loadPdfJsFromCdn(): Promise<any> {
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
-    throw new Error('PDF.js CDN loader only works in browser environment');
+  const fullText = allStrings.join(' ').replace(/\s+/g, ' ').trim();
+  
+  const readableChars = (fullText.match(/[A-Za-z0-9]/g) || []).length;
+  if (readableChars < 20) {
+    return '';
   }
-
-  if ((window as any).pdfjsLib) {
-    return (window as any).pdfjsLib;
-  }
-
-  if (pdfjsLoadPromise) {
-    return pdfjsLoadPromise;
-  }
-
-  pdfjsLoadPromise = new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      pdfjsLoadError = new Error('PDF.js CDN load timeout (8s)');
-      reject(pdfjsLoadError);
-    }, 8000);
-
-    const script = document.createElement('script');
-    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-    script.async = true;
-    script.onload = () => {
-      clearTimeout(timeout);
-      try {
-        const pdfjsLib = (window as any).pdfjsLib;
-        if (!pdfjsLib) {
-          throw new Error('pdfjsLib not found on window after script load');
-        }
-        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-        pdfjsLoadPromise = null;
-        resolve(pdfjsLib);
-      } catch (err) {
-        pdfjsLoadError = err instanceof Error ? err : new Error(String(err));
-        pdfjsLoadPromise = null;
-        reject(pdfjsLoadError);
-      }
-    };
-    script.onerror = () => {
-      clearTimeout(timeout);
-      pdfjsLoadError = new Error('Failed to load PDF.js from CDN');
-      pdfjsLoadPromise = null;
-      reject(pdfjsLoadError);
-    };
-    document.head.appendChild(script);
-  });
-
-  return pdfjsLoadPromise;
+  
+  return fullText;
 }
 
 async function extractTextFromPdfFile(file: File): Promise<string> {
-  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    try {
-      const pdfjsLib = await loadPdfJsFromCdn();
-      const arrayBuffer = await file.arrayBuffer();
-      const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
-      const pdf = await loadingTask.promise;
-      
-      let fullText = '';
-      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-        const page = await pdf.getPage(pageNum);
-        const textContent = await page.getTextContent();
-        const pageText = textContent.items
-          .map((item: any) => item.str)
-          .join(' ');
-        fullText += pageText + '\n';
-      }
-      
-      if (fullText.trim()) {
-        return fullText.trim();
-      }
-    } catch (error) {
-      console.warn('PDF.js CDN extraction failed, falling back to native extractor:', error);
-    }
-  }
-  
   const arrayBuffer = await file.arrayBuffer();
   const bytes = new Uint8Array(arrayBuffer);
   return extractTextFromPdfBytesNative(bytes);
@@ -541,6 +515,24 @@ function extractCnhData(normalized: string, rawText: string): ParsedCnhData {
     hasEar,
     rawSummary
   };
+}
+
+export async function parseVehicleOrDriverDocumentFromFile(file: File): Promise<ParsedDocumentResult> {
+  const text = await extractTextFromPdfFile(file);
+  if (!text || text.trim().length < 20) return null;
+  
+  const normalized = normalizeText(text);
+  const docType = detectDocumentType(normalized);
+  
+  if (docType === 'CNH') {
+    return extractCnhData(normalized, text);
+  }
+  
+  if (docType === 'CRLV') {
+    return extractCrlvData(normalized, text);
+  }
+  
+  return null;
 }
 
 export function parseVehicleOrDriverDocument(rawText: string): ParsedDocumentResult {
