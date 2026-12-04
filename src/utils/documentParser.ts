@@ -147,14 +147,95 @@ function brandExistsInCatalog(brand: string): boolean {
   return VEHICLE_CATALOG.some(b => normalizeText(b.brand) === normalizedBrand);
 }
 
+const BRAND_ALIASES: Record<string, string> = {
+  'VW': 'VOLKSWAGEN',
+  'GM': 'CHEVROLET',
+  'CHEV': 'CHEVROLET',
+  'M.BENZ': 'MERCEDES-BENZ',
+  'MB': 'MERCEDES-BENZ',
+  'CITROEN': 'CITROEN',
+  'CITROËN': 'CITROEN',
+  'MERCEDES': 'MERCEDES-BENZ',
+  'BENZ': 'MERCEDES-BENZ',
+  'LAND ROVER': 'LAND ROVER',
+  'LANDROVER': 'LAND ROVER',
+  'ALFA ROMEO': 'ALFA ROMEO',
+  'ALFAROMEO': 'ALFA ROMEO',
+  'ASTON MARTIN': 'ASTON MARTIN',
+  'ASTONMARTIN': 'ASTON MARTIN',
+  'ROLLS ROYCE': 'ROLLS ROYCE',
+  'ROLLSROYCE': 'ROLLS ROYCE',
+};
+
+function normalizeBrandAlias(brand: string): string {
+  const normalized = normalizeText(brand);
+  return BRAND_ALIASES[normalized] || normalized;
+}
+
+function cleanPrefixes(text: string): string {
+  return text
+    .replace(/^\d+\s*-\s*/, '')
+    .replace(/^I\/\s*/i, '')
+    .replace(/^IMPORTADO\s*/i, '')
+    .trim();
+}
+
+function extractMarcaModeloFromLineAboveEspecie(normalized: string): { brand?: string; model?: string } | null {
+  const lines = normalized.split('\n');
+  const especieKeywords = ['PASSAGEIRO', 'AUTOMOVEL', 'MISTO', 'UTILITARIO', 'CARGA'];
+  
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    const hasEspecieKeyword = especieKeywords.some(kw => line.includes(kw));
+    
+    if (hasEspecieKeyword && i > 0) {
+      const prevLine = lines[i - 1].trim();
+      if (!prevLine) continue;
+      
+      const cleaned = cleanPrefixes(prevLine);
+      if (!cleaned) continue;
+      
+      const slashParts = cleaned.split('/').map(p => p.trim()).filter(p => p);
+      if (slashParts.length >= 2) {
+        let brand = normalizeBrandAlias(slashParts[0]);
+        let model = slashParts.slice(1).join(' ').trim();
+        model = cleanLabelPrefix(model);
+        
+        if (brand && !isReservedHeaderWord(brand) && brandExistsInCatalog(brand)) {
+          return { brand, model };
+        }
+      }
+      
+      const spaceParts = cleaned.split(/\s+/).filter(p => p);
+      if (spaceParts.length >= 2) {
+        const potentialBrand = normalizeBrandAlias(spaceParts[0]);
+        if (brandExistsInCatalog(potentialBrand)) {
+          const brand = potentialBrand;
+          const model = spaceParts.slice(1).join(' ').trim();
+          return { brand, model };
+        }
+      }
+    }
+  }
+  
+  return null;
+}
+
 function parseMarcaModelo(text: string): { brand?: string; model?: string } | null {
+  const normalized = normalizeText(text);
+  
+  const priorityResult = extractMarcaModeloFromLineAboveEspecie(normalized);
+  if (priorityResult) {
+    return priorityResult;
+  }
+  
   const marcaModeloMatch = text.match(/MARCA\s*\/\s*MODELO(?:\s*\/\s*VERSAO)?\s*:?\s*([A-Z0-9\s\/\-\.]+)/i);
   if (marcaModeloMatch) {
     const value = marcaModeloMatch[1].trim();
     const parts = value.split('/').map(p => p.trim()).filter(p => p);
     
     if (parts.length >= 2) {
-      let brand = cleanLabelPrefix(parts[0]);
+      let brand = normalizeBrandAlias(cleanLabelPrefix(parts[0]));
       let model = parts.slice(1).join(' ').trim();
       model = cleanLabelPrefix(model);
       
@@ -169,15 +250,14 @@ function parseMarcaModelo(text: string): { brand?: string; model?: string } | nu
   let standaloneMatch;
   
   while ((standaloneMatch = standaloneRegex.exec(text)) !== null) {
-    const brand = standaloneMatch[1].trim();
+    const brand = normalizeBrandAlias(standaloneMatch[1].trim());
     const model = standaloneMatch[2].trim();
     
     if (headerWords.some(hw => normalizeText(hw) === normalizeText(brand))) {
       continue;
     }
     
-    const catalogBrands = VEHICLE_CATALOG.map(b => normalizeText(b.brand));
-    if (catalogBrands.includes(normalizeText(brand))) {
+    if (brandExistsInCatalog(brand)) {
       return { brand, model };
     }
   }
@@ -186,15 +266,14 @@ function parseMarcaModelo(text: string): { brand?: string; model?: string } | nu
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (line.includes('MARCA') && !line.includes('MODELO')) {
-      const brandValue = line.replace(/MARCA\s*:?\s*/i, '').trim();
+      const brandValue = normalizeBrandAlias(line.replace(/MARCA\s*:?\s*/i, '').trim());
       if (brandValue) {
         for (let j = i + 1; j < Math.min(i + 3, lines.length); j++) {
           const nextLine = lines[j].trim();
           if (nextLine.includes('MODELO') || nextLine.includes('VEICULO')) {
             const modelValue = nextLine.replace(/(MODELO|VEICULO)\s*:?\s*/i, '').trim();
             if (modelValue) {
-              const catalogBrands = VEHICLE_CATALOG.map(b => normalizeText(b.brand));
-              if (catalogBrands.includes(normalizeText(brandValue))) {
+              if (brandExistsInCatalog(brandValue)) {
                 return { brand: brandValue, model: modelValue };
               }
             }
