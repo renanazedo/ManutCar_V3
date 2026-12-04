@@ -563,7 +563,7 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
     pdf = await loadingTask.promise;
     page = await pdf.getPage(1);
     
-    const viewport = page.getViewport({ scale: 2.5 });
+    const viewport = page.getViewport({ scale: 3.0 });
     fullCanvas = document.createElement('canvas');
     fullCanvas.width = viewport.width;
     fullCanvas.height = viewport.height;
@@ -591,12 +591,21 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
     
     try {
       const { createWorker } = await import('tesseract.js');
-      worker = await createWorker('por', 1, {
-        workerPath: '/tesseract/worker.min.js',
-        corePath: '/tesseract',
-        langPath: '/tesseract',
-        gzip: false
-      });
+      try {
+        worker = await createWorker('por', 1, {
+          workerPath: '/tesseract/worker.min.js',
+          corePath: '/tesseract/tesseract-core-simd-lstm.wasm.js',
+          langPath: '/tesseract',
+          gzip: false
+        });
+      } catch (coreError) {
+        worker = await createWorker('por', 1, {
+          workerPath: '/tesseract/worker.min.js',
+          corePath: '/tesseract/tesseract-core-lstm.wasm.js',
+          langPath: '/tesseract',
+          gzip: false
+        });
+      }
       const { data: { text } } = await worker.recognize(fullCanvas);
       return text;
     } finally {
@@ -608,7 +617,8 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
         }
       }
     }
-  } catch {
+  } catch (error) {
+    console.warn('[CNH OCR]', error);
     return '';
   } finally {
     if (fullCanvas) {
