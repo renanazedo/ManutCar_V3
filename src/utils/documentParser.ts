@@ -322,10 +322,14 @@ async function extractTextFromPdfWithPdfJs(file: File): Promise<string> {
   try {
     const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf');
     
-    pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+    const pdfjs = (pdfjsLib as any).getDocument ? pdfjsLib : (pdfjsLib as any).default;
+    
+    if (pdfjs.GlobalWorkerOptions) {
+      pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
+    }
     
     const arrayBuffer = await file.arrayBuffer();
-    const loadingTask = pdfjsLib.getDocument({
+    const loadingTask = pdfjs.getDocument({
       data: new Uint8Array(arrayBuffer),
       isEvalSupported: false,
       useSystemFonts: true
@@ -371,10 +375,14 @@ async function extractQrCodeFromPdf(file: File): Promise<string> {
   
   try {
     const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf');
-    pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+    const pdfjs = (pdfjsLib as any).getDocument ? pdfjsLib : (pdfjsLib as any).default;
+    
+    if (pdfjs.GlobalWorkerOptions) {
+      pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
+    }
     
     const arrayBuffer = await file.arrayBuffer();
-    const loadingTask = pdfjsLib.getDocument({
+    const loadingTask = pdfjs.getDocument({
       data: new Uint8Array(arrayBuffer),
       isEvalSupported: false,
       useSystemFonts: true
