@@ -178,15 +178,47 @@ function extractIntByLabels(text: string, labels: string[]): number {
 }
 
 function extractNumberBeforeLabel(text: string, label: string): number {
-  const normalized = normalizeText(text);
   const normLabel = normalizeText(label);
-  
-  const pattern = new RegExp(`([\\d.,]+)\\s*${normLabel}`, 'i');
-  const match = normalized.match(pattern);
-  if (match) {
+
+  const parseLeadingValue = (value: string): number => {
+    const match = value.match(/^\s*(?:(?:percorridos?|rodados?)\s*[:\-]?\s*)?(?:km\s*)?(\d[\d.,]*)/i);
+    return match ? parseBrazilianNumber(match[1]) : 0;
+  };
+  const parseTrailingValue = (value: string): number => {
+    const match = value.match(/(\d[\d.,]*)\s*(?:(?:km|quilometros)\s*)?$/i);
+    if (!match) return 0;
+    const precedingText = value.slice(0, match.index).trim();
+    if (precedingText && !/^(?:km|quilometros)$/i.test(precedingText)) return 0;
     return parseBrazilianNumber(match[1]);
+  };
+  const isStandaloneValue = (value: string): boolean =>
+    /^(?:km\s*)?\d[\d.,]*(?:\s*(?:km|quilometros))?$/i.test(value.trim());
+
+  const lines = text.split(/\r?\n/).map(line => normalizeText(line));
+  for (let i = 0; i < lines.length; i++) {
+    const labelIndex = lines[i].indexOf(normLabel);
+    if (labelIndex === -1) continue;
+
+    const afterLabel = lines[i].slice(labelIndex + normLabel.length);
+    const afterValue = parseLeadingValue(afterLabel);
+    if (afterValue > 0) return afterValue;
+
+    const beforeValue = parseTrailingValue(lines[i].slice(0, labelIndex));
+    if (beforeValue > 0) return beforeValue;
+
+    const nextLine = lines[i + 1] ?? '';
+    if (isStandaloneValue(nextLine)) {
+      const nextValue = parseLeadingValue(nextLine);
+      if (nextValue > 0) return nextValue;
+    }
+
+    const previousLine = lines[i - 1] ?? '';
+    if (isStandaloneValue(previousLine)) {
+      const previousValue = parseTrailingValue(previousLine);
+      if (previousValue > 0) return previousValue;
+    }
   }
-  
+
   return 0;
 }
 

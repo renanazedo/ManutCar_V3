@@ -34,7 +34,9 @@ function normalizeText(text: string): string {
 }
 
 function extractCurrentPlate(normalized: string): string | undefined {
-  const plateValue = normalized.match(/\bPLACA\b\s*:?\s*([A-Z0-9-]{7,8})\b/)?.[1];
+  const plateValue = normalized.match(
+    /\bPLACA\b(?:\s*\/?\s*EXERCICIO\b)?\s*:?\s*([A-Z0-9-]{7,8})\b/,
+  )?.[1];
   if (!plateValue) return undefined;
 
   const cleanPlate = plateValue.replace(/-/g, '');
@@ -46,7 +48,9 @@ function extractCurrentPlate(normalized: string): string | undefined {
 }
 
 function extractExerciseYear(normalized: string): number | undefined {
-  const yearMatch = normalized.match(/\bEXERCICIO\b\s*[:.]?\s*(20[2-3]\d)\b/);
+  const yearMatch = normalized.match(
+    /\bEXERCICIO\b(?:\s*\/?\s*PLACA\b)?\s*[:.]?\s*(?:[A-Z]{3}(?:[0-9][A-Z][0-9]{2}|-?[0-9]{4})\s+)?(20[2-3]\d)\b/,
+  );
   return yearMatch ? parseInt(yearMatch[1], 10) : undefined;
 }
 
@@ -299,7 +303,7 @@ function extractMrzValidity(rawText: string): string | undefined {
 
 function extractValidityFromOcrText(ocrText: string): string | undefined {
   const dateRegex = /(\d{2})[/. -](\d{2})[/. -](\d{4})/g;
-  const dates: Array<{ value: string; timestamp: number }> = [];
+  const dates = new Set<string>();
   let match;
 
   while ((match = dateRegex.exec(ocrText)) !== null) {
@@ -307,19 +311,10 @@ function extractValidityFromOcrText(ocrText: string): string | undefined {
     const month = parseInt(match[2], 10);
     const year = parseInt(match[3], 10);
     const value = formatStrictDate(year, month, day);
-    if (value) {
-      dates.push({ value, timestamp: Date.UTC(year, month - 1, day) });
-    }
+    if (value) dates.add(value);
   }
 
-  if (dates.length === 0) return undefined;
-
-  const now = new Date();
-  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-  const futureDates = dates.filter(date => date.timestamp >= today);
-  const targetDates = futureDates.length > 0 ? futureDates : dates;
-  targetDates.sort((a, b) => b.timestamp - a.timestamp);
-  return targetDates[0].value;
+  return dates.size === 1 ? [...dates][0] : undefined;
 }
 
 function extractCnhCategory(normalized: string): string | undefined {
@@ -328,6 +323,42 @@ function extractCnhCategory(normalized: string): string | undefined {
   );
   const match = normalized.match(categoryLabel);
   return match && CNH_CATEGORIES.includes(match[1]) ? match[1] : undefined;
+}
+
+function extractLabeledValidity(text: string): string | undefined {
+  const lines = text.split(/\r?\n/).map(line => normalizeText(line));
+
+  for (let i = 0; i < lines.length; i++) {
+    const validityIndex = lines[i].indexOf('VALIDADE');
+    if (validityIndex === -1) continue;
+
+    const sameLine = lines[i].slice(validityIndex + 'VALIDADE'.length);
+    const emissionIndex = sameLine.indexOf('EMISSAO');
+    const validityValue = emissionIndex === -1 ? sameLine : sameLine.slice(0, emissionIndex);
+    const sameLineDate = validityValue.match(/\b(\d{2})[/. -](\d{2})[/. -](\d{4})\b/);
+    if (sameLineDate) {
+      const date = formatStrictDate(
+        Number(sameLineDate[3]),
+        Number(sameLineDate[2]),
+        Number(sameLineDate[1]),
+      );
+      if (date) return date;
+    }
+
+    for (let j = i + 1; j < Math.min(i + 3, lines.length); j++) {
+      if (/\b(?:EMISSAO|1A\s+HABILITACAO|PRIMEIRA\s+HABILITACAO)\b/.test(lines[j])) break;
+      const dateMatch = lines[j].match(/\b(\d{2})[/. -](\d{2})[/. -](\d{4})\b/);
+      if (!dateMatch) continue;
+      const date = formatStrictDate(
+        Number(dateMatch[3]),
+        Number(dateMatch[2]),
+        Number(dateMatch[1]),
+      );
+      if (date) return date;
+    }
+  }
+
+  return undefined;
 }
 
 function extractCategoryFromOcrText(ocrText: string): string | undefined {
@@ -451,7 +482,7 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
 }
 
 function extractCnhData(normalized: string, rawText: string): ParsedCnhData {
-  const validUntil = extractMrzValidity(rawText);
+  const validUntil = extractLabeledValidity(rawText) ?? extractMrzValidity(rawText);
   const category = extractCnhCategory(normalized);
   const hasEar = extractEarStatus(rawText);
 
@@ -466,7 +497,7 @@ function extractCnhData(normalized: string, rawText: string): ParsedCnhData {
 
 function detectDocumentType(normalized: string): 'CNH' | 'CRLV' | null {
   const cnhTitle = /\bCARTEIRA\s+NACIONAL\s+DE\s+HABILITACAO\b/.test(normalized);
-  const crlvTitle = /\bCERTIFICADO\s+DE\s+REGISTRO\s+E\s+LICENCIAMENTO(?:\s+DE\s+VEICULO)?\b/.test(normalized);
+  const crlvTitle = /\bCERTIFICADO\s+DE\s+REGISTRO\s+E\s+LICENCIAMENTO(?:\s+DE\s+VEICULO)?(?:\s+EM\s+MEIO\s+DIGITAL)?\b/.test(normalized);
 
   if (cnhTitle && crlvTitle) return null;
   if (cnhTitle) return 'CNH';
@@ -747,7 +778,7 @@ export async function parseVehicleOrDriverDocumentFromFile(file: File): Promise<
     let docType = detectDocumentType(normalized);
     let ocrText = '';
 
-    if (docType !== 'CRLV') {
+    if (docType !== 'CRLV' || !extractCurrentPlate(normalized)) {
       ocrText = await extractTextFromCnhImage(file);
       if (!docType) {
         docType = detectDocumentType(normalizeText(ocrText));
@@ -756,7 +787,9 @@ export async function parseVehicleOrDriverDocumentFromFile(file: File): Promise<
     
     if (docType === 'CNH') {
       const cnhData = extractCnhData(normalized, text);
-      cnhData.validUntil ??= extractMrzValidity(ocrText) ?? extractValidityFromOcrText(ocrText);
+      cnhData.validUntil ??= extractLabeledValidity(ocrText) ??
+        extractMrzValidity(ocrText) ??
+        extractValidityFromOcrText(ocrText);
       cnhData.category ??= extractCategoryFromOcrText(ocrText);
       cnhData.hasEar ??= extractEarStatus(ocrText);
       cnhData.rawSummary = formatCnhSummary(cnhData.category, cnhData.hasEar);
@@ -764,7 +797,8 @@ export async function parseVehicleOrDriverDocumentFromFile(file: File): Promise<
     }
     
     if (docType === 'CRLV') {
-      return extractCrlvData(normalized, text);
+      const combinedText = ocrText ? `${text}\n${ocrText}` : text;
+      return extractCrlvData(normalizeText(combinedText), combinedText);
     }
     
     return null;

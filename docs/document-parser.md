@@ -20,7 +20,7 @@ CNH category values recognized by the parser are `A`, `B`, `C`, `D`, `E`, `AB`, 
 
 PDF.js reads the PDF text layer; it is not OCR. PDFs may have no text layer, incomplete text, or text encoded in a way that cannot be read as expected. Scanned pages therefore may yield little or no PDF.js text.
 
-Text items can be returned in content-stream order, with labels and values in separate blocks. The parser uses each item's X/Y coordinates to sort top-to-bottom and left-to-right, groups nearby baselines into lines, and starts a separate line segment when a large horizontal gap suggests another column. Empty text items are skipped safely, while non-empty text is not discarded for failing a field-specific pattern.
+Text items can be returned in content-stream order, with labels and values in separate blocks. The parser uses each item's X/Y coordinates to sort top-to-bottom and left-to-right, groups nearby baselines into lines, and starts a separate line segment when a large horizontal gap suggests another column. Field extraction also tolerates labels and values appearing on adjacent lines. Empty text items are skipped safely, while non-empty text is not discarded for failing a field-specific pattern.
 
 This layout reconstruction is heuristic. Baseline tolerance and horizontal gaps do not represent semantic columns perfectly; unusual fonts, rotated text, closely spaced columns, or irregular layouts can still put text in an unexpected order. Field extraction depends on the resulting text retaining enough label/value proximity.
 
@@ -73,11 +73,11 @@ For file input, the parser:
 
 1. Extracts available text from PDF pages using PDF.js.
 2. Attempts QR extraction from page 1 only when extracted text has fewer than 25 characters and the browser provides `BarcodeDetector`. QR render/detection failures are ignored so normal text extraction remains usable.
-3. If the file is not identified as a CRLV, renders page 1 to an offscreen canvas and runs local Portuguese OCR with Tesseract.js. OCR text can also be used to identify a CNH whose PDF text layer has no title or fields.
-4. Reads validity from the MRZ first, then falls back to OCR date text. A detected date must be a real calendar date. OCR date fallback chooses the latest valid future date when available, otherwise the latest valid date found.
+3. If the file is not identified as a CRLV, or a detected CRLV has no readable current plate, renders page 1 to an offscreen canvas and runs local Portuguese OCR with Tesseract.js. OCR text can also identify the document and supply fields when the PDF text layer is incomplete.
+4. Reads a date adjacent to the `VALIDADE` label first, then checks the MRZ. If neither source yields a date, OCR fallback accepts an unlabelled date only when there is exactly one unique valid date. Dates must be real calendar dates; issuance dates are not treated as validity dates.
 5. Extracts category and EAR status from the document/OCR text. EAR is positive, negative, or unknown; missing evidence is not treated as a confirmed negative.
 
-MRZ two-digit years are interpreted in the 2000s. OCR can misread digits, and when MRZ validity is unavailable a different printed date (for example, another date on the license) can be selected. Always verify OCR-derived values against the document.
+MRZ two-digit years are interpreted in the 2000s. OCR can misread digits; if the validity label cannot be read and multiple different dates are present, the parser leaves validity unknown rather than guessing. Always verify OCR-derived values against the document.
 
 OCR failures safely produce no OCR text, allowing parsing to continue with available PDF text or return no result. Worker, PDF, page, and canvas resources are cleaned up after OCR.
 

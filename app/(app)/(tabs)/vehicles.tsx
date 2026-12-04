@@ -11,7 +11,7 @@ import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import DailyEarning from '@/database/models/DailyEarning';
 import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
 import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeBrasilApi } from '../../../src/utils/vehicleTaxes';
-import { extractTextFromPdfFile, parseVehicleOrDriverDocument, ParsedCrlvData, ParsedDocumentResult } from '@/src/utils/documentParser';
+import { parseVehicleOrDriverDocument, parseVehicleOrDriverDocumentFromFile, ParsedCrlvData, ParsedDocumentResult } from '@/src/utils/documentParser';
 import { useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -358,8 +358,7 @@ export default function Vehicles() {
 
     setImportLoading(true);
     try {
-      const text = await extractTextFromPdfFile(file);
-      const result = parseVehicleOrDriverDocument(text);
+      const result = await parseVehicleOrDriverDocumentFromFile(file);
       handleParsedResult(result);
     } catch (error) {
       console.error('Erro ao importar PDF:', error);
