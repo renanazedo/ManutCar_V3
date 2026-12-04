@@ -128,23 +128,27 @@ function extractRenavam(normalized: string): string | undefined {
 
 function parseMarcaModelo(text: string): { brand?: string; model?: string } | null {
   const marcaModeloMatch = text.match(/MARCA\s*\/\s*MODELO\s*:?\s*([A-Z0-9\s\/\-\.]+)/i);
-  if (!marcaModeloMatch) return null;
-  
-  const value = marcaModeloMatch[1].trim();
-  const parts = value.split('/').map(p => p.trim()).filter(p => p);
-  if (parts.length < 2) return null;
-  
-  const brand = parts[0].replace(/^\d+\s*/, '');
-  const model = parts.slice(1).join(' ').replace(/^\d+\s*/, '');
-  
-  const catalogBrands = VEHICLE_CATALOG.map(b => normalizeText(b.brand));
-  const normBrand = normalizeText(brand);
-  
-  if (!catalogBrands.includes(normBrand)) {
-    return null;
+  if (marcaModeloMatch) {
+    const value = marcaModeloMatch[1].trim();
+    const parts = value.split('/').map(p => p.trim()).filter(p => p);
+    if (parts.length >= 2) {
+      const brand = parts[0].replace(/^\d+\s*/, '');
+      const model = parts.slice(1).join(' ').replace(/^\d+\s*/, '');
+      return { brand, model };
+    }
   }
-  
-  return { brand, model };
+
+  const standaloneMatch = text.match(/\b([A-Z]{2,})\/([A-Z0-9\s\-\.]{2,})\b/);
+  if (standaloneMatch) {
+    const brand = standaloneMatch[1].trim();
+    const model = standaloneMatch[2].trim();
+    const catalogBrands = VEHICLE_CATALOG.map(b => normalizeText(b.brand));
+    if (catalogBrands.includes(normalizeText(brand))) {
+      return { brand, model };
+    }
+  }
+
+  return null;
 }
 
 function matchVehicleFromCatalog(brandHint?: string, modelHint?: string): { brand: string; model: string } | null {
@@ -173,6 +177,14 @@ function matchVehicleFromCatalog(brandHint?: string, modelHint?: string): { bran
         .filter(m => m.brand === brandMatch.brand)
         .find(m => normModelHint.includes(normalizeText(m.model.name)));
       if (partialModelMatch) return { brand: partialModelMatch.brand, model: partialModelMatch.model.name };
+
+      const modelWords = normModelHint.split(/\s+/).filter(w => w.length > 2);
+      for (const word of modelWords) {
+        const wordMatch = allModels
+          .filter(m => m.brand === brandMatch.brand)
+          .find(m => normalizeText(m.model.name).includes(word));
+        if (wordMatch) return { brand: wordMatch.brand, model: wordMatch.model.name };
+      }
     }
   }
   
@@ -186,6 +198,14 @@ function matchVehicleFromCatalog(brandHint?: string, modelHint?: string): { bran
           .filter(m => m.brand === brandMatch.brand)
           .find(m => normModelHint.includes(normalizeText(m.model.name)));
         if (modelMatch) return { brand: modelMatch.brand, model: modelMatch.model.name };
+
+        const modelWords = normModelHint.split(/\s+/).filter(w => w.length > 2);
+        for (const word of modelWords) {
+          const wordMatch = allModels
+            .filter(m => m.brand === brandMatch.brand)
+            .find(m => normalizeText(m.model.name).includes(word));
+          if (wordMatch) return { brand: wordMatch.brand, model: wordMatch.model.name };
+        }
       }
       return { brand: brandMatch.brand, model: brandMatch.model.name };
     }
@@ -196,6 +216,12 @@ function matchVehicleFromCatalog(brandHint?: string, modelHint?: string): { bran
       normModelHint.includes(normalizeText(m.model.name))
     );
     if (modelMatch) return { brand: modelMatch.brand, model: modelMatch.model.name };
+
+    const modelWords = normModelHint.split(/\s+/).filter(w => w.length > 2);
+    for (const word of modelWords) {
+      const wordMatch = allModels.find(m => normalizeText(m.model.name).includes(word));
+      if (wordMatch) return { brand: wordMatch.brand, model: wordMatch.model.name };
+    }
   }
   
   return null;
@@ -444,8 +470,8 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
   if (Platform.OS !== 'web' || typeof document === 'undefined') return '';
   
   let worker: any = null;
-  let canvas: HTMLCanvasElement | null = null;
-  let context: CanvasRenderingContext2D | null = null;
+  let fullCanvas: HTMLCanvasElement | null = null;
+  let croppedCanvas: HTMLCanvasElement | null = null;
   let pdf: any = null;
   let page: any = null;
   
@@ -468,31 +494,45 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
     page = await pdf.getPage(1);
     
     const viewport = page.getViewport({ scale: 2.5 });
-    canvas = document.createElement('canvas');
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
-    context = canvas.getContext('2d');
+    fullCanvas = document.createElement('canvas');
+    fullCanvas.width = viewport.width;
+    fullCanvas.height = viewport.height;
+    const fullContext = fullCanvas.getContext('2d');
     
-    if (!context) return '';
+    if (!fullContext) return '';
     
-    context.fillStyle = '#FFFFFF';
-    context.fillRect(0, 0, canvas.width, canvas.height);
+    fullContext.fillStyle = '#FFFFFF';
+    fullContext.fillRect(0, 0, fullCanvas.width, fullCanvas.height);
     
     await page.render({
-      canvasContext: context,
+      canvasContext: fullContext,
       viewport: viewport
     }).promise;
     
-    const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+    const cropWidth = Math.floor(fullCanvas.width * 0.55);
+    const cropHeight = fullCanvas.height;
+    croppedCanvas = document.createElement('canvas');
+    croppedCanvas.width = cropWidth;
+    croppedCanvas.height = cropHeight;
+    const cropContext = croppedCanvas.getContext('2d');
+    
+    if (!cropContext) return '';
+    
+    cropContext.drawImage(
+      fullCanvas,
+      0, 0, cropWidth, cropHeight,
+      0, 0, cropWidth, cropHeight
+    );
+    
+    const imageData = cropContext.getImageData(0, 0, cropWidth, cropHeight);
     const data = imageData.data;
     for (let i = 0; i < data.length; i += 4) {
       const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      const binary = gray > 128 ? 255 : 0;
-      data[i] = binary;
-      data[i + 1] = binary;
-      data[i + 2] = binary;
+      data[i] = gray;
+      data[i + 1] = gray;
+      data[i + 2] = gray;
     }
-    context.putImageData(imageData, 0, 0);
+    cropContext.putImageData(imageData, 0, 0);
     
     try {
       const { createWorker } = await import('tesseract.js');
@@ -502,7 +542,7 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
         langPath: '/tesseract',
         gzip: false
       });
-      const { data: { text } } = await worker.recognize(canvas);
+      const { data: { text } } = await worker.recognize(croppedCanvas);
       return text;
     } finally {
       if (worker) {
@@ -516,9 +556,13 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
   } catch {
     return '';
   } finally {
-    if (canvas) {
-      canvas.width = 0;
-      canvas.height = 0;
+    if (fullCanvas) {
+      fullCanvas.width = 0;
+      fullCanvas.height = 0;
+    }
+    if (croppedCanvas) {
+      croppedCanvas.width = 0;
+      croppedCanvas.height = 0;
     }
     if (page) {
       try {
