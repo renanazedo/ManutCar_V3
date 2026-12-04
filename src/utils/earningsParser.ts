@@ -179,6 +179,7 @@ function extractIntByLabels(text: string, labels: string[]): number {
 
 function extractNumberBeforeLabel(text: string, label: string): number {
   const normLabel = normalizeText(label);
+  const lines = text.split(/\r?\n/).map(line => normalizeText(line));
 
   const parseLeadingValue = (value: string): number => {
     const match = value.match(/^\s*(?:(?:percorridos?|rodados?)\s*[:\-]?\s*)?(?:km\s*)?(\d[\d.,]*)/i);
@@ -193,8 +194,22 @@ function extractNumberBeforeLabel(text: string, label: string): number {
   };
   const isStandaloneValue = (value: string): boolean =>
     /^(?:km\s*)?\d[\d.,]*(?:\s*(?:km|quilometros))?$/i.test(value.trim());
+  const findNearbyStandaloneValue = (startIndex: number, step: 1 | -1): number => {
+    for (let distance = 1; distance <= 3; distance++) {
+      const line = lines[startIndex + distance * step];
+      if (line === undefined) return 0;
+      if (!line) {
+        if (step === 1) continue;
+        return 0;
+      }
+      if (!isStandaloneValue(line)) return 0;
 
-  const lines = text.split(/\r?\n/).map(line => normalizeText(line));
+      const value = step === 1 ? parseLeadingValue(line) : parseTrailingValue(line);
+      return value > 0 ? value : 0;
+    }
+    return 0;
+  };
+
   for (let i = 0; i < lines.length; i++) {
     const labelIndex = lines[i].indexOf(normLabel);
     if (labelIndex === -1) continue;
@@ -206,17 +221,11 @@ function extractNumberBeforeLabel(text: string, label: string): number {
     const beforeValue = parseTrailingValue(lines[i].slice(0, labelIndex));
     if (beforeValue > 0) return beforeValue;
 
-    const nextLine = lines[i + 1] ?? '';
-    if (isStandaloneValue(nextLine)) {
-      const nextValue = parseLeadingValue(nextLine);
-      if (nextValue > 0) return nextValue;
-    }
+    const nextValue = findNearbyStandaloneValue(i, 1);
+    if (nextValue > 0) return nextValue;
 
-    const previousLine = lines[i - 1] ?? '';
-    if (isStandaloneValue(previousLine)) {
-      const previousValue = parseTrailingValue(previousLine);
-      if (previousValue > 0) return previousValue;
-    }
+    const previousValue = findNearbyStandaloneValue(i, -1);
+    if (previousValue > 0) return previousValue;
   }
 
   return 0;

@@ -46,13 +46,17 @@ The summary contains only extracted fields. Missing values are omitted rather th
 Input text (all identifiers below are placeholders):
 
 ```text
-CERTIFICADO DE REGISTRO E LICENCIAMENTO DE VEICULO
-PLACA ABC1D23
-RENAVAM 00000000000
-ANO FABRICACAO / MODELO 2020/2021
-EXERCICIO 2024
-COMBUSTIVEL GASOLINA
-MARCA/MODELO: RENAULT/SANDERO STEPWAY
+CERTIFICADO DE REGISTRO E LICENCIAMENTO DE VEICULO - DIGITAL
+CODIGO RENAVAM
+00000000000
+PLACA EXERCICIO
+ABC1D23 2024
+ANO FABRICACAO ANO MODELO
+2020 2021
+MARCA / MODELO / VERSAO
+RENAULT/SANDERO STEPWAY
+COR PREDOMINANTE COMBUSTIVEL
+PRATA GASOLINA
 ```
 
 Representative summary:
@@ -61,7 +65,7 @@ Representative summary:
 Placa ABC1D23 | Renavam 00000000000 | Fabricacao 2020 | Modelo 2021 | Exercicio 2024 | Combustivel Gasolina | Marca/Modelo Renault Stepway | Vencimento estimado 31/08/2024
 ```
 
-The catalog may resolve `RENAULT/SANDERO STEPWAY` to the catalog's `Renault / Stepway` entry. If a match is not confident, the original parsed text is retained instead.
+This illustrates a digital CRLV title, labels and values on separate lines, fabrication/model years in adjacent columns, and the optional `/VERSAO` suffix. The catalog may resolve `RENAULT/SANDERO STEPWAY` to the catalog's `Renault / Stepway` entry. If a match is not confident, the original parsed text is retained instead.
 
 ### Due-date estimate and risk
 

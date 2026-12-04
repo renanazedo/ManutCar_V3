@@ -57,6 +57,10 @@ function extractExerciseYear(normalized: string): number | undefined {
 function extractYearPair(normalized: string): { fabricationYear?: number; modelYear?: number } {
   const yearPair = normalized.match(
     /\bANO\s+(?:DE\s+)?FABRICAC(?:AO|\.?)\s*\/\s*MODELO\b\s*[:.]?\s*(19\d{2}|20[0-3]\d)\s*[\/\s-]+\s*(19\d{2}|20[0-3]\d)\b/,
+  ) ?? normalized.match(
+    /\bANO\s+(?:DE\s+)?FABRICAC(?:AO|\.?)\b[\s\S]{0,80}\bANO\s+MODELO\b[\s\S]{0,40}?\b(19\d{2}|20[0-3]\d)\b\s*[\/\s-]+\s*\b(19\d{2}|20[0-3]\d)\b/,
+  ) ?? normalized.match(
+    /\bANO\s+(?:DE\s+)?FABRICAC(?:AO|\.?)\s*[:.]?\s*(19\d{2}|20[0-3]\d)\b[\s\S]{0,40}\bANO\s+MODELO\s*[:.]?\s*(19\d{2}|20[0-3]\d)\b/,
   );
   if (!yearPair) return {};
 
@@ -73,7 +77,7 @@ function extractRenavam(normalized: string): string | undefined {
 function parseMarcaModelo(text: string): { brand?: string; model?: string } | null {
   const fieldLabel = '(?:COR(?:\\s+PREDOMINANTE)?|ANO(?:\\s+(?:DE\\s+)?FABRICAC[AÃ]O|\\s+MODELO)?|PLACA|CHASSI|RENAVAM|COMBUST[IÍ]VEL|ESP[EÉ]CIE|CATEGORIA|EXERC[IÍ]CIO|C[ÓO]DIGO|OBSERVA[CÇ][AÃ]O(?:\\s+DO\\s+VE[IÍ]CULO)?|NOME|CPF|UF|MUNIC[IÍ]PIO|CRV|EIXOS|POT[EÊ]NCIA|CILINDRADA|TIPO)';
   const labeledValue = text.match(new RegExp(
-    `\\bMARCA\\s*\\/\\s*MODELO\\b\\s*:?\\s*([\\p{L}\\d][\\p{L}\\d\\s/().-]*?)(?=\\s+${fieldLabel}\\b\\s*:?|$)`,
+    `\\bMARCA\\s*\\/\\s*MODELO(?:\\s*\\/\\s*VERS[AÃ]O)?\\b\\s*:?\\s*([\\p{L}\\d][\\p{L}\\d\\s/().-]*?)(?=\\s+${fieldLabel}\\b\\s*:?|$)`,
     'iu',
   ));
   const value = labeledValue?.[1]?.trim() ?? text.trim();
@@ -497,7 +501,7 @@ function extractCnhData(normalized: string, rawText: string): ParsedCnhData {
 
 function detectDocumentType(normalized: string): 'CNH' | 'CRLV' | null {
   const cnhTitle = /\bCARTEIRA\s+NACIONAL\s+DE\s+HABILITACAO\b/.test(normalized);
-  const crlvTitle = /\bCERTIFICADO\s+DE\s+REGISTRO\s+E\s+LICENCIAMENTO(?:\s+DE\s+VEICULO)?(?:\s+EM\s+MEIO\s+DIGITAL)?\b/.test(normalized);
+  const crlvTitle = /\bCERTIFICADO\s+DE\s+REGISTRO\s+E\s+LICENCIAMENTO(?:\s+DE\s+VEICULO)?(?:\s*[-–—]\s*DIGITAL|\s+EM\s+MEIO\s+DIGITAL)?\b/.test(normalized);
 
   if (cnhTitle && crlvTitle) return null;
   if (cnhTitle) return 'CNH';
