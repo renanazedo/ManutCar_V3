@@ -200,7 +200,9 @@ function estimateDueDate(plate: string, exerciseYear: number): string | undefine
 
 function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
   const plate = extractCurrentPlate(normalized);
-  const exerciseYear = plate ? extractExerciseYearAfterPlate(normalized, plate) : (extractExerciseYear(normalized) || new Date().getFullYear());
+  const exerciseYear = plate 
+    ? (extractExerciseYearAfterPlate(normalized, plate) ?? extractExerciseYear(normalized) ?? new Date().getFullYear())
+    : (extractExerciseYear(normalized) ?? new Date().getFullYear());
   const yearPair = extractYearPair(normalized);
   const renavam = extractRenavam(normalized);
   const fuelType = extractFuelType(normalized);
@@ -312,6 +314,7 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
     
     // Try to use tesseract.js if available, otherwise return empty
     try {
+      // @ts-expect-error - optional dependency, may not be installed
       const { createWorker } = await import('tesseract.js');
       const worker = await createWorker('por');
       const { data: { text } } = await worker.recognize(dataUrl);
