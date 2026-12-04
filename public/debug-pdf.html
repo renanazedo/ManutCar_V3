@@ -1,0 +1,71 @@
+﻿<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inspetor PDF - ManutCar V3</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; padding: 20px; max-width: 900px; margin: auto; }
+    h1 { font-size: 1.25rem; color: #38bdf8; }
+    .box { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    input[type="file"] { display: block; margin: 10px 0; color: #cbd5e1; }
+    button { background: #0284c7; color: #fff; border: none; padding: 10px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; margin-right: 8px; }
+    button:hover { background: #0369a1; }
+    pre { background: #020617; color: #a7f3d0; padding: 14px; border-radius: 8px; overflow-x: auto; white-space: pre-wrap; font-size: 12px; line-height: 1.5; border: 1px solid #1e293b; }
+    .meta { font-size: 0.85rem; color: #94a3b8; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Inspetor de Texto Bruto PDF (Local / Offline)</h1>
+  <div class="box">
+    <p class="meta">Selecione um PDF (CRLV, CNH ou Resumo Fiscal Uber) para ver exatamente como o pdf.js extrai cada linha.</p>
+    <input type="file" id="pdfInput" accept="application/pdf" />
+    <button onclick="copiarTexto()">Copiar Texto Extraido</button>
+  </div>
+  <div class="box">
+    <div id="status" class="meta">Aguardando arquivo...</div>
+    <pre id="output"></pre>
+  </div>
+
+  <script type="module">
+    import * as pdfjsLib from 'https://jsdelivr.net';
+    pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
+
+    window.copiarTexto = () => {
+      const text = document.getElementById('output').textContent;
+      navigator.clipboard.writeText(text);
+      alert('Texto copiado para a area de transferencia!');
+    };
+
+    document.getElementById('pdfInput').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const status = document.getElementById('status');
+      const output = document.getElementById('output');
+      status.textContent = 'Lendo: ' + file.name + '...';
+      output.textContent = '';
+
+      try {
+        const buffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+        let fullReport = `ARQUIVO: ${file.name} | PAGINAS: ${pdf.numPages}\n========================================\n`;
+
+        for (let p = 1; p <= pdf.numPages; p++) {
+          const page = await pdf.getPage(p);
+          const content = await page.getTextContent();
+          const items = content.items.map((it, idx) => `[${idx}] "${it.str}" (x:${Math.round(it.transform[4])}, y:${Math.round(it.transform[5])})`);
+          const joinedLines = content.items.map(it => it.str).join('\n');
+
+          fullReport += `\n--- PAGINA ${p} (TEXTO LINHA A LINHA) ---\n${joinedLines}\n`;
+          fullReport += `\n--- PAGINA ${p} (TOKENS COM COORDENADAS X/Y) ---\n${items.join('\n')}\n`;
+        }
+
+        status.textContent = `Concluido! (${pdf.numPages} pagina(s) extraidas)`;
+        output.textContent = fullReport;
+      } catch (err) {
+        status.textContent = 'Erro ao ler PDF: ' + err.message;
+      }
+    });
+  </script>
+</body>
+</html>
