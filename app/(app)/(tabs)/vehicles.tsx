@@ -45,6 +45,7 @@ export default function Vehicles() {
   const [showPasteInput, setShowPasteInput] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [importLoading, setImportLoading] = useState(false);
+  const [importedCrlvNote, setImportedCrlvNote] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [buscarLoading, setBuscarLoading] = useState<Record<string, boolean>>({});
@@ -302,6 +303,7 @@ export default function Vehicles() {
     setShowSearchResults(false);
     setShowPasteInput(false);
     setPasteText('');
+    setImportedCrlvNote(null);
     setEditingVehicle(null);
   };
 
@@ -320,6 +322,7 @@ export default function Vehicles() {
     setShowSearchResults(false);
     setShowPasteInput(false);
     setPasteText('');
+    setImportedCrlvNote(null);
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
@@ -451,8 +454,8 @@ export default function Vehicles() {
           setSelectedModel(modelMatch.name);
           setCustomModel(modelMatch.name);
         } else {
+          setSelectedModel('Outro');
           setCustomModel(crlv.model);
-          setSelectedModel(null);
         }
       } else {
         setCustomModel(crlv.model);
@@ -471,6 +474,15 @@ export default function Vehicles() {
       if (mappedFuelType) {
         setFuelType(mappedFuelType);
       }
+    }
+
+    // Build importedCrlvNote with plate and exercise year
+    const noteParts: string[] = [];
+    if (crlv.plate) noteParts.push(`Placa: ${crlv.plate}`);
+    if (crlv.exerciseYear) noteParts.push(`Exercício: ${crlv.exerciseYear}`);
+    if (crlv.renavam) noteParts.push(`Renavam: ${crlv.renavam}`);
+    if (noteParts.length > 0) {
+      setImportedCrlvNote(noteParts.join(' | '));
     }
 
     // Trigger FIPE lookup if we have brand, model, year
@@ -556,6 +568,32 @@ export default function Vehicles() {
           });
         }
       });
+      
+      // Create CRLV maintenance record if importedCrlvNote exists and plate is valid
+      if (!editingVehicle && savedVehicle && importedCrlvNote && plate.trim()) {
+        const taxInfo = calcularImpostosVeiculo({
+          plate: plate.trim().toUpperCase(),
+          model: finalModel,
+          brand: finalBrand,
+          year: year,
+          fuelType: fuelType,
+        });
+        const dueDateStr = getNextDueDate(taxInfo.vencimentoCrlvEstimado);
+        const [day, month, yearNum] = dueDateStr.split('/').map(Number);
+        const dueDate = new Date(yearNum, month - 1, day).getTime();
+        
+        await database.write(async () => {
+          await database.get<MaintenanceRecord>('maintenance_records').create((record) => {
+            record.userId = user.id;
+            record.vehicleId = savedVehicle.id;
+            record.serviceType = 'CRLV / Licenciamento';
+            record.cost = 0;
+            record.status = 'scheduled';
+            record.dueDate = dueDate;
+            record.notes = importedCrlvNote;
+          });
+        });
+      }
       
       if (savedVehicle && finalBrand && finalModel && year) {
         const vehicleId = savedVehicle.id;
