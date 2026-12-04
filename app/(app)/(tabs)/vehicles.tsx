@@ -33,10 +33,8 @@ export default function Vehicles() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
 
-  const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
-  const [selectedModel, setSelectedModel] = useState<string | null>(null);
-  const [customBrand, setCustomBrand] = useState('');
-  const [customModel, setCustomModel] = useState('');
+  const [brand, setBrand] = useState('');
+  const [model, setModel] = useState('');
   const [vehicleYear, setVehicleYear] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
@@ -64,110 +62,15 @@ export default function Vehicles() {
   const scrollRef = useRef<ScrollView>(null);
 
   const fuelTypes = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Elétrico'] as const;
-  const brands = VEHICLE_CATALOG.map((b) => b.brand);
-  const allBrands = [...brands, 'Outro'];
-
-  const getModelsForBrand = (brand: string): string[] => {
-    const brandData = VEHICLE_CATALOG.find((b) => b.brand === brand);
-    if (!brandData) return [];
-    return [...brandData.models.map((m) => m.name), 'Outro'];
-  };
-
-  const modelsForSelectedBrand = selectedBrand ? getModelsForBrand(selectedBrand) : [];
-
-  const handleBrandSelect = (brand: string) => {
-    if (brand === 'Outro') {
-      setSelectedBrand(null);
-      setCustomBrand('');
-    } else {
-      setSelectedBrand(brand);
-      setCustomBrand(brand);
-    }
-    setSelectedModel(null);
-    setCustomModel('');
-    setVehicleYear('');
-    setShowSearchResults(false);
-  };
-
-  const handleModelSelect = (model: string) => {
-    if (model === 'Outro') {
-      setSelectedModel(null);
-      setCustomModel('');
-    } else {
-      setSelectedModel(model);
-      setCustomModel(model);
-    }
-    setShowSearchResults(false);
-  };
-
-  const handleSearchSelect = (item: { brand: string; model: VehicleModel }) => {
-    setSelectedBrand(item.brand);
-    setCustomBrand(item.brand);
-    setSelectedModel(item.model.name);
-    setCustomModel(item.model.name);
-    setShowSearchResults(false);
-    setSearchQuery('');
-  };
-
-  const formatOdometer = (value: number) => {
-    return new Intl.NumberFormat('pt-BR').format(value || 0) + ' km';
-  };
-
-  const formatCurrency = (value: number): string => {
-    return (value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  };
-
-  const formatCurrencyCompact = (value: number): string => {
-    return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  };
-
-  const getNextDueDate = (dayMonth: string): string => {
-    const [day, month] = dayMonth.split('/').map(Number);
-    const today = new Date();
-    const currentYear = today.getFullYear();
-    const dueDateThisYear = new Date(currentYear, month - 1, day);
-    
-    if (dueDateThisYear < today) {
-      const nextYear = currentYear + 1;
-      return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${nextYear}`;
-    }
-    return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${currentYear}`;
-  };
-
-  const handleLaunchIpva = (vehicle: Vehicle, taxes: ReturnType<typeof calcularImpostosVeiculo>) => {
-    const dueDate = getNextDueDate(taxes.vencimentoIpvaEstimado);
-    router.push({
-      pathname: '/(app)/(tabs)/maintenance',
-      params: {
-        vehicleId: vehicle.id,
-        presetType: 'IPVA',
-        presetAmount: String(taxes.ipvaEstimado),
-        presetDueDate: dueDate,
-      },
-    });
-  };
-
-  const handleLaunchCrlv = (vehicle: Vehicle, taxes: ReturnType<typeof calcularImpostosVeiculo>) => {
-    const dueDate = getNextDueDate(taxes.vencimentoCrlvEstimado);
-    router.push({
-      pathname: '/(app)/(tabs)/maintenance',
-      params: {
-        vehicleId: vehicle.id,
-        presetType: 'CRLV / Licenciamento',
-        presetAmount: '',
-        presetDueDate: dueDate,
-      },
-    });
-  };
 
   const selectedVehicleInfo = useMemo(() => {
-    if (!customBrand || !customModel) return null;
-    const modelData = VEHICLE_CATALOG.find(b => b.brand === customBrand)?.models.find(m => m.name === customModel);
+    if (!brand || !model) return null;
+    const modelData = VEHICLE_CATALOG.find(b => b.brand === brand)?.models.find(m => m.name === model);
     const year = vehicleYear ? parseInt(vehicleYear, 10) : null;
-    const tco = findVehicleTco(customBrand, customModel, fuelType) || 0;
+    const tco = findVehicleTco(brand, model, fuelType) || 0;
     const uberLabel = year ? getUberEligibilityLabel(modelData, year) : 'Informe o ano para ver elegibilidade Uber';
     return { tco, uberLabel, modelData };
-  }, [customBrand, customModel, vehicleYear, fuelType]);
+  }, [brand, model, vehicleYear, fuelType]);
 
   // Freemium: Pro active and vehicle creation permission
   const isProActive = useMemo(() => {
@@ -294,10 +197,8 @@ export default function Vehicles() {
     setPlate('');
     setCurrentOdometer('');
     setFuelType('Flex');
-    setSelectedBrand(null);
-    setSelectedModel(null);
-    setCustomBrand('');
-    setCustomModel('');
+    setBrand('');
+    setModel('');
     setVehicleYear('');
     setSearchQuery('');
     setShowSearchResults(false);
@@ -313,10 +214,8 @@ export default function Vehicles() {
     setPlate(vehicle.plate || '');
     setCurrentOdometer(String(vehicle.currentOdometer || 0));
     setFuelType((vehicle.fuelType as 'Flex' | 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Elétrico') || 'Flex');
-    setCustomBrand(vehicle.brand || '');
-    setCustomModel(vehicle.model || '');
-    setSelectedBrand(vehicle.brand || null);
-    setSelectedModel(vehicle.model || null);
+    setBrand(vehicle.brand || '');
+    setModel(vehicle.model || '');
     setVehicleYear(String(vehicle.year || ''));
     setShowForm(true);
     setShowSearchResults(false);
@@ -432,35 +331,10 @@ export default function Vehicles() {
       setVehicleYear(String(crlv.year));
     }
     if (crlv.brand) {
-      const brandMatch = VEHICLE_CATALOG.find(b => 
-        b.brand.toUpperCase() === crlv.brand?.toUpperCase()
-      );
-      if (brandMatch) {
-        setSelectedBrand(brandMatch.brand);
-        setCustomBrand(brandMatch.brand);
-      } else {
-        setCustomBrand(crlv.brand);
-        setSelectedBrand(null);
-      }
+      setBrand(crlv.brand);
     }
     if (crlv.model) {
-      if (crlv.brand) {
-        const brandData = VEHICLE_CATALOG.find(b => b.brand === crlv.brand);
-        const modelMatch = brandData?.models.find(m => 
-          m.name.toUpperCase().includes(crlv.model!.toUpperCase()) ||
-          crlv.model!.toUpperCase().includes(m.name.toUpperCase())
-        );
-        if (modelMatch) {
-          setSelectedModel(modelMatch.name);
-          setCustomModel(modelMatch.name);
-        } else {
-          setSelectedModel('Outro');
-          setCustomModel(crlv.model);
-        }
-      } else {
-        setCustomModel(crlv.model);
-        setSelectedModel(null);
-      }
+      setModel(crlv.model);
       
       // Auto-fill vehicle name if empty and we have a model from CRLV
       if (!name.trim() && crlv.model) {
@@ -486,8 +360,8 @@ export default function Vehicles() {
     }
 
     // Trigger FIPE lookup if we have brand, model, year
-    const finalBrand = crlv.brand || customBrand;
-    const finalModel = crlv.model || customModel;
+    const finalBrand = crlv.brand || brand;
+    const finalModel = crlv.model || model;
     const finalYear = crlv.year || (vehicleYear ? parseInt(vehicleYear, 10) : null);
     
     if (finalBrand && finalModel && finalYear) {
@@ -496,8 +370,6 @@ export default function Vehicles() {
         .then(async (valor) => {
           if (valor && valor > 0) {
             try {
-              // We don't have a vehicle ID yet for new vehicles, so we'll just let the save handle it
-              // For editing, we could update immediately but let's keep it simple
               console.log('FIPE encontrada para preenchimento automático:', valor);
             } catch (error) {
               console.warn('Background FIPE update failed:', error);
@@ -532,8 +404,8 @@ export default function Vehicles() {
 
     const trimmedName = name.trim();
     const odometer = Number(currentOdometer);
-    const finalBrand = customBrand.trim() || selectedBrand || '';
-    const finalModel = customModel.trim() || selectedModel || '';
+    const finalBrand = brand.trim();
+    const finalModel = model.trim();
     const year = vehicleYear ? parseInt(vehicleYear, 10) : new Date().getFullYear();
 
     if (!trimmedName) return;
@@ -773,6 +645,57 @@ export default function Vehicles() {
     return { value: null, label: 'FIPE Est.', source: 'estimada' };
   };
 
+  const formatOdometer = (value: number) => {
+    return new Intl.NumberFormat('pt-BR').format(value || 0) + ' km';
+  };
+
+  const formatCurrency = (value: number): string => {
+    return (value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  };
+
+  const formatCurrencyCompact = (value: number): string => {
+    return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+
+  const getNextDueDate = (dayMonth: string): string => {
+    const [day, month] = dayMonth.split('/').map(Number);
+    const today = new Date();
+    const currentYear = today.getFullYear();
+    const dueDateThisYear = new Date(currentYear, month - 1, day);
+    
+    if (dueDateThisYear < today) {
+      const nextYear = currentYear + 1;
+      return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${nextYear}`;
+    }
+    return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${currentYear}`;
+  };
+
+  const handleLaunchIpva = (vehicle: Vehicle, taxes: ReturnType<typeof calcularImpostosVeiculo>) => {
+    const dueDate = getNextDueDate(taxes.vencimentoIpvaEstimado);
+    router.push({
+      pathname: '/(app)/(tabs)/maintenance',
+      params: {
+        vehicleId: vehicle.id,
+        presetType: 'IPVA',
+        presetAmount: String(taxes.ipvaEstimado),
+        presetDueDate: dueDate,
+      },
+    });
+  };
+
+  const handleLaunchCrlv = (vehicle: Vehicle, taxes: ReturnType<typeof calcularImpostosVeiculo>) => {
+    const dueDate = getNextDueDate(taxes.vencimentoCrlvEstimado);
+    router.push({
+      pathname: '/(app)/(tabs)/maintenance',
+      params: {
+        vehicleId: vehicle.id,
+        presetType: 'CRLV / Licenciamento',
+        presetAmount: '',
+        presetDueDate: dueDate,
+      },
+    });
+  };
+
   const renderVehicleCard = (vehicle: Vehicle) => {
     const tco = findVehicleTco(vehicle.brand, vehicle.model, vehicle.fuelType) || 0;
     const uberLabel = getUberEligibilityLabel(
@@ -921,86 +844,6 @@ export default function Vehicles() {
     );
   };
 
-  const renderBrandChips = () => (
-    <View className="space-y-3">
-      <Text className="text-sm text-textSecondary mb-2">Marca</Text>
-      <View className="flex-row flex-wrap gap-2">
-        {allBrands.map((brand) => {
-          const isSelected = (selectedBrand === brand || customBrand === brand) && brand !== 'Outro';
-          return (
-            <TouchableOpacity
-              key={brand}
-              onPress={() => handleBrandSelect(brand)}
-              className={`px-4 py-2 rounded-full border ${
-                isSelected
-                  ? 'bg-primary border-primary'
-                  : 'bg-white border-slate-300'
-              }`}
-            >
-              <Text className={isSelected ? 'text-white font-semibold' : 'text-slate-800'}>
-                {brand}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-      {customBrand && (
-        <TextInput
-          value={customBrand}
-          onChangeText={setCustomBrand}
-          placeholder="Digite a marca"
-          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
-          autoCapitalize="words"
-          maxLength={30}
-          placeholderTextColor="#64748B"
-          style={{ color: '#0F172A' }}
-        />
-      )}
-    </View>
-  );
-
-  const renderModelChips = () => {
-    if (!selectedBrand && !customBrand) return null;
-
-    return (
-      <View className="space-y-3">
-        <Text className="text-sm text-textSecondary mb-2">Modelo</Text>
-        <View className="flex-row flex-wrap gap-2">
-          {modelsForSelectedBrand.map((model) => {
-            const isSelected = (selectedModel === model || customModel === model) && model !== 'Outro';
-            return (
-              <TouchableOpacity
-                key={model}
-                onPress={() => handleModelSelect(model)}
-                className={`px-4 py-2 rounded-full border ${
-                  isSelected
-                    ? 'bg-primary border-primary'
-                    : 'bg-white border-slate-300'
-                }`}
-              >
-                <Text className={isSelected ? 'text-white font-semibold' : 'text-slate-800'}>
-                  {model}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-        {customModel && (
-          <TextInput
-            value={customModel}
-            onChangeText={setCustomModel}
-            placeholder="Digite o modelo"
-            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
-            autoCapitalize="words"
-            maxLength={30}
-            placeholderTextColor="#64748B"
-            style={{ color: '#0F172A' }}
-          />
-        )}
-      </View>
-    );
-  };
-
   const renderSearchResults = () => {
     if (!showSearchResults || !searchQuery.trim()) return null;
     const results = searchVehicles(searchQuery);
@@ -1013,7 +856,12 @@ export default function Vehicles() {
           keyExtractor={(item) => `${item.brand}-${item.model.name}`}
           renderItem={({ item }) => (
             <TouchableOpacity
-              onPress={() => handleSearchSelect(item)}
+              onPress={() => {
+                setBrand(item.brand);
+                setModel(item.model.name);
+                setShowSearchResults(false);
+                setSearchQuery('');
+              }}
               className="px-4 py-3 border-b border-slate-200 last:border-b-0"
             >
               <Text className="font-medium text-text">{item.brand} {item.model.name}</Text>
@@ -1175,8 +1023,33 @@ export default function Vehicles() {
         />
         {renderSearchResults()}
 
-        {renderBrandChips()}
-        {renderModelChips()}
+        <View className="space-y-2">
+          <Text className="text-sm text-textSecondary mb-2">Marca</Text>
+          <TextInput
+            value={brand}
+            onChangeText={setBrand}
+            placeholder="Ex: Renault, Volkswagen, Chevrolet"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+            autoCapitalize="words"
+            maxLength={30}
+            placeholderTextColor="#64748B"
+            style={{ color: '#0F172A' }}
+          />
+        </View>
+
+        <View className="space-y-2">
+          <Text className="text-sm text-textSecondary mb-2">Modelo</Text>
+          <TextInput
+            value={model}
+            onChangeText={setModel}
+            placeholder="Ex: Sandero Stepway, Onix 1.0, HB20"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+            autoCapitalize="words"
+            maxLength={30}
+            placeholderTextColor="#64748B"
+            style={{ color: '#0F172A' }}
+          />
+        </View>
 
         <View className="space-y-2">
           <Text className="text-sm text-textSecondary mb-2">Ano do Veículo</Text>
