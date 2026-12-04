@@ -41,12 +41,20 @@ function extractCurrentPlate(normalized: string): string | undefined {
   const plates: string[] = [];
   
   while ((match = mercosulPattern.exec(normalized)) !== null) {
-    plates.push(match[1]);
+    const plate = match[1];
+    const afterPlate = normalized.slice(match.index + plate.length, match.index + plate.length + 10);
+    if (!afterPlate.match(/^\/[A-Z]{2}/)) {
+      plates.push(plate);
+    }
   }
   
   if (plates.length === 0) {
     while ((match = oldPattern.exec(normalized)) !== null) {
-      plates.push(match[1].replace('-', ''));
+      const plate = match[1].replace('-', '');
+      const afterPlate = normalized.slice(match.index + match[0].length, match.index + match[0].length + 10);
+      if (!afterPlate.match(/^\/[A-Z]{2}/)) {
+        plates.push(plate);
+      }
     }
   }
   
@@ -58,6 +66,11 @@ function extractCurrentPlate(normalized: string): string | undefined {
 }
 
 function extractExerciseYear(normalized: string): number | undefined {
+  const exercicioMatch = normalized.match(/EXERCICIO\s*:?\s*(20[2-3]\d)/i);
+  if (exercicioMatch) {
+    return parseInt(exercicioMatch[1], 10);
+  }
+  
   const yearMatch = normalized.match(/\b(20[2-3]\d)\b/);
   if (yearMatch) {
     return parseInt(yearMatch[1], 10);
@@ -65,20 +78,18 @@ function extractExerciseYear(normalized: string): number | undefined {
   return undefined;
 }
 
-function extractExerciseYearAfterPlate(normalized: string, plate: string): number | undefined {
-  const plateIndex = normalized.indexOf(plate);
-  if (plateIndex === -1) return undefined;
+function extractYearPair(normalized: string): { fabricationYear?: number; modelYear?: number } {
+  const anoFabMatch = normalized.match(/ANO\s*DE\s*FABRICACAO\s*:?\s*(19[9]\d|20[0-3]\d)/i);
+  const anoModMatch = normalized.match(/ANO\s*MODELO\s*:?\s*(19[9]\d|20[0-3]\d)/i);
   
-  const afterPlate = normalized.slice(plateIndex + plate.length, plateIndex + plate.length + 20);
-  const yearMatch = afterPlate.match(/\b(20[2-3]\d)\b/);
-  if (yearMatch) {
-    return parseInt(yearMatch[1], 10);
+  if (anoFabMatch && anoModMatch) {
+    const fab = parseInt(anoFabMatch[1], 10);
+    const mod = parseInt(anoModMatch[1], 10);
+    if (fab >= 1990 && fab <= 2035 && mod >= 1990 && mod <= 2035 && mod >= fab && mod - fab <= 2) {
+      return { fabricationYear: fab, modelYear: mod };
+    }
   }
   
-  return undefined;
-}
-
-function extractYearPair(normalized: string): { fabricationYear?: number; modelYear?: number } {
   const yearMatches = normalized.match(/\b(19[9]\d|20[0-3]\d)\b/g);
   if (!yearMatches || yearMatches.length < 2) return {};
   
@@ -96,14 +107,19 @@ function extractYearPair(normalized: string): { fabricationYear?: number; modelY
 }
 
 function extractRenavam(normalized: string): string | undefined {
+  const renavamMatch = normalized.match(/CODIGO\s+RENAVAM\s*:?\s*(\d{9,11})/i);
+  if (renavamMatch) {
+    return renavamMatch[1];
+  }
+  
   const cpfPattern = /\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g;
   const crvPattern = /\b\d{12}\b/g;
   
   let cleanText = normalized.replace(cpfPattern, ' ').replace(crvPattern, ' ');
   
-  const renavamMatch = cleanText.match(/\b(\d{9,11})\b/);
-  if (renavamMatch) {
-    return renavamMatch[1];
+  const fallbackMatch = cleanText.match(/\b(\d{9,11})\b/);
+  if (fallbackMatch) {
+    return fallbackMatch[1];
   }
   
   return undefined;
@@ -220,9 +236,7 @@ function estimateDueDate(plate: string, exerciseYear: number): string | undefine
 
 function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
   const plate = extractCurrentPlate(normalized);
-  const exerciseYear = plate 
-    ? (extractExerciseYearAfterPlate(normalized, plate) ?? extractExerciseYear(normalized) ?? new Date().getFullYear())
-    : (extractExerciseYear(normalized) ?? new Date().getFullYear());
+  const exerciseYear = extractExerciseYear(normalized) ?? new Date().getFullYear();
   const yearPair = extractYearPair(normalized);
   const renavam = extractRenavam(normalized);
   const fuelType = extractFuelType(normalized);
