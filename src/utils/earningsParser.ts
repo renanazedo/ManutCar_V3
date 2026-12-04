@@ -106,6 +106,8 @@ function extractPeriodEndDate(text: string): string {
     /(\d{1,2})\s*[-a]\s*(\d{1,2})\s+([a-z]+)\s+(\d{4})/,
     /periodo\s*:?\s*(\d{1,2})\s*[-a]\s*(\d{1,2})\s+de\s+([a-z]+)\s+de\s+(\d{4})/,
     /periodo\s*:?\s*(\d{1,2})\s*[-a]\s*(\d{1,2})\s+([a-z]+)\s+(\d{4})/,
+    /resumo\s+fiscal\s*[-:]\s*(\d{1,2})\s*[-a]\s*(\d{1,2})\s+de\s+([a-z]+)\s+de\s+(\d{4})/,
+    /resumo\s+fiscal\s*[-:]\s*(\d{1,2})\s*[-a]\s*(\d{1,2})\s+([a-z]+)\s+(\d{4})/,
   ];
   
   for (const pattern of periodPatterns) {
@@ -134,6 +136,7 @@ function extractValueByLabels(text: string, labels: string[]): number {
     const patterns = [
       new RegExp(`${normLabel}\\s*:?\\s*r?\\$?\\s*([\\d.,]+)`, 'i'),
       new RegExp(`${normLabel}\\s*r?\\$?\\s*([\\d.,]+)`, 'i'),
+      new RegExp(`${normLabel}[\\s\\S]{0,50}?r?\\$?\\s*([\\d.,]+)`, 'i'),
     ];
     
     for (const pattern of patterns) {
@@ -174,6 +177,19 @@ function extractIntByLabels(text: string, labels: string[]): number {
   return Math.round(value);
 }
 
+function extractNumberBeforeLabel(text: string, label: string): number {
+  const normalized = normalizeText(text);
+  const normLabel = normalizeText(label);
+  
+  const pattern = new RegExp(`([\\d.,]+)\\s*${normLabel}`, 'i');
+  const match = normalized.match(pattern);
+  if (match) {
+    return parseBrazilianNumber(match[1]);
+  }
+  
+  return 0;
+}
+
 function buildUberSummaryNotes(data: {
   trips?: number;
   gross?: number;
@@ -200,7 +216,13 @@ function parseUberFiscalSummary(rawText: string): EarningsParseResult {
   const periodEndDate = extractPeriodEndDate(rawText);
   const periodLabel = periodEndDate.slice(0, 7).replace('-', '/');
   
+  const isUberOfficial = normalized.includes('uber do brasil') || 
+    normalized.includes('resumo fiscal') ||
+    normalized.includes('valor liquido do repasse');
+  
   const netAmount = extractValueByLabels(rawText, [
+    'valor liquido do repasse de ganhos',
+    'ganhos liquidos totais',
     'valor liquido do repasse',
     'seu repasse',
     'liquido',
@@ -208,25 +230,21 @@ function parseUberFiscalSummary(rawText: string): EarningsParseResult {
     'repasse liquido',
   ]);
   
-  const kmDriven = extractKmByLabels(rawText, [
-    'total de quilometros',
-    'quilometros',
-    'km total',
-    'distancia total',
-  ]);
-  
-  const trips = extractIntByLabels(rawText, [
-    'viagens',
-    'corridas',
-    'total de viagens',
-    'quantidade de viagens',
-  ]);
-  
-  const gross = extractValueByLabels(rawText, [
+  const grossAmount = extractValueByLabels(rawText, [
     'ganhos brutos totais',
     'ganhos brutos',
     'bruto total',
     'valor bruto',
+  ]);
+  
+  const kmDriven = extractNumberBeforeLabel(rawText, 'total de quilometros');
+  
+  const trips = extractIntByLabels(rawText, [
+    'viagens e pedidos',
+    'viagens',
+    'corridas',
+    'total de viagens',
+    'quantidade de viagens',
   ]);
   
   const fees = extractValueByLabels(rawText, [
@@ -256,7 +274,7 @@ function parseUberFiscalSummary(rawText: string): EarningsParseResult {
   
   const notes = buildUberSummaryNotes({
     trips: trips || undefined,
-    gross: gross || undefined,
+    gross: grossAmount || undefined,
     fees: fees || undefined,
     promos: promos || undefined,
     tolls: tolls || undefined,
@@ -527,7 +545,8 @@ export function parseEarningsText(
   
   const normalized = normalizeText(rawText);
   
-  const isUberFiscal = normalized.includes('resumo fiscal') || 
+  const isUberFiscal = normalized.includes('uber do brasil') || 
+    normalized.includes('resumo fiscal') || 
     (normalized.includes('ganhos brutos') && (normalized.includes('repasse') || normalized.includes('total de quilometros')));
   
   if (isUberFiscal) {

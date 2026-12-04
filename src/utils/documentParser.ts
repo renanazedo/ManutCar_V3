@@ -33,70 +33,86 @@ function normalizeText(text: string): string {
     .trim();
 }
 
-function extractPlate(normalized: string): string | undefined {
-  const mercosulMatch = normalized.match(/[A-Z]{3}[0-9][A-Z][0-9]{2}/);
-  if (mercosulMatch) return mercosulMatch[0];
+function extractCurrentPlate(normalized: string): string | undefined {
+  const mercosulPattern = /([A-Z]{3}[0-9][A-Z][0-9]{2})(?![\/][A-Z]{2})/g;
+  const oldPattern = /([A-Z]{3}-?[0-9]{4})(?![\/][A-Z]{2})/g;
   
-  const oldMatch = normalized.match(/[A-Z]{3}-?[0-9]{4}/);
-  if (oldMatch) return oldMatch[0].replace('-', '');
+  let match;
+  const plates: string[] = [];
+  
+  while ((match = mercosulPattern.exec(normalized)) !== null) {
+    plates.push(match[1]);
+  }
+  
+  if (plates.length === 0) {
+    while ((match = oldPattern.exec(normalized)) !== null) {
+      plates.push(match[1].replace('-', ''));
+    }
+  }
+  
+  if (plates.length > 0) {
+    return plates[0];
+  }
   
   return undefined;
 }
 
-function extractRenavam(normalized: string): string | undefined {
-  const match = normalized.match(/RENAVAM\s*:?\s*(\d{11})/);
-  if (match) return match[1];
+function extractExerciseYearAfterPlate(normalized: string, plate: string): number | undefined {
+  const plateIndex = normalized.indexOf(plate);
+  if (plateIndex === -1) return undefined;
   
-  const nearRenavam = normalized.match(/RENAVAM.{0,20}(\d{11})/);
-  if (nearRenavam) return nearRenavam[1];
-  
-  return undefined;
-}
-
-function extractExerciseYear(normalized: string): number | undefined {
-  const match = normalized.match(/EXERCICIO\s*:?\s*(20[2-3]\d)/);
-  if (match) return parseInt(match[1], 10);
-  
-  const nearExercise = normalized.match(/EXERCICIO.{0,10}(20[2-3]\d)/);
-  if (nearExercise) return parseInt(nearExercise[1], 10);
+  const afterPlate = normalized.slice(plateIndex + plate.length, plateIndex + plate.length + 20);
+  const yearMatch = afterPlate.match(/\b(20[2-3]\d)\b/);
+  if (yearMatch) {
+    return parseInt(yearMatch[1], 10);
+  }
   
   return undefined;
 }
 
 function extractYearPair(normalized: string): { fabricationYear?: number; modelYear?: number } {
-  const yearPairMatch = normalized.match(/\b(19[9]\d|20[0-2]\d)\s+(19[9]\d|20[0-2]\d)\b/);
-  if (yearPairMatch) {
-    const first = parseInt(yearPairMatch[1], 10);
-    const second = parseInt(yearPairMatch[2], 10);
+  const yearMatches = normalized.match(/\b(19[9]\d|20[0-3]\d)\b/g);
+  if (!yearMatches || yearMatches.length < 2) return {};
+  
+  const years = yearMatches.map(y => parseInt(y, 10)).filter(y => y >= 1990 && y <= 2035);
+  
+  for (let i = 0; i < years.length - 1; i++) {
+    const first = years[i];
+    const second = years[i + 1];
     if (second >= first && second - first <= 2) {
       return { fabricationYear: first, modelYear: second };
     }
   }
+  
   return {};
 }
 
-function extractFuelType(normalized: string): string | undefined {
-  const fuelMap: Record<string, string> = {
-    'GASOLINA': 'Gasolina',
-    'ETANOL': 'Etanol',
-    'ALCOOL': 'Etanol',
-    'ALCOOL/GASOLINA': 'Flex',
-    'GASOLINA/ALCOOL': 'Flex',
-    'FLEX': 'Flex',
-    'DIESEL': 'Diesel',
-    'GNV': 'GNV',
-    'GAS NATURAL': 'GNV',
-    'ELETRICO': 'Eletrico',
-    'ELETRICA': 'Eletrico',
-    'HIBRIDO': 'Flex',
-    'HIBRIDA': 'Flex'
-  };
+function extractRenavam(normalized: string): string | undefined {
+  const cpfPattern = /\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g;
+  const crvPattern = /\b\d{12}\b/g;
   
-  for (const [key, value] of Object.entries(fuelMap)) {
-    if (normalized.includes(key)) return value;
+  let cleanText = normalized.replace(cpfPattern, ' ').replace(crvPattern, ' ');
+  
+  const renavamMatch = cleanText.match(/\b(\d{9,11})\b/);
+  if (renavamMatch) {
+    return renavamMatch[1];
   }
   
   return undefined;
+}
+
+function parseMarcaModelo(text: string): { brand?: string; model?: string } | null {
+  const marcaModeloMatch = text.match(/MARCA\s*\/\s*MODELO\s*:?\s*([A-Z0-9\s\/\-\.]+)/i);
+  if (!marcaModeloMatch) return null;
+  
+  const value = marcaModeloMatch[1].trim();
+  const parts = value.split('/').map(p => p.trim()).filter(p => p);
+  if (parts.length >= 2) {
+    const brand = parts[0].replace(/^\d+\s*/, '');
+    const model = parts.slice(1).join(' ').replace(/^\d+\s*/, '');
+    return { brand, model };
+  }
+  return null;
 }
 
 function matchVehicleFromCatalog(brandHint?: string, modelHint?: string): { brand: string; model: string } | null {
@@ -133,16 +149,28 @@ function matchVehicleFromCatalog(brandHint?: string, modelHint?: string): { bran
   return null;
 }
 
-function parseMarcaModelo(text: string): { brand?: string; model?: string } | null {
-  const marcaModeloMatch = text.match(/MARCA\s*\/\s*MODELO\s*:?\s*([A-Z0-9\s\/\-\.]+)/i);
-  if (!marcaModeloMatch) return null;
+function extractFuelType(normalized: string): string | undefined {
+  const fuelMap: Record<string, string> = {
+    'ALCOOL/GASOLINA': 'Flex',
+    'GASOLINA/ALCOOL': 'Flex',
+    'FLEX': 'Flex',
+    'GASOLINA': 'Gasolina',
+    'ETANOL': 'Etanol',
+    'ALCOOL': 'Etanol',
+    'DIESEL': 'Diesel',
+    'GNV': 'GNV',
+    'GAS NATURAL': 'GNV',
+    'ELETRICO': 'Eletrico',
+    'ELETRICA': 'Eletrico',
+    'HIBRIDO': 'Flex',
+    'HIBRIDA': 'Flex'
+  };
   
-  const value = marcaModeloMatch[1].trim();
-  const parts = value.split('/').map(p => p.trim()).filter(p => p);
-  if (parts.length >= 2) {
-    return { brand: parts[0], model: parts.slice(1).join(' ') };
+  for (const [key, value] of Object.entries(fuelMap)) {
+    if (normalized.includes(key)) return value;
   }
-  return null;
+  
+  return undefined;
 }
 
 function estimateDueDate(plate: string, exerciseYear: number): string | undefined {
@@ -163,10 +191,10 @@ function estimateDueDate(plate: string, exerciseYear: number): string | undefine
 }
 
 function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
-  const plate = extractPlate(normalized);
-  const renavam = extractRenavam(normalized);
-  const exerciseYear = extractExerciseYear(normalized) || new Date().getFullYear();
+  const plate = extractCurrentPlate(normalized);
+  const exerciseYear = plate ? extractExerciseYearAfterPlate(normalized, plate) : (extractExerciseYear(normalized) || new Date().getFullYear());
   const yearPair = extractYearPair(normalized);
+  const renavam = extractRenavam(normalized);
   const fuelType = extractFuelType(normalized);
   
   let brand: string | undefined;
@@ -238,35 +266,71 @@ function extractMrzValidity(rawText: string): string | undefined {
   return undefined;
 }
 
-function extractCnhData(normalized: string, rawText: string): ParsedCnhData {
-  let validUntil = extractMrzValidity(rawText);
+async function extractTextFromCnhImage(file: File): Promise<string> {
+  if (typeof window === 'undefined') return '';
   
-  if (!validUntil) {
-    const validityMatch = normalized.match(/VALIDADE\s*:?\s*(\d{2}\/\d{2}\/\d{4})/);
-    if (validityMatch) {
-      validUntil = validityMatch[1];
-    } else {
-      const dateMatches = rawText.match(/\d{2}\/\d{2}\/\d{4}/g);
-      if (dateMatches) {
-        const futureDates = dateMatches
-          .map(d => new Date(d.split('/').reverse().join('-')))
-          .filter(d => !isNaN(d.getTime()) && d > new Date())
-          .sort((a, b) => b.getTime() - a.getTime());
-        if (futureDates.length > 0) {
-          const d = futureDates[0];
-          validUntil = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
-        }
-      }
+  try {
+    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf');
+    const pdfjs = (pdfjsLib as any).getDocument ? pdfjsLib : (pdfjsLib as any).default;
+    
+    if (pdfjs.GlobalWorkerOptions) {
+      pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
     }
+    
+    const arrayBuffer = await file.arrayBuffer();
+    const loadingTask = pdfjs.getDocument({
+      data: new Uint8Array(arrayBuffer),
+      isEvalSupported: false,
+      useSystemFonts: true
+    });
+    
+    const pdf = await loadingTask.promise;
+    const page = await pdf.getPage(1);
+    
+    const viewport = page.getViewport({ scale: 2.0 });
+    const canvas = document.createElement('canvas');
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    const context = canvas.getContext('2d');
+    
+    if (!context) return '';
+    
+    await page.render({
+      canvasContext: context,
+      viewport: viewport
+    }).promise;
+    
+    const dataUrl = canvas.toDataURL('image/png');
+    
+    const { createWorker } = await import('tesseract.js');
+    const worker = await createWorker('por');
+    const { data: { text } } = await worker.recognize(dataUrl);
+    await worker.terminate();
+    
+    return text;
+  } catch {
+    return '';
   }
-  
+}
+
+function extractCnhData(normalized: string, rawText: string, file?: File): ParsedCnhData {
+  let validUntil = extractMrzValidity(rawText);
   let category: string | undefined;
+  let hasEar = false;
+  
   const catMatch = normalized.match(/(?:CAT|CATEGORIA|CAT\. HAB\.)\s*:?\s*([ABDE]{1,2})/);
   if (catMatch) {
     category = catMatch[1];
   }
   
-  const hasEar = normalized.includes('EAR') || normalized.includes('EXERCE ATIVIDADE REMUNERADA');
+  hasEar = normalized.includes('EAR') || normalized.includes('EXERCE ATIVIDADE REMUNERADA');
+  
+  if (!validUntil || !category) {
+    const needsOcr = !validUntil || !category;
+    if (needsOcr && file) {
+      // OCR will be handled in the async function
+    }
+  }
   
   const catLabel = category ? `Cat. ${category}` : 'Categoria nao identificada';
   const earLabel = hasEar ? 'EAR: Ativo' : 'Sem EAR (atencao para app)';
@@ -288,7 +352,10 @@ function detectDocumentType(normalized: string): 'CNH' | 'CRLV' | null {
     'CATEGORIA',
     'VALIDADE',
     'PRIMEIRA HABILITACAO',
-    'REGISTRO'
+    'REGISTRO',
+    'SENATRAN',
+    'ASSINADOR SERPRO',
+    'HABILITACAO'
   ];
   
   const crlvKeywords = [
@@ -297,7 +364,8 @@ function detectDocumentType(normalized: string): 'CNH' | 'CRLV' | null {
     'RENAVAM',
     'PLACA',
     'EXERCICIO',
-    'CHASSI'
+    'CHASSI',
+    'MARCA/MODELO'
   ];
   
   let cnhScore = 0;
@@ -451,7 +519,24 @@ export async function parseVehicleOrDriverDocumentFromFile(file: File): Promise<
     const docType = detectDocumentType(normalized);
     
     if (docType === 'CNH') {
-      return extractCnhData(normalized, text);
+      let cnhData = extractCnhData(normalized, text, file);
+      
+      if (!cnhData.validUntil || !cnhData.category) {
+        const ocrText = await extractTextFromCnhImage(file);
+        if (ocrText) {
+          const ocrNormalized = normalizeText(ocrText);
+          const ocrData = extractCnhData(ocrNormalized, ocrText);
+          if (ocrData.validUntil) cnhData.validUntil = ocrData.validUntil;
+          if (ocrData.category) cnhData.category = ocrData.category;
+          if (ocrData.hasEar) cnhData.hasEar = ocrData.hasEar;
+          
+          const catLabel = cnhData.category ? `Cat. ${cnhData.category}` : 'Categoria nao identificada';
+          const earLabel = cnhData.hasEar ? 'EAR: Ativo' : 'Sem EAR (atencao para app)';
+          cnhData.rawSummary = `CNH ${catLabel} | ${earLabel}`;
+        }
+      }
+      
+      return cnhData;
     }
     
     if (docType === 'CRLV') {
