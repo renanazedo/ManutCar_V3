@@ -385,6 +385,7 @@ export default function Maintenance() {
 
   const isDocCategory = selectedVehicle ? isDocumentCategory(formData.serviceType) : false;
   const isInstallmentCategory = selectedVehicle ? isInstallmentType(formData.serviceType) : false;
+  const isCnhCategory = selectedVehicle ? formData.serviceType === 'CNH' : false;
 
   // Handle import result and update form
   useEffect(() => {
@@ -1006,7 +1007,7 @@ export default function Maintenance() {
                     </>
                   )}
 
-                  {!isInstallmentCategory && (
+                  {!isInstallmentCategory && !isCnhCategory && (
                     <>
                       <View className="mb-3">
                         <Text className="text-sm font-medium text-textSecondary mb-1">Parcela (opcional)</Text>
@@ -1034,6 +1035,21 @@ export default function Maintenance() {
                         />
                       </View>
                     </>
+                  )}
+
+                  {isCnhCategory && (
+                    <View className="mb-3">
+                      <Text className="text-sm font-medium text-textSecondary mb-1">Categoria / Observações da CNH (opcional)</Text>
+                      <TextInput
+                        value={formData.insuranceNote}
+                        onChangeText={(value) => handleInputChange('insuranceNote', value)}
+                        placeholder="Ex: Categoria B, EAR, Observações..."
+                        className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                        maxLength={100}
+                        placeholderTextColor="#64748B"
+                        style={{ color: '#0F172A' }}
+                      />
+                    </View>
                   )}
                 </>
               ) : (
