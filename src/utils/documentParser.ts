@@ -1,14 +1,5 @@
 import { VEHICLE_CATALOG, VehicleModel } from '@/constants/vehicleCatalog';
 
-// Type declaration for tesseract.js to satisfy TypeScript when not installed
-declare module 'tesseract.js' {
-  export interface Worker {
-    recognize(image: string): Promise<{ data: { text: string } }>;
-    terminate(): Promise<void>;
-  }
-  export function createWorker(lang: string): Promise<Worker>;
-}
-
 export interface ParsedCrlvData {
   docType: 'CRLV';
   plate?: string;
@@ -489,6 +480,7 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
     const dataUrl = canvas.toDataURL('image/png');
     
     try {
+      // @ts-ignore - tesseract.js is optional dependency for OCR fallback
       const { createWorker } = await import('tesseract.js');
       worker = await createWorker('por');
       const { data: { text } } = await worker.recognize(dataUrl);
