@@ -580,7 +580,7 @@ export default function Vehicles() {
         });
         const dueDateStr = getNextDueDate(taxInfo.vencimentoCrlvEstimado);
         const [day, month, yearNum] = dueDateStr.split('/').map(Number);
-        const dueDate = new Date(yearNum, month - 1, day).getTime();
+        const dueDate = new Date(yearNum, month - 1, day);
         
         await database.write(async () => {
           await database.get<MaintenanceRecord>('maintenance_records').create((record) => {
