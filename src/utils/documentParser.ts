@@ -138,13 +138,35 @@ function parseMarcaModelo(text: string): { brand?: string; model?: string } | nu
     }
   }
 
-  const standaloneMatch = text.match(/\b([A-Z]{2,})\/([A-Z0-9\s\-\.]{2,})\b/);
+  const standaloneMatch = text.match(/\b([A-Z]{2,})\s*\/\s*([A-Z0-9\s\-\.]{2,})\b/);
   if (standaloneMatch) {
     const brand = standaloneMatch[1].trim();
     const model = standaloneMatch[2].trim();
     const catalogBrands = VEHICLE_CATALOG.map(b => normalizeText(b.brand));
     if (catalogBrands.includes(normalizeText(brand))) {
       return { brand, model };
+    }
+  }
+
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.includes('MARCA') && !line.includes('MODELO')) {
+      const brandValue = line.replace(/MARCA\s*:?\s*/i, '').trim();
+      if (brandValue) {
+        for (let j = i + 1; j < Math.min(i + 3, lines.length); j++) {
+          const nextLine = lines[j].trim();
+          if (nextLine.includes('MODELO') || nextLine.includes('VEICULO')) {
+            const modelValue = nextLine.replace(/(MODELO|VEICULO)\s*:?\s*/i, '').trim();
+            if (modelValue) {
+              const catalogBrands = VEHICLE_CATALOG.map(b => normalizeText(b.brand));
+              if (catalogBrands.includes(normalizeText(brandValue))) {
+                return { brand: brandValue, model: modelValue };
+              }
+            }
+          }
+        }
+      }
     }
   }
 
@@ -184,6 +206,21 @@ function matchVehicleFromCatalog(brandHint?: string, modelHint?: string): { bran
           .filter(m => m.brand === brandMatch.brand)
           .find(m => normalizeText(m.model.name).includes(word));
         if (wordMatch) return { brand: wordMatch.brand, model: wordMatch.model.name };
+      }
+
+      const catalogModelWords = new Set<string>();
+      for (const m of allModels.filter(m => m.brand === brandMatch.brand)) {
+        for (const w of normalizeText(m.model.name).split(/\s+/)) {
+          if (w.length > 2) catalogModelWords.add(w);
+        }
+      }
+      for (const word of modelWords) {
+        if (catalogModelWords.has(word)) {
+          const wordMatch = allModels
+            .filter(m => m.brand === brandMatch.brand)
+            .find(m => normalizeText(m.model.name).includes(word));
+          if (wordMatch) return { brand: wordMatch.brand, model: wordMatch.model.name };
+        }
       }
     }
   }
