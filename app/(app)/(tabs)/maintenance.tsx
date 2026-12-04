@@ -10,7 +10,7 @@ import Vehicle from '@/database/models/Vehicle';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import { scheduleDocumentReminder } from '@/src/utils/notifications';
 import { formatDateDigitsInput, parseBrDateToTimestamp, formatTimestampToBrDate } from '@/src/utils/dateMask';
-import { extractTextFromPdfFile, parseVehicleOrDriverDocument, ParsedCnhData, ParsedCrlvData } from '@/src/utils/documentParser';
+import { parseVehicleOrDriverDocument, parseVehicleOrDriverDocumentFromFile, ParsedCnhData, ParsedCrlvData } from '@/src/utils/documentParser';
 
 const SERVICE_TYPES = [
   'Óleo',
@@ -398,8 +398,10 @@ export default function Maintenance() {
           dueDate: cnhData.validUntil || '',
           insuranceNote: cnhData.rawSummary || '',
         }));
-        if (!cnhData.hasEar) {
+        if (cnhData.hasEar === false) {
           setImportWarning('Atenção: CNH importada não possui observação EAR (Exerce Atividade Remunerada), exigida para motorista de aplicativo.');
+        } else if (cnhData.hasEar === null) {
+          setImportWarning('Não foi possível confirmar a observação EAR da CNH. Verifique o documento antes de prosseguir.');
         } else {
           setImportWarning(null);
         }
@@ -432,8 +434,7 @@ export default function Maintenance() {
     setImportWarning(null);
     
     try {
-      const text = await extractTextFromPdfFile(file);
-      const result = parseVehicleOrDriverDocument(text);
+      const result = await parseVehicleOrDriverDocumentFromFile(file);
       if (result) {
         setImportResult(result);
       } else {

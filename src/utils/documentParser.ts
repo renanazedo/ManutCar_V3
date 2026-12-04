@@ -18,7 +18,7 @@ export interface ParsedCnhData {
   docType: 'CNH';
   validUntil?: string;
   category?: string;
-  hasEar: boolean;
+  hasEar: boolean | null;
   rawSummary: string;
 }
 
@@ -34,150 +34,133 @@ function normalizeText(text: string): string {
 }
 
 function extractCurrentPlate(normalized: string): string | undefined {
-  const mercosulPattern = /([A-Z]{3}[0-9][A-Z][0-9]{2})(?![\/][A-Z]{2})/g;
-  const oldPattern = /([A-Z]{3}-?[0-9]{4})(?![\/][A-Z]{2})/g;
-  
-  let match;
-  const plates: string[] = [];
-  
-  while ((match = mercosulPattern.exec(normalized)) !== null) {
-    plates.push(match[1]);
+  const plateValue = normalized.match(
+    /\bPLACA\b(?:\s*\/?\s*EXERCICIO\b)?\s*:?\s*([A-Z0-9-]{7,8})\b/,
+  )?.[1];
+  if (!plateValue) return undefined;
+
+  const cleanPlate = plateValue.replace(/-/g, '');
+  if (/^[A-Z]{3}[0-9][A-Z][0-9]{2}$/.test(cleanPlate) ||
+      /^[A-Z]{3}[0-9]{4}$/.test(cleanPlate)) {
+    return cleanPlate;
   }
-  
-  if (plates.length === 0) {
-    while ((match = oldPattern.exec(normalized)) !== null) {
-      plates.push(match[1].replace('-', ''));
-    }
-  }
-  
-  if (plates.length > 0) {
-    return plates[0];
-  }
-  
   return undefined;
 }
 
 function extractExerciseYear(normalized: string): number | undefined {
-  const yearMatch = normalized.match(/\b(20[2-3]\d)\b/);
-  if (yearMatch) {
-    return parseInt(yearMatch[1], 10);
-  }
-  return undefined;
-}
-
-function extractExerciseYearAfterPlate(normalized: string, plate: string): number | undefined {
-  const plateIndex = normalized.indexOf(plate);
-  if (plateIndex === -1) return undefined;
-  
-  const afterPlate = normalized.slice(plateIndex + plate.length, plateIndex + plate.length + 20);
-  const yearMatch = afterPlate.match(/\b(20[2-3]\d)\b/);
-  if (yearMatch) {
-    return parseInt(yearMatch[1], 10);
-  }
-  
-  return undefined;
+  const yearMatch = normalized.match(
+    /\bEXERCICIO\b(?:\s*\/?\s*PLACA\b)?\s*[:.]?\s*(?:[A-Z]{3}(?:[0-9][A-Z][0-9]{2}|-?[0-9]{4})\s+)?(20[2-3]\d)\b/,
+  );
+  return yearMatch ? parseInt(yearMatch[1], 10) : undefined;
 }
 
 function extractYearPair(normalized: string): { fabricationYear?: number; modelYear?: number } {
-  const yearMatches = normalized.match(/\b(19[9]\d|20[0-3]\d)\b/g);
-  if (!yearMatches || yearMatches.length < 2) return {};
-  
-  const years = yearMatches.map(y => parseInt(y, 10)).filter(y => y >= 1990 && y <= 2035);
-  
-  for (let i = 0; i < years.length - 1; i++) {
-    const first = years[i];
-    const second = years[i + 1];
-    if (second >= first && second - first <= 2) {
-      return { fabricationYear: first, modelYear: second };
-    }
-  }
-  
-  return {};
+  const yearPair = normalized.match(
+    /\bANO\s+(?:DE\s+)?FABRICAC(?:AO|\.?)\s*\/\s*MODELO\b\s*[:.]?\s*(19\d{2}|20[0-3]\d)\s*[\/\s-]+\s*(19\d{2}|20[0-3]\d)\b/,
+  ) ?? normalized.match(
+    /\bANO\s+(?:DE\s+)?FABRICAC(?:AO|\.?)\b[\s\S]{0,80}\bANO\s+MODELO\b[\s\S]{0,40}?\b(19\d{2}|20[0-3]\d)\b\s*[\/\s-]+\s*\b(19\d{2}|20[0-3]\d)\b/,
+  ) ?? normalized.match(
+    /\bANO\s+(?:DE\s+)?FABRICAC(?:AO|\.?)\s*[:.]?\s*(19\d{2}|20[0-3]\d)\b[\s\S]{0,40}\bANO\s+MODELO\s*[:.]?\s*(19\d{2}|20[0-3]\d)\b/,
+  );
+  if (!yearPair) return {};
+
+  const fabricationYear = parseInt(yearPair[1], 10);
+  const modelYear = parseInt(yearPair[2], 10);
+  if (modelYear < fabricationYear || modelYear - fabricationYear > 2) return {};
+  return { fabricationYear, modelYear };
 }
 
 function extractRenavam(normalized: string): string | undefined {
-  const cpfPattern = /\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g;
-  const crvPattern = /\b\d{12}\b/g;
-  
-  let cleanText = normalized.replace(cpfPattern, ' ').replace(crvPattern, ' ');
-  
-  const renavamMatch = cleanText.match(/\b(\d{9,11})\b/);
-  if (renavamMatch) {
-    return renavamMatch[1];
-  }
-  
-  return undefined;
+  return normalized.match(/\bRENAVAM\b\s*[:.]?\s*(\d{9,11})\b/)?.[1];
 }
 
 function parseMarcaModelo(text: string): { brand?: string; model?: string } | null {
-  const marcaModeloMatch = text.match(/MARCA\s*\/\s*MODELO\s*:?\s*([A-Z0-9\s\/\-\.]+)/i);
-  if (!marcaModeloMatch) return null;
-  
-  const value = marcaModeloMatch[1].trim();
-  const parts = value.split('/').map(p => p.trim()).filter(p => p);
-  if (parts.length >= 2) {
-    const brand = parts[0].replace(/^\d+\s*/, '');
-    const model = parts.slice(1).join(' ').replace(/^\d+\s*/, '');
-    return { brand, model };
+  const fieldLabel = '(?:COR(?:\\s+PREDOMINANTE)?|ANO(?:\\s+(?:DE\\s+)?FABRICAC[AÃ]O|\\s+MODELO)?|PLACA|CHASSI|RENAVAM|COMBUST[IÍ]VEL|ESP[EÉ]CIE|CATEGORIA|EXERC[IÍ]CIO|C[ÓO]DIGO|OBSERVA[CÇ][AÃ]O(?:\\s+DO\\s+VE[IÍ]CULO)?|NOME|CPF|UF|MUNIC[IÍ]PIO|CRV|EIXOS|POT[EÊ]NCIA|CILINDRADA|TIPO)';
+  const labeledValue = text.match(new RegExp(
+    `\\bMARCA\\s*\\/\\s*MODELO(?:\\s*\\/\\s*VERS[AÃ]O)?\\b\\s*:?\\s*([\\p{L}\\d][\\p{L}\\d\\s/().-]*?)(?=\\s+${fieldLabel}\\b\\s*:?|$)`,
+    'iu',
+  ));
+  const value = labeledValue?.[1]?.trim() ?? text.trim();
+  if (!value) return null;
+
+  const brands = VEHICLE_CATALOG
+    .map(item => item.brand)
+    .sort((a, b) => b.length - a.length);
+  for (const brand of brands) {
+    const brandPattern = brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    const match = value.match(new RegExp(
+      `^\\s*(${brandPattern})\\s*(?:\\/\\s*|\\s+-\\s+|-)\\s*(.+?)\\s*$`,
+      'iu',
+    ));
+    if (match) {
+      return { brand: match[1].trim(), model: match[2].trim() };
+    }
   }
+
+  if (labeledValue) {
+    const separatorMatch = value.match(/^(.+?)\s*(\/|\s+-\s+|-)\s*(.+)$/);
+    if (separatorMatch) {
+      return { brand: separatorMatch[1].trim(), model: separatorMatch[3].trim() };
+    }
+  }
+
   return null;
+}
+
+function normalizeVehicleValue(value: string): string {
+  return normalizeText(value)
+    .replace(/[/-]+/g, ' ')
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
 }
 
 function matchVehicleFromCatalog(brandHint?: string, modelHint?: string): { brand: string; model: string } | null {
   const allModels: Array<{ brand: string; model: VehicleModel }> = [];
-  
+
   for (const brandData of VEHICLE_CATALOG) {
     for (const model of brandData.models) {
       allModels.push({ brand: brandData.brand, model });
     }
   }
-  
-  const normBrandHint = brandHint ? normalizeText(brandHint) : '';
-  const normModelHint = modelHint ? normalizeText(modelHint) : '';
-  
-  if (normBrandHint && normModelHint) {
-    const brandMatch = allModels.find(m => 
-      normalizeText(m.brand) === normBrandHint
-    );
-    if (brandMatch) {
-      const exactModelMatch = allModels
-        .filter(m => m.brand === brandMatch.brand)
-        .find(m => normalizeText(m.model.name) === normModelHint);
-      if (exactModelMatch) return { brand: exactModelMatch.brand, model: exactModelMatch.model.name };
-      
-      const partialModelMatch = allModels
-        .filter(m => m.brand === brandMatch.brand)
-        .find(m => normModelHint.includes(normalizeText(m.model.name)));
-      if (partialModelMatch) return { brand: partialModelMatch.brand, model: partialModelMatch.model.name };
-    }
+
+  const normBrandHint = brandHint ? normalizeVehicleValue(brandHint) : '';
+  const normModelHint = modelHint ? normalizeVehicleValue(modelHint) : '';
+  if (!normModelHint) return null;
+
+  const brandModels = normBrandHint
+    ? allModels.filter(item => normalizeVehicleValue(item.brand) === normBrandHint)
+    : allModels;
+  if (brandModels.length === 0) return null;
+
+  const exactMatches = brandModels.filter(item =>
+    normalizeVehicleValue(item.model.name) === normModelHint
+  );
+  if (exactMatches.length === 1) {
+    return { brand: exactMatches[0].brand, model: exactMatches[0].model.name };
   }
-  
-  if (normBrandHint) {
-    const brandMatch = allModels.find(m => 
-      normalizeText(m.brand) === normBrandHint
-    );
-    if (brandMatch) {
-      if (normModelHint) {
-        const modelMatch = allModels
-          .filter(m => m.brand === brandMatch.brand)
-          .find(m => normModelHint.includes(normalizeText(m.model.name)));
-        if (modelMatch) return { brand: modelMatch.brand, model: modelMatch.model.name };
-      }
-      return { brand: brandMatch.brand, model: brandMatch.model.name };
-    }
+  if (exactMatches.length > 1) return null;
+
+  const containsWholeValue = (text: string, value: string) =>
+    ` ${text} `.includes(` ${value} `);
+  const partialMatches = brandModels.filter(item => {
+    const candidate = normalizeVehicleValue(item.model.name);
+    const candidateLetters = candidate.replace(/[^A-Z]/g, '').length;
+    if (candidateLetters < 5) return false;
+    return containsWholeValue(normModelHint, candidate) ||
+      containsWholeValue(candidate, normModelHint);
+  });
+  if (partialMatches.length === 1) {
+    return { brand: partialMatches[0].brand, model: partialMatches[0].model.name };
   }
-  
-  if (normModelHint) {
-    const modelMatch = allModels.find(m => 
-      normModelHint.includes(normalizeText(m.model.name))
-    );
-    if (modelMatch) return { brand: modelMatch.brand, model: modelMatch.model.name };
-  }
-  
+
   return null;
 }
 
 function extractFuelType(normalized: string): string | undefined {
+  const fuelValue = normalized.match(/\bCOMBUSTIVEL\b\s*[:.]?\s*([A-Z/ ]{1,32})/)?.[1]?.trim();
+  if (!fuelValue) return undefined;
+
   const fuelMap: Record<string, string> = {
     'ALCOOL/GASOLINA': 'Flex',
     'GASOLINA/ALCOOL': 'Flex',
@@ -195,7 +178,7 @@ function extractFuelType(normalized: string): string | undefined {
   };
   
   for (const [key, value] of Object.entries(fuelMap)) {
-    if (normalized.includes(key)) return value;
+    if (fuelValue.includes(key)) return value;
   }
   
   return undefined;
@@ -214,15 +197,13 @@ function estimateDueDate(plate: string, exerciseYear: number): string | undefine
   else if (digit === 7 || digit === 8) month = 10;
   else month = 11;
   
-  const lastDay = new Date(exerciseYear, month + 1, 0).getDate();
-  return `${String(lastDay).padStart(2, '0')}/${String(month + 1).padStart(2, '0')}/${exerciseYear}`;
+  const lastDay = new Date(exerciseYear, month, 0).getDate();
+  return `${String(lastDay).padStart(2, '0')}/${String(month).padStart(2, '0')}/${exerciseYear}`;
 }
 
 function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
   const plate = extractCurrentPlate(normalized);
-  const exerciseYear = plate 
-    ? (extractExerciseYearAfterPlate(normalized, plate) ?? extractExerciseYear(normalized) ?? new Date().getFullYear())
-    : (extractExerciseYear(normalized) ?? new Date().getFullYear());
+  const exerciseYear = extractExerciseYear(normalized);
   const yearPair = extractYearPair(normalized);
   const renavam = extractRenavam(normalized);
   const fuelType = extractFuelType(normalized);
@@ -230,7 +211,7 @@ function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
   let brand: string | undefined;
   let model: string | undefined;
   
-  const marcaModelo = parseMarcaModelo(normalized);
+  const marcaModelo = parseMarcaModelo(rawText);
   if (marcaModelo) {
     const catalogMatch = matchVehicleFromCatalog(marcaModelo.brand, marcaModelo.model);
     if (catalogMatch) {
@@ -258,12 +239,20 @@ function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
     }
   }
   
-  const dueDate = plate ? estimateDueDate(plate, exerciseYear) : undefined;
+  const dueDate = plate && exerciseYear !== undefined
+    ? estimateDueDate(plate, exerciseYear)
+    : undefined;
   
   const parts: string[] = [];
   if (plate) parts.push(`Placa ${plate}`);
   if (renavam) parts.push(`Renavam ${renavam}`);
-  parts.push(`Exercicio ${exerciseYear}`);
+  if (yearPair.fabricationYear !== undefined) parts.push(`Fabricacao ${yearPair.fabricationYear}`);
+  if (yearPair.modelYear !== undefined) parts.push(`Modelo ${yearPair.modelYear}`);
+  if (exerciseYear !== undefined) parts.push(`Exercicio ${exerciseYear}`);
+  if (fuelType) parts.push(`Combustivel ${fuelType}`);
+  const vehicleName = [brand, model].filter(Boolean).join(' ');
+  if (vehicleName) parts.push(`Marca/Modelo ${vehicleName}`);
+  if (dueDate) parts.push(`Vencimento estimado ${dueDate}`);
   const rawSummary = parts.join(' | ');
   
   return {
@@ -281,298 +270,414 @@ function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
   };
 }
 
-function extractMrzValidity(rawText: string): string | undefined {
-  const mrzMatch = rawText.match(/\d{6}[0-9X][MF<](\d{6})[0-9X]BRA/);
-  if (mrzMatch) {
-    const dateStr = mrzMatch[1];
-    const year = parseInt(dateStr.slice(0, 2), 10) + 2000;
-    const month = parseInt(dateStr.slice(2, 4), 10);
-    const day = parseInt(dateStr.slice(4, 6), 10);
-    
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
-    }
+const CNH_CATEGORIES = ['AB', 'AC', 'AD', 'AE', 'A', 'B', 'C', 'D', 'E'];
+const CNH_CATEGORY_PATTERN = '(AB|AC|AD|AE|A|B|C|D|E)';
+
+function formatStrictDate(year: number, month: number, day: number): string | undefined {
+  if (!Number.isInteger(year) || year < 1 || year > 9999 ||
+      !Number.isInteger(month) || month < 1 || month > 12 ||
+      !Number.isInteger(day) || day < 1 || day > 31) {
+    return undefined;
   }
-  return undefined;
+
+  const date = new Date(0);
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCFullYear(year, month - 1, day);
+  if (date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day) {
+    return undefined;
+  }
+
+  return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+}
+
+function extractMrzValidity(rawText: string): string | undefined {
+  const compactMrz = rawText.toUpperCase().replace(/[^A-Z0-9<]/g, '');
+  const mrzMatch = compactMrz.match(/\d{6}[0-9X][MF<](\d{6})[0-9X]BRA/);
+  if (!mrzMatch) return undefined;
+
+  const dateStr = mrzMatch[1];
+  return formatStrictDate(
+    2000 + parseInt(dateStr.slice(0, 2), 10),
+    parseInt(dateStr.slice(2, 4), 10),
+    parseInt(dateStr.slice(4, 6), 10),
+  );
 }
 
 function extractValidityFromOcrText(ocrText: string): string | undefined {
-  const dateRegex = /(\d{2})\/(\d{2})\/(\d{4})/g;
-  const dates: Date[] = [];
+  const dateRegex = /(\d{2})[/. -](\d{2})[/. -](\d{4})/g;
+  const dates = new Set<string>();
   let match;
-  
+
   while ((match = dateRegex.exec(ocrText)) !== null) {
     const day = parseInt(match[1], 10);
     const month = parseInt(match[2], 10);
     const year = parseInt(match[3], 10);
-    
-    if (year >= 2020 && year <= 2035 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      const date = new Date(year, month - 1, day);
-      if (!isNaN(date.getTime())) {
-        dates.push(date);
-      }
+    const value = formatStrictDate(year, month, day);
+    if (value) dates.add(value);
+  }
+
+  return dates.size === 1 ? [...dates][0] : undefined;
+}
+
+function extractCnhCategory(normalized: string): string | undefined {
+  const categoryLabel = new RegExp(
+    `(?:CATEGORIA|CAT(?:\\.?\\s*HAB)?\\.?|HAB\\.?)\\s*[:.]?\\s*${CNH_CATEGORY_PATTERN}\\b`,
+  );
+  const match = normalized.match(categoryLabel);
+  return match && CNH_CATEGORIES.includes(match[1]) ? match[1] : undefined;
+}
+
+function extractLabeledValidity(text: string): string | undefined {
+  const lines = text.split(/\r?\n/).map(line => normalizeText(line));
+
+  for (let i = 0; i < lines.length; i++) {
+    const validityIndex = lines[i].indexOf('VALIDADE');
+    if (validityIndex === -1) continue;
+
+    const sameLine = lines[i].slice(validityIndex + 'VALIDADE'.length);
+    const emissionIndex = sameLine.indexOf('EMISSAO');
+    const validityValue = emissionIndex === -1 ? sameLine : sameLine.slice(0, emissionIndex);
+    const sameLineDate = validityValue.match(/\b(\d{2})[/. -](\d{2})[/. -](\d{4})\b/);
+    if (sameLineDate) {
+      const date = formatStrictDate(
+        Number(sameLineDate[3]),
+        Number(sameLineDate[2]),
+        Number(sameLineDate[1]),
+      );
+      if (date) return date;
+    }
+
+    for (let j = i + 1; j < Math.min(i + 3, lines.length); j++) {
+      if (/\b(?:EMISSAO|1A\s+HABILITACAO|PRIMEIRA\s+HABILITACAO)\b/.test(lines[j])) break;
+      const dateMatch = lines[j].match(/\b(\d{2})[/. -](\d{2})[/. -](\d{4})\b/);
+      if (!dateMatch) continue;
+      const date = formatStrictDate(
+        Number(dateMatch[3]),
+        Number(dateMatch[2]),
+        Number(dateMatch[1]),
+      );
+      if (date) return date;
     }
   }
-  
-  if (dates.length === 0) return undefined;
-  
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  
-  const futureDates = dates.filter(d => d >= now);
-  const targetDates = futureDates.length > 0 ? futureDates : dates;
-  
-  targetDates.sort((a, b) => b.getTime() - a.getTime());
-  const latest = targetDates[0];
-  
-  return `${String(latest.getDate()).padStart(2, '0')}/${String(latest.getMonth() + 1).padStart(2, '0')}/${latest.getFullYear()}`;
+
+  return undefined;
 }
 
 function extractCategoryFromOcrText(ocrText: string): string | undefined {
   const normalized = normalizeText(ocrText);
-  const validCategories = ['AB', 'AC', 'AD', 'AE', 'A', 'B', 'C', 'D', 'E'];
-  
-  const catPatterns = [
-    /CAT\s*\.?\s*HAB\s*\.?\s*([ABDE]{1,2})/i,
-    /CATEGORIA\s*\.?\s*([ABDE]{1,2})/i,
-    /CAT\s*\.?\s*([ABDE]{1,2})/i,
-    /HAB\s*\.?\s*([ABDE]{1,2})/i,
-  ];
-  
-  for (const pattern of catPatterns) {
-    const match = normalized.match(pattern);
-    if (match && validCategories.includes(match[1])) {
-      return match[1];
-    }
-  }
-  
-  const lines = normalized.split('\n');
+  const category = extractCnhCategory(normalized);
+  if (category) return category;
+
+  const lines = ocrText.split(/\r?\n/).map(line => normalizeText(line));
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (line.includes('VALIDADE') || line.includes('VALIDADE')) {
-      for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
-        const nextLine = lines[j].trim();
-        for (const cat of validCategories) {
-          if (nextLine === cat || nextLine.startsWith(cat + ' ') || nextLine.endsWith(' ' + cat)) {
-            return cat;
-          }
-        }
-      }
+    if (!lines[i].includes('VALIDADE')) continue;
+    for (let j = i; j < Math.min(i + 4, lines.length); j++) {
+      const lineMatch = lines[j].match(new RegExp(`\\b${CNH_CATEGORY_PATTERN}\\b`));
+      if (lineMatch && CNH_CATEGORIES.includes(lineMatch[1])) return lineMatch[1];
     }
   }
-  
-  for (const cat of validCategories) {
-    const regex = new RegExp(`\\b${cat}\\b`);
-    if (regex.test(normalized)) {
-      return cat;
-    }
-  }
-  
+
   return undefined;
 }
 
-function extractEarFromOcrText(ocrText: string): boolean {
-  const normalized = normalizeText(ocrText);
-  
-  if (/\bEAR\b/.test(normalized)) return true;
-  if (normalized.includes('ATIVIDADE REMUNERADA')) return true;
-  if (normalized.includes('EXERCE ATIVIDADE REMUNERADA')) return true;
-  if (normalized.includes('REMUNERADA') && normalized.includes('ATIVIDADE')) return true;
-  
-  return false;
+function extractEarStatus(text: string): boolean | null {
+  const normalized = normalizeText(text);
+  if (/\b(?:NAO EXERCE|NAO POSSUI|SEM)\s+(?:A\s+)?EAR\b/.test(normalized) ||
+      /\bEAR\s*[:\-]?\s*(?:NAO|N)\b/.test(normalized) ||
+      /\bNAO EXERCE ATIVIDADE REMUNERADA\b/.test(normalized)) {
+    return false;
+  }
+  if (/\bEAR\b/.test(normalized) ||
+      normalized.includes('EXERCE ATIVIDADE REMUNERADA') ||
+      normalized.includes('ATIVIDADE REMUNERADA')) {
+    return true;
+  }
+  return null;
+}
+
+function formatCnhSummary(category?: string, hasEar: boolean | null = null): string {
+  const catLabel = category ? `Cat. ${category}` : 'Categoria nao identificada';
+  const earLabel = hasEar === true
+    ? 'EAR: Ativo'
+    : hasEar === false
+      ? 'Sem EAR (atencao para app)'
+      : 'EAR: Nao identificado';
+  return `CNH ${catLabel} | ${earLabel}`;
 }
 
 async function extractTextFromCnhImage(file: File): Promise<string> {
-  if (typeof window === 'undefined') return '';
-  
+  if (typeof window === 'undefined' || typeof document === 'undefined') return '';
+
+  let loadingTask: any;
+  let pdf: any;
+  let page: any;
+  let canvas: HTMLCanvasElement | undefined;
+  let worker: Awaited<ReturnType<typeof import('tesseract.js')['createWorker']>> | undefined;
+
   try {
     const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf');
     const pdfjs = (pdfjsLib as any).getDocument ? pdfjsLib : (pdfjsLib as any).default;
-    
     if (pdfjs.GlobalWorkerOptions) {
       pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
     }
-    
-    const arrayBuffer = await file.arrayBuffer();
-    const loadingTask = pdfjs.getDocument({
-      data: new Uint8Array(arrayBuffer),
+
+    loadingTask = pdfjs.getDocument({
+      data: new Uint8Array(await file.arrayBuffer()),
       isEvalSupported: false,
-      useSystemFonts: true
+      useSystemFonts: true,
     });
-    
-    const pdf = await loadingTask.promise;
-    const page = await pdf.getPage(1);
-    
+    pdf = await loadingTask.promise;
+    page = await pdf.getPage(1);
+
     const viewport = page.getViewport({ scale: 2.5 });
-    const canvas = document.createElement('canvas');
+    canvas = document.createElement('canvas');
     canvas.width = viewport.width;
     canvas.height = viewport.height;
     const context = canvas.getContext('2d');
-    
     if (!context) return '';
-    
+
     context.fillStyle = '#FFFFFF';
     context.fillRect(0, 0, canvas.width, canvas.height);
-    
-    await page.render({
-      canvasContext: context,
-      viewport: viewport
-    }).promise;
-    
-    const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-    const data = imageData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      const binary = gray > 128 ? 255 : 0;
-      data[i] = binary;
-      data[i + 1] = binary;
-      data[i + 2] = binary;
-    }
-    context.putImageData(imageData, 0, 0);
-    
-    const dataUrl = canvas.toDataURL('image/png');
-    
-    try {
-      // @ts-expect-error - optional dependency, may not be installed
-      const { createWorker } = await import('tesseract.js');
-      const worker = await createWorker('por');
-      const { data: { text } } = await worker.recognize(dataUrl);
-      await worker.terminate();
-      return text;
-    } catch {
-      return '';
-    }
-  } catch {
+    await page.render({ canvasContext: context, viewport }).promise;
+
+    const { createWorker } = await import('tesseract.js');
+    const assetRoot = `${window.location.origin}/tesseract`;
+    worker = await createWorker('por', undefined, {
+      workerPath: `${assetRoot}/worker.min.js`,
+      corePath: `${assetRoot}/core`,
+      langPath: `${assetRoot}/lang-data/por/4.0.0_best_int`,
+      workerBlobURL: false,
+      gzip: true,
+      cacheMethod: 'none',
+    });
+    return (await worker.recognize(canvas)).data.text;
+  } catch (error) {
+    console.warn('CNH OCR failed; continuing without OCR results.', error);
     return '';
+  } finally {
+    if (worker) {
+      try {
+        await worker.terminate();
+      } catch (error) {
+        console.warn('Could not terminate the CNH OCR worker.', error);
+      }
+    }
+    try {
+      page?.cleanup?.();
+    } catch (error) {
+      console.warn('Could not clean up the CNH PDF page.', error);
+    }
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    try {
+      if (pdf) {
+        await pdf.destroy();
+      } else if (loadingTask) {
+        await loadingTask.destroy();
+      }
+    } catch (error) {
+      console.warn('Could not clean up the CNH PDF resources.', error);
+    }
   }
 }
 
-function extractCnhData(normalized: string, rawText: string, file?: File): ParsedCnhData {
-  let validUntil = extractMrzValidity(rawText);
-  let category: string | undefined;
-  let hasEar = false;
-  
-  const catMatch = normalized.match(/(?:CAT|CATEGORIA|CAT\. HAB\.)\s*:?\s*([ABDE]{1,2})/);
-  if (catMatch) {
-    category = catMatch[1];
-  }
-  
-  hasEar = normalized.includes('EAR') || normalized.includes('EXERCE ATIVIDADE REMUNERADA');
-  
-  const needsOcr = !validUntil || !category;
-  if (needsOcr && file) {
-    // OCR will be handled in the async function
-  }
-  
-  const catLabel = category ? `Cat. ${category}` : 'Categoria nao identificada';
-  const earLabel = hasEar ? 'EAR: Ativo' : 'Sem EAR (atencao para app)';
-  const rawSummary = `CNH ${catLabel} | ${earLabel}`;
-  
+function extractCnhData(normalized: string, rawText: string): ParsedCnhData {
+  const validUntil = extractLabeledValidity(rawText) ?? extractMrzValidity(rawText);
+  const category = extractCnhCategory(normalized);
+  const hasEar = extractEarStatus(rawText);
+
   return {
     docType: 'CNH',
     validUntil,
     category,
     hasEar,
-    rawSummary
+    rawSummary: formatCnhSummary(category, hasEar),
   };
 }
 
 function detectDocumentType(normalized: string): 'CNH' | 'CRLV' | null {
-  const cnhKeywords = [
-    'CARTEIRA NACIONAL DE HABILITACAO',
-    'CNH',
-    'CATEGORIA',
-    'VALIDADE',
-    'PRIMEIRA HABILITACAO',
-    'REGISTRO',
-    'SENATRAN',
-    'ASSINADOR SERPRO',
-    'HABILITACAO'
+  const cnhTitle = /\bCARTEIRA\s+NACIONAL\s+DE\s+HABILITACAO\b/.test(normalized);
+  const crlvTitle = /\bCERTIFICADO\s+DE\s+REGISTRO\s+E\s+LICENCIAMENTO(?:\s+DE\s+VEICULO)?(?:\s*[-–—]\s*DIGITAL|\s+EM\s+MEIO\s+DIGITAL)?\b/.test(normalized);
+
+  if (cnhTitle && crlvTitle) return null;
+  if (cnhTitle) return 'CNH';
+  if (crlvTitle) return 'CRLV';
+
+  const compactText = normalized.replace(/\s+/g, '');
+  const cnhEvidence: Array<[RegExp, number]> = [
+    [/\bCNH(?:\s*DIGITAL)?\b/, 8],
+    [/\bSENATRAN\b/, 4],
+    [/\bASSINADOR\s+SERPRO\b/, 4],
+    [/\bPRIMEIRA\s+HABILITACAO\b/, 3],
+    [/\bCATEGORIA\b/, 2],
+    [/\bHABILITACAO\b/, 2],
+    [/\bVALIDADE\b/, 1],
+    [/\bREGISTRO\b/, 1],
   ];
-  
-  const crlvKeywords = [
-    'CERTIFICADO DE REGISTRO E LICENCIAMENTO',
-    'CRLV',
-    'RENAVAM',
-    'PLACA',
-    'EXERCICIO',
-    'CHASSI',
-    'MARCA/MODELO'
+  const crlvEvidence: Array<[RegExp, number]> = [
+    [/\bCRLV(?:\s*[- ]?\s*E)?\b/, 8],
+    [/\bRENAVAM\b/, 4],
+    [/\bCHASSI\b/, 3],
+    [/\bPLACA\b/, 2],
+    [/\bMARCA\s*\/\s*MODELO\b/, 2],
+    [/\bEXERCICIO\b/, 1],
   ];
-  
-  let cnhScore = 0;
-  let crlvScore = 0;
-  
-  for (const kw of cnhKeywords) {
-    if (normalized.includes(kw)) cnhScore++;
-  }
-  
-  for (const kw of crlvKeywords) {
-    if (normalized.includes(kw)) crlvScore++;
-  }
-  
-  if (cnhScore > crlvScore && cnhScore > 0) return 'CNH';
-  if (crlvScore > cnhScore && crlvScore > 0) return 'CRLV';
+
+  const scoreEvidence = (evidence: Array<[RegExp, number]>, text: string) =>
+    evidence.reduce((score, [pattern, weight]) => score + (pattern.test(text) ? weight : 0), 0);
+
+  const cnhMrzScore = /\d{6}[0-9X][MF<]\d{6}[0-9X]BRA/.test(compactText) ? 8 : 0;
+  const cnhScore = scoreEvidence(cnhEvidence, normalized) + cnhMrzScore;
+  const crlvScore = scoreEvidence(crlvEvidence, normalized);
+  const minimumScore = 6;
+  const minimumLead = 2;
+
+  if (cnhScore >= minimumScore && cnhScore - crlvScore >= minimumLead) return 'CNH';
+  if (crlvScore >= minimumScore && crlvScore - cnhScore >= minimumLead) return 'CRLV';
   return null;
+}
+
+interface PositionedPdfTextItem {
+  str: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function reconstructPdfText(items: readonly PositionedPdfTextItem[]): string {
+  const sortedItems = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
+  const lines: Array<{ y: number; items: PositionedPdfTextItem[] }> = [];
+  const lineTolerance = 3;
+
+  for (const item of sortedItems) {
+    const line = lines[lines.length - 1];
+    if (!line || Math.abs(line.y - item.y) > lineTolerance) {
+      lines.push({ y: item.y, items: [item] });
+    } else {
+      line.items.push(item);
+      line.y = (line.y * (line.items.length - 1) + item.y) / line.items.length;
+    }
+  }
+
+  const outputLines: string[] = [];
+  for (const line of lines) {
+    let segment = '';
+    let previousItem: PositionedPdfTextItem | undefined;
+
+    for (const item of line.items.sort((a, b) => a.x - b.x)) {
+      const gap = previousItem
+        ? item.x - (previousItem.x + previousItem.width)
+        : 0;
+      const columnGap = previousItem
+        ? Math.max(28, Math.max(previousItem.height, item.height) * 3)
+        : 0;
+
+      if (segment && gap > columnGap) {
+        outputLines.push(segment.trim());
+        segment = '';
+      } else if (segment && gap > 0.5 && !/\s$/.test(segment)) {
+        segment += ' ';
+      } else if (segment && gap >= -1 &&
+          /[A-Z0-9:]$/i.test(segment) && /^[A-Z0-9]/i.test(item.str)) {
+        segment += ' ';
+      }
+
+      segment += item.str;
+      previousItem = item;
+    }
+
+    if (segment.trim()) outputLines.push(segment.trim());
+  }
+
+  return outputLines.join('\n');
 }
 
 async function extractTextFromPdfWithPdfJs(file: File): Promise<string> {
   if (typeof window === 'undefined') return '';
-  
+
+  let loadingTask: any;
+  let pdf: any;
   try {
     const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf');
-    
+
     const pdfjs = (pdfjsLib as any).getDocument ? pdfjsLib : (pdfjsLib as any).default;
-    
+
     if (pdfjs.GlobalWorkerOptions) {
       pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
     }
-    
+
     const arrayBuffer = await file.arrayBuffer();
-    const loadingTask = pdfjs.getDocument({
+    loadingTask = pdfjs.getDocument({
       data: new Uint8Array(arrayBuffer),
       isEvalSupported: false,
       useSystemFonts: true
     });
-    
-    const pdf = await loadingTask.promise;
+
+    pdf = await loadingTask.promise;
     let fullText = '';
-    
+
     for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
       const page = await pdf.getPage(pageNum);
-      const textContent = await page.getTextContent();
-      
-      let lastY: number | null = null;
-      let lineText = '';
-      
-      for (const item of textContent.items) {
-        if ('str' in item && item.str) {
-          const y = item.transform[5];
-          
-          if (lastY !== null && Math.abs(y - lastY) > 4) {
-            fullText += lineText.trim() + '\n';
-            lineText = '';
-          }
-          
-          lineText += item.str + ' ';
-          lastY = y;
+      try {
+        const textContent = await page.getTextContent();
+        const positionedItems: PositionedPdfTextItem[] = [];
+        for (const item of textContent.items) {
+          if (!('str' in item) || typeof item.str !== 'string' || !item.str.trim()) continue;
+
+          const transform = item.transform;
+          positionedItems.push({
+            str: item.str.trim(),
+            x: Number.isFinite(transform?.[4]) ? transform[4] : 0,
+            y: Number.isFinite(transform?.[5]) ? transform[5] : 0,
+            width: Number.isFinite(item.width) ? item.width : 0,
+            height: Number.isFinite(item.height) ? item.height : 0,
+          });
         }
-      }
-      
-      if (lineText.trim()) {
-        fullText += lineText.trim() + '\n';
+
+        const pageText = reconstructPdfText(positionedItems);
+        if (pageText) fullText += `${pageText}\n`;
+      } finally {
+        page.cleanup?.();
       }
     }
-    
+
     return fullText.trim();
-  } catch {
+  } catch (error) {
+    console.warn('Could not extract PDF text; continuing with fallback parsing.', error);
     return '';
+  } finally {
+    try {
+      if (pdf) {
+        await pdf.destroy();
+      } else if (loadingTask) {
+        await loadingTask.destroy();
+      }
+    } catch (error) {
+      console.warn('Could not clean up PDF text extraction resources.', error);
+    }
   }
 }
 
 async function extractQrCodeFromPdf(file: File): Promise<string> {
-  if (typeof document === 'undefined' || !('BarcodeDetector' in window)) return '';
-  
+  if (typeof document === 'undefined' || typeof window === 'undefined') return '';
+
+  const barcodeWindow = window as Window & {
+    BarcodeDetector?: new (options: { formats: string[] }) => {
+      detect(source: HTMLCanvasElement): Promise<Array<{ rawValue?: string }>>;
+    };
+  };
+  const BarcodeDetectorConstructor = barcodeWindow.BarcodeDetector;
+  if (typeof BarcodeDetectorConstructor !== 'function') return '';
+
+  let loadingTask: any;
+  let pdf: any;
+  let page: any;
+  let canvas: HTMLCanvasElement | undefined;
   try {
     const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf');
     const pdfjs = (pdfjsLib as any).getDocument ? pdfjsLib : (pdfjsLib as any).default;
@@ -582,29 +687,37 @@ async function extractQrCodeFromPdf(file: File): Promise<string> {
     }
     
     const arrayBuffer = await file.arrayBuffer();
-    const loadingTask = pdfjs.getDocument({
+    loadingTask = pdfjs.getDocument({
       data: new Uint8Array(arrayBuffer),
       isEvalSupported: false,
       useSystemFonts: true
     });
     
-    const pdf = await loadingTask.promise;
-    const page = await pdf.getPage(1);
+    pdf = await loadingTask.promise;
+    page = await pdf.getPage(1);
     
     const viewport = page.getViewport({ scale: 2.0 });
-    const canvas = document.createElement('canvas');
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
+    const canvasWidth = Math.ceil(viewport.width);
+    const canvasHeight = Math.ceil(viewport.height);
+    if (!Number.isSafeInteger(canvasWidth) || !Number.isSafeInteger(canvasHeight) ||
+        canvasWidth <= 0 || canvasHeight <= 0 || canvasWidth > 32767 ||
+        canvasHeight > 32767 || canvasWidth * canvasHeight > 20_000_000) {
+      return '';
+    }
+
+    canvas = document.createElement('canvas');
+    canvas.width = canvasWidth;
+    canvas.height = canvasHeight;
     const context = canvas.getContext('2d');
     
     if (!context) return '';
     
     await page.render({
       canvasContext: context,
-      viewport: viewport
-    }).promise();
+      viewport,
+    }).promise;
     
-    const barcodeDetector = new (window as any).BarcodeDetector({ formats: ['qr_code'] });
+    const barcodeDetector = new BarcodeDetectorConstructor({ formats: ['qr_code'] });
     const barcodes = await barcodeDetector.detect(canvas);
     
     if (barcodes.length > 0 && barcodes[0].rawValue) {
@@ -613,7 +726,27 @@ async function extractQrCodeFromPdf(file: File): Promise<string> {
     
     return '';
   } catch {
+    console.warn('Could not extract QR code from PDF; continuing without QR data.');
     return '';
+  } finally {
+    try {
+      page?.cleanup?.();
+    } catch (error) {
+      console.warn('Could not clean up the PDF QR page.', error);
+    }
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    try {
+      if (pdf) {
+        await pdf.destroy();
+      } else if (loadingTask) {
+        await loadingTask.destroy();
+      }
+    } catch (error) {
+      console.warn('Could not clean up PDF QR resources.', error);
+    }
   }
 }
 
@@ -645,39 +778,31 @@ export async function extractTextFromPdfFile(file: File): Promise<string> {
 export async function parseVehicleOrDriverDocumentFromFile(file: File): Promise<ParsedDocumentResult> {
   try {
     const text = await extractTextFromPdfFile(file);
-    if (!text || text.trim().length < 20) return null;
-    
     const normalized = normalizeText(text);
-    const docType = detectDocumentType(normalized);
+    let docType = detectDocumentType(normalized);
+    let ocrText = '';
+
+    if (docType !== 'CRLV' || !extractCurrentPlate(normalized)) {
+      ocrText = await extractTextFromCnhImage(file);
+      if (!docType) {
+        docType = detectDocumentType(normalizeText(ocrText));
+      }
+    }
     
     if (docType === 'CNH') {
-      let cnhData = extractCnhData(normalized, text, file);
-      
-      if (!cnhData.validUntil || !cnhData.category) {
-        const ocrText = await extractTextFromCnhImage(file);
-        if (ocrText) {
-          if (!cnhData.validUntil) {
-            const ocrValidity = extractValidityFromOcrText(ocrText);
-            if (ocrValidity) cnhData.validUntil = ocrValidity;
-          }
-          if (!cnhData.category) {
-            const ocrCategory = extractCategoryFromOcrText(ocrText);
-            if (ocrCategory) cnhData.category = ocrCategory;
-          }
-          const ocrEar = extractEarFromOcrText(ocrText);
-          if (ocrEar) cnhData.hasEar = true;
-          
-          const catLabel = cnhData.category ? `Cat. ${cnhData.category}` : 'Categoria nao identificada';
-          const earLabel = cnhData.hasEar ? 'EAR: Ativo' : 'Sem EAR (atencao para app)';
-          cnhData.rawSummary = `CNH ${catLabel} | ${earLabel}`;
-        }
-      }
-      
+      const cnhData = extractCnhData(normalized, text);
+      cnhData.validUntil ??= extractLabeledValidity(ocrText) ??
+        extractMrzValidity(ocrText) ??
+        extractValidityFromOcrText(ocrText);
+      cnhData.category ??= extractCategoryFromOcrText(ocrText);
+      cnhData.hasEar ??= extractEarStatus(ocrText);
+      cnhData.rawSummary = formatCnhSummary(cnhData.category, cnhData.hasEar);
       return cnhData;
     }
     
     if (docType === 'CRLV') {
-      return extractCrlvData(normalized, text);
+      const combinedText = ocrText ? `${text}\n${ocrText}` : text;
+      return extractCrlvData(normalizeText(combinedText), combinedText);
     }
     
     return null;

@@ -178,15 +178,56 @@ function extractIntByLabels(text: string, labels: string[]): number {
 }
 
 function extractNumberBeforeLabel(text: string, label: string): number {
-  const normalized = normalizeText(text);
   const normLabel = normalizeText(label);
-  
-  const pattern = new RegExp(`([\\d.,]+)\\s*${normLabel}`, 'i');
-  const match = normalized.match(pattern);
-  if (match) {
+  const lines = text.split(/\r?\n/).map(line => normalizeText(line));
+
+  const parseLeadingValue = (value: string): number => {
+    const match = value.match(/^\s*(?:(?:percorridos?|rodados?)\s*[:\-]?\s*)?(?:km\s*)?(\d[\d.,]*)/i);
+    return match ? parseBrazilianNumber(match[1]) : 0;
+  };
+  const parseTrailingValue = (value: string): number => {
+    const match = value.match(/(\d[\d.,]*)\s*(?:(?:km|quilometros)\s*)?$/i);
+    if (!match) return 0;
+    const precedingText = value.slice(0, match.index).trim();
+    if (precedingText && !/^(?:km|quilometros)$/i.test(precedingText)) return 0;
     return parseBrazilianNumber(match[1]);
+  };
+  const isStandaloneValue = (value: string): boolean =>
+    /^(?:km\s*)?\d[\d.,]*(?:\s*(?:km|quilometros))?$/i.test(value.trim());
+  const findNearbyStandaloneValue = (startIndex: number, step: 1 | -1): number => {
+    for (let distance = 1; distance <= 3; distance++) {
+      const line = lines[startIndex + distance * step];
+      if (line === undefined) return 0;
+      if (!line) {
+        if (step === 1) continue;
+        return 0;
+      }
+      if (!isStandaloneValue(line)) return 0;
+
+      const value = step === 1 ? parseLeadingValue(line) : parseTrailingValue(line);
+      return value > 0 ? value : 0;
+    }
+    return 0;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const labelIndex = lines[i].indexOf(normLabel);
+    if (labelIndex === -1) continue;
+
+    const afterLabel = lines[i].slice(labelIndex + normLabel.length);
+    const afterValue = parseLeadingValue(afterLabel);
+    if (afterValue > 0) return afterValue;
+
+    const beforeValue = parseTrailingValue(lines[i].slice(0, labelIndex));
+    if (beforeValue > 0) return beforeValue;
+
+    const nextValue = findNearbyStandaloneValue(i, 1);
+    if (nextValue > 0) return nextValue;
+
+    const previousValue = findNearbyStandaloneValue(i, -1);
+    if (previousValue > 0) return previousValue;
   }
-  
+
   return 0;
 }
 
