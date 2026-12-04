@@ -112,6 +112,10 @@ function extractStringsFromPdfContent(content: string): string[] {
 }
 
 async function inflateSafe(bytes: Uint8Array): Promise<Uint8Array | null> {
+  if (bytes.length < 2 || bytes[0] !== 0x78) {
+    return null;
+  }
+
   const tryDecompress = async (format: 'deflate' | 'deflate-raw'): Promise<Uint8Array | null> => {
     try {
       const stream = new DecompressionStream(format);
@@ -121,19 +125,39 @@ async function inflateSafe(bytes: Uint8Array): Promise<Uint8Array | null> {
       const reader = stream.readable.getReader();
       const chunks: Uint8Array[] = [];
       let done = false;
-      while (!done) {
-        const { value, done: readerDone } = await reader.read();
-        done = readerDone;
-        if (value) chunks.push(value);
-      }
-      const totalLength = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-      const result = new Uint8Array(totalLength);
-      let offset = 0;
-      for (const chunk of chunks) {
-        result.set(chunk, offset);
-        offset += chunk.length;
-      }
-      return result;
+      
+      const readWithTimeout = async (): Promise<Uint8Array | null> => {
+        const timeoutPromise = new Promise<null>((_, reject) => {
+          setTimeout(() => reject(new Error('timeout')), 800);
+        });
+        
+        try {
+          while (!done) {
+            const { value, done: readerDone } = await Promise.race([
+              reader.read(),
+              timeoutPromise
+            ]);
+            done = readerDone;
+            if (value) chunks.push(value);
+          }
+          
+          const totalLength = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+          const result = new Uint8Array(totalLength);
+          let offset = 0;
+          for (const chunk of chunks) {
+            result.set(chunk, offset);
+            offset += chunk.length;
+          }
+          return result;
+        } catch {
+          try {
+            reader.cancel().catch(() => {});
+          } catch {}
+          return null;
+        }
+      };
+      
+      return await readWithTimeout();
     } catch {
       return null;
     }
@@ -242,13 +266,21 @@ async function extractTextFromPdfBytesNative(bytes: Uint8Array): Promise<string>
 }
 
 export async function extractTextFromPdfFile(file: File): Promise<string> {
-  try {
-    const arrayBuffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(arrayBuffer);
-    return await extractTextFromPdfBytesNative(bytes);
-  } catch {
-    return '';
-  }
+  const processingPromise = (async () => {
+    try {
+      const arrayBuffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuffer);
+      return await extractTextFromPdfBytesNative(bytes);
+    } catch {
+      return '';
+    }
+  })();
+
+  const timeoutPromise = new Promise<string>((resolve) => {
+    setTimeout(() => resolve(''), 3000);
+  });
+
+  return Promise.race([processingPromise, timeoutPromise]);
 }
 
 function detectDocumentType(normalized: string): 'CNH' | 'CRLV' | null {
