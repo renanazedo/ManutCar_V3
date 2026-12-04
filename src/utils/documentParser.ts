@@ -133,10 +133,16 @@ async function inflateSafe(bytes: Uint8Array): Promise<Uint8Array | null> {
         
         try {
           while (!done) {
-            const { value, done: readerDone } = await Promise.race([
+            const readResult = await Promise.race([
               reader.read(),
               timeoutPromise
             ]);
+            
+            if (readResult === null) {
+              break;
+            }
+            
+            const { value, done: readerDone } = readResult;
             done = readerDone;
             if (value) chunks.push(value);
           }
