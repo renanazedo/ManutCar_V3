@@ -33,297 +33,6 @@ function normalizeText(text: string): string {
     .trim();
 }
 
-function extractStringsFromPdfContent(content: string): string[] {
-  const strings: string[] = [];
-  
-  let inBtEt = false;
-  let buffer = '';
-  
-  for (let i = 0; i < content.length; i++) {
-    const char = content[i];
-    const nextChar = content[i + 1] || '';
-    
-    if (char === 'B' && nextChar === 'T') {
-      inBtEt = true;
-      buffer = '';
-      i++;
-      continue;
-    }
-    
-    if (char === 'E' && nextChar === 'T') {
-      inBtEt = false;
-      i++;
-      continue;
-    }
-    
-    if (!inBtEt) continue;
-    
-    if (char === '(') {
-      let str = '';
-      let depth = 1;
-      let j = i + 1;
-      while (j < content.length && depth > 0) {
-        const c = content[j];
-        if (c === '(') depth++;
-        else if (c === ')') depth--;
-        if (depth > 0) str += c;
-        j++;
-      }
-      if (str) strings.push(str);
-      i = j - 1;
-      continue;
-    }
-    
-    if (char === '<') {
-      let hex = '';
-      let j = i + 1;
-      while (j < content.length && content[j] !== '>') {
-        hex += content[j];
-        j++;
-      }
-      if (hex) {
-        try {
-          const bytes = new Uint8Array(hex.match(/.{1,2}/g)?.map(b => parseInt(b, 16)) || []);
-          if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
-            const decoded = new TextDecoder('utf-16be').decode(bytes);
-            if (decoded.trim()) strings.push(decoded);
-          } else {
-            const decoded = new TextDecoder('latin1').decode(bytes);
-            if (decoded.trim()) strings.push(decoded);
-          }
-        } catch {
-          try {
-            const bytes = new Uint8Array(hex.match(/.{1,2}/g)?.map(b => parseInt(b, 16)) || []);
-            const decoded = new TextDecoder('latin1').decode(bytes);
-            if (decoded.trim()) strings.push(decoded);
-          } catch {}
-        }
-      }
-      i = j;
-      continue;
-    }
-    
-    if (/[TJ\*'"]/.test(char)) {
-      buffer += ' ';
-    }
-  }
-  
-  return strings;
-}
-
-async function inflateSafe(bytes: Uint8Array): Promise<Uint8Array | null> {
-  if (bytes.length < 2 || bytes[0] !== 0x78) {
-    return null;
-  }
-
-  const tryDecompress = async (format: 'deflate' | 'deflate-raw'): Promise<Uint8Array | null> => {
-    try {
-      const stream = new DecompressionStream(format);
-      const writer = stream.writable.getWriter();
-      await writer.write(bytes);
-      await writer.close();
-      const reader = stream.readable.getReader();
-      const chunks: Uint8Array[] = [];
-      let done = false;
-      
-      const readWithTimeout = async (): Promise<Uint8Array | null> => {
-        const timeoutPromise = new Promise<null>((_, reject) => {
-          setTimeout(() => reject(new Error('timeout')), 800);
-        });
-        
-        try {
-          while (!done) {
-            const readResult = await Promise.race([
-              reader.read(),
-              timeoutPromise
-            ]);
-            
-            if (readResult === null) {
-              break;
-            }
-            
-            const { value, done: readerDone } = readResult;
-            done = readerDone;
-            if (value) chunks.push(value);
-          }
-          
-          const totalLength = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-          const result = new Uint8Array(totalLength);
-          let offset = 0;
-          for (const chunk of chunks) {
-            result.set(chunk, offset);
-            offset += chunk.length;
-          }
-          return result;
-        } catch {
-          try {
-            reader.cancel().catch(() => {});
-          } catch {}
-          return null;
-        }
-      };
-      
-      return await readWithTimeout();
-    } catch {
-      return null;
-    }
-  };
-
-  const result = await tryDecompress('deflate');
-  if (result) return result;
-  return tryDecompress('deflate-raw');
-}
-
-function extractBfcharMap(content: string): Map<string, string> {
-  const map = new Map<string, string>();
-  const bfcharRegex = /beginbfchar\s+([\s\S]*?)\s+endbfchar/gi;
-  let match;
-  while ((match = bfcharRegex.exec(content)) !== null) {
-    const lines = match[1].trim().split(/\r?\n/);
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const parts = trimmed.match(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/);
-      if (parts) {
-        const src = parts[1].toUpperCase();
-        const dst = parts[2].toUpperCase();
-        map.set(src, dst);
-      }
-    }
-  }
-  return map;
-}
-
-function applyBfcharMap(hex: string, map: Map<string, string>): string {
-  const bytes = hex.match(/.{1,2}/g) || [];
-  let result = '';
-  for (const byte of bytes) {
-    const upper = byte.toUpperCase();
-    if (map.has(upper)) {
-      const mapped = map.get(upper)!;
-      const mappedBytes = mapped.match(/.{1,2}/g) || [];
-      for (const mb of mappedBytes) {
-        result += String.fromCharCode(parseInt(mb, 16));
-      }
-    } else {
-      result += String.fromCharCode(parseInt(byte, 16));
-    }
-  }
-  return result;
-}
-
-function hasImageFilter(dictText: string): boolean {
-  const imageFilters = ['/DCTDecode', '/JPXDecode', '/CCITTFaxDecode', '/JBIG2Decode'];
-  return imageFilters.some(filter => dictText.includes(filter));
-}
-
-function hasFlateDecode(dictText: string): boolean {
-  return dictText.includes('/FlateDecode') || dictText.includes('/Fl');
-}
-
-async function extractTextFromPdfBytesNative(bytes: Uint8Array): Promise<string> {
-  const content = new TextDecoder('latin1').decode(bytes);
-  const allStrings: string[] = [];
-  
-  const bfcharMap = extractBfcharMap(content);
-  
-  const streamRegex = /stream\s+([\s\S]*?)\s+endstream/g;
-  let match;
-  
-  while ((match = streamRegex.exec(content)) !== null) {
-    const streamContent = match[1];
-    const streamStart = match.index;
-    const dictStart = Math.max(0, streamStart - 400);
-    const dictText = content.slice(dictStart, streamStart);
-    
-    if (hasImageFilter(dictText)) {
-      continue;
-    }
-    
-    const streamBytes = new TextEncoder().encode(streamContent);
-    let textContent = '';
-    
-    if (hasFlateDecode(dictText)) {
-      const decompressed = await inflateSafe(streamBytes);
-      if (decompressed) {
-        textContent = new TextDecoder('latin1').decode(decompressed);
-      } else {
-        textContent = streamContent;
-      }
-    } else {
-      textContent = streamContent;
-    }
-    
-    const strings = extractStringsFromPdfContent(textContent);
-    allStrings.push(...strings);
-  }
-  
-  const directStrings = extractStringsFromPdfContent(content);
-  allStrings.push(...directStrings);
-  
-  const fullText = allStrings.join(' ').replace(/\s+/g, ' ').trim();
-  
-  const readableChars = (fullText.match(/[A-Za-z0-9]/g) || []).length;
-  if (readableChars < 20) {
-    return '';
-  }
-  
-  return fullText;
-}
-
-export async function extractTextFromPdfFile(file: File): Promise<string> {
-  const processingPromise = (async () => {
-    try {
-      const arrayBuffer = await file.arrayBuffer();
-      const bytes = new Uint8Array(arrayBuffer);
-      return await extractTextFromPdfBytesNative(bytes);
-    } catch {
-      return '';
-    }
-  })();
-
-  const timeoutPromise = new Promise<string>((resolve) => {
-    setTimeout(() => resolve(''), 3000);
-  });
-
-  return Promise.race([processingPromise, timeoutPromise]);
-}
-
-function detectDocumentType(normalized: string): 'CNH' | 'CRLV' | null {
-  const cnhKeywords = [
-    'CARTEIRA NACIONAL DE HABILITACAO',
-    'CNH',
-    'CATEGORIA',
-    'VALIDADE',
-    'PRIMEIRA HABILITACAO',
-    'REGISTRO'
-  ];
-  
-  const crlvKeywords = [
-    'CERTIFICADO DE REGISTRO E LICENCIAMENTO',
-    'CRLV',
-    'RENAVAM',
-    'PLACA',
-    'EXERCICIO',
-    'CHASSI'
-  ];
-  
-  let cnhScore = 0;
-  let crlvScore = 0;
-  
-  for (const kw of cnhKeywords) {
-    if (normalized.includes(kw)) cnhScore++;
-  }
-  
-  for (const kw of crlvKeywords) {
-    if (normalized.includes(kw)) crlvScore++;
-  }
-  
-  if (cnhScore > crlvScore && cnhScore > 0) return 'CNH';
-  if (crlvScore > cnhScore && crlvScore > 0) return 'CRLV';
-  return null;
-}
-
 function extractPlate(normalized: string): string | undefined {
   const mercosulMatch = normalized.match(/[A-Z]{3}[0-9][A-Z][0-9]{2}/);
   if (mercosulMatch) return mercosulMatch[0];
@@ -364,24 +73,6 @@ function extractYearPair(normalized: string): { fabricationYear?: number; modelY
     }
   }
   return {};
-}
-
-function extractSingleYear(normalized: string): number | undefined {
-  const patterns = [
-    /ANO\s*(?:MODELO|FABRICACAO)\s*:?\s*(19[9]\d|20[0-2]\d)/,
-    /(?:MODELO|FABRICACAO)\s*:?\s*(19[9]\d|20[0-2]\d)/,
-    /\b(19[9]\d|20[0-2]\d)\b/
-  ];
-  
-  for (const pattern of patterns) {
-    const match = normalized.match(pattern);
-    if (match) {
-      const year = parseInt(match[1], 10);
-      if (year >= 1990 && year <= 2030) return year;
-    }
-  }
-  
-  return undefined;
 }
 
 function extractFuelType(normalized: string): string | undefined {
@@ -588,6 +279,163 @@ function extractCnhData(normalized: string, rawText: string): ParsedCnhData {
     hasEar,
     rawSummary
   };
+}
+
+function detectDocumentType(normalized: string): 'CNH' | 'CRLV' | null {
+  const cnhKeywords = [
+    'CARTEIRA NACIONAL DE HABILITACAO',
+    'CNH',
+    'CATEGORIA',
+    'VALIDADE',
+    'PRIMEIRA HABILITACAO',
+    'REGISTRO'
+  ];
+  
+  const crlvKeywords = [
+    'CERTIFICADO DE REGISTRO E LICENCIAMENTO',
+    'CRLV',
+    'RENAVAM',
+    'PLACA',
+    'EXERCICIO',
+    'CHASSI'
+  ];
+  
+  let cnhScore = 0;
+  let crlvScore = 0;
+  
+  for (const kw of cnhKeywords) {
+    if (normalized.includes(kw)) cnhScore++;
+  }
+  
+  for (const kw of crlvKeywords) {
+    if (normalized.includes(kw)) crlvScore++;
+  }
+  
+  if (cnhScore > crlvScore && cnhScore > 0) return 'CNH';
+  if (crlvScore > cnhScore && crlvScore > 0) return 'CRLV';
+  return null;
+}
+
+async function extractTextFromPdfWithPdfJs(file: File): Promise<string> {
+  if (typeof window === 'undefined') return '';
+  
+  try {
+    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf');
+    
+    pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+    pdfjsLib.GlobalWorkerOptions.disableWorker = true;
+    
+    const arrayBuffer = await file.arrayBuffer();
+    const loadingTask = pdfjsLib.getDocument({
+      data: new Uint8Array(arrayBuffer),
+      disableWorker: true,
+      isEvalSupported: false,
+      useSystemFonts: true
+    });
+    
+    const pdf = await loadingTask.promise;
+    let fullText = '';
+    
+    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+      const page = await pdf.getPage(pageNum);
+      const textContent = await page.getTextContent();
+      
+      let lastY: number | null = null;
+      let lineText = '';
+      
+      for (const item of textContent.items) {
+        if ('str' in item && item.str) {
+          const y = item.transform[5];
+          
+          if (lastY !== null && Math.abs(y - lastY) > 4) {
+            fullText += lineText.trim() + '\n';
+            lineText = '';
+          }
+          
+          lineText += item.str + ' ';
+          lastY = y;
+        }
+      }
+      
+      if (lineText.trim()) {
+        fullText += lineText.trim() + '\n';
+      }
+    }
+    
+    return fullText.trim();
+  } catch {
+    return '';
+  }
+}
+
+async function extractQrCodeFromPdf(file: File): Promise<string> {
+  if (typeof document === 'undefined' || !('BarcodeDetector' in window)) return '';
+  
+  try {
+    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+    pdfjsLib.GlobalWorkerOptions.disableWorker = true;
+    
+    const arrayBuffer = await file.arrayBuffer();
+    const loadingTask = pdfjsLib.getDocument({
+      data: new Uint8Array(arrayBuffer),
+      disableWorker: true,
+      isEvalSupported: false,
+      useSystemFonts: true
+    });
+    
+    const pdf = await loadingTask.promise;
+    const page = await pdf.getPage(1);
+    
+    const viewport = page.getViewport({ scale: 2.0 });
+    const canvas = document.createElement('canvas');
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    const context = canvas.getContext('2d');
+    
+    if (!context) return '';
+    
+    await page.render({
+      canvasContext: context,
+      viewport: viewport
+    }).promise;
+    
+    const barcodeDetector = new (window as any).BarcodeDetector({ formats: ['qr_code'] });
+    const barcodes = await barcodeDetector.detect(canvas);
+    
+    if (barcodes.length > 0 && barcodes[0].rawValue) {
+      return barcodes[0].rawValue;
+    }
+    
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+export async function extractTextFromPdfFile(file: File): Promise<string> {
+  const processingPromise = (async () => {
+    try {
+      let text = await extractTextFromPdfWithPdfJs(file);
+      
+      if (text.length < 25) {
+        const qrText = await extractQrCodeFromPdf(file);
+        if (qrText) {
+          text += '\n' + qrText;
+        }
+      }
+      
+      return text;
+    } catch {
+      return '';
+    }
+  })();
+
+  const timeoutPromise = new Promise<string>((resolve) => {
+    setTimeout(() => resolve(''), 5000);
+  });
+
+  return Promise.race([processingPromise, timeoutPromise]);
 }
 
 export async function parseVehicleOrDriverDocumentFromFile(file: File): Promise<ParsedDocumentResult> {
