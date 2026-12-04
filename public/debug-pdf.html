@@ -16,38 +16,43 @@
   </style>
 </head>
 <body>
-  <h1>Inspetor de Texto Bruto PDF (Local / Offline)</h1>
+  <h1>Inspetor de Texto Bruto PDF (100% Local)</h1>
   <div class="box">
-    <p class="meta">Selecione um PDF (CRLV, CNH ou Resumo Fiscal Uber) para ver exatamente como o pdf.js extrai cada linha.</p>
+    <p class="meta">Selecione um PDF (CRLV, CNH ou Resumo Fiscal Uber) para ver os tokens e coordenadas X/Y.</p>
     <input type="file" id="pdfInput" accept="application/pdf" />
     <button onclick="copiarTexto()">Copiar Texto Extraido</button>
   </div>
   <div class="box">
-    <div id="status" class="meta">Aguardando arquivo...</div>
+    <div id="status" class="meta">Carregando motor PDF local...</div>
     <pre id="output"></pre>
   </div>
 
-  <script type="module">
-    import * as pdfjsLib from 'https://jsdelivr.net';
-    pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
+  <script src="/pdf.min.js"></script>
+  <script>
+    const status = document.getElementById('status');
+    const output = document.getElementById('output');
+
+    if (!window.pdfjsLib) {
+      status.textContent = 'ERRO: /pdf.min.js nao carregou.';
+    } else {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
+      status.textContent = 'Motor PDF pronto. Selecione um arquivo acima.';
+    }
 
     window.copiarTexto = () => {
-      const text = document.getElementById('output').textContent;
-      navigator.clipboard.writeText(text);
-      alert('Texto copiado para a area de transferencia!');
+      navigator.clipboard.writeText(output.textContent);
+      alert('Texto copiado!');
     };
 
     document.getElementById('pdfInput').addEventListener('change', async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      const status = document.getElementById('status');
-      const output = document.getElementById('output');
       status.textContent = 'Lendo: ' + file.name + '...';
       output.textContent = '';
 
       try {
         const buffer = await file.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+        const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
         let fullReport = `ARQUIVO: ${file.name} | PAGINAS: ${pdf.numPages}\n========================================\n`;
 
         for (let p = 1; p <= pdf.numPages; p++) {
