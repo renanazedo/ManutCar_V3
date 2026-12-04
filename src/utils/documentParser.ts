@@ -18,7 +18,7 @@ export interface ParsedCnhData {
   docType: 'CNH';
   validUntil?: string;
   category?: string;
-  hasEar: boolean;
+  hasEar: boolean | null;
   rawSummary: string;
 }
 
@@ -295,6 +295,13 @@ function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
   };
 }
 
+function isValidDate(day: number, month: number, year: number): boolean {
+  if (month < 1 || month > 12) return false;
+  if (day < 1 || day > 31) return false;
+  const date = new Date(year, month - 1, day);
+  return date.getDate() === day && date.getMonth() === month - 1 && date.getFullYear() === year;
+}
+
 function extractMrzValidity(rawText: string): string | undefined {
   const mrzMatch = rawText.match(/\d{6}[0-9X][MF<](\d{6})[0-9X]BRA/);
   if (mrzMatch) {
@@ -303,7 +310,7 @@ function extractMrzValidity(rawText: string): string | undefined {
     const month = parseInt(dateStr.slice(2, 4), 10);
     const day = parseInt(dateStr.slice(4, 6), 10);
     
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+    if (isValidDate(day, month, year)) {
       return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
     }
   }
@@ -320,7 +327,7 @@ function extractValidityFromOcrText(ocrText: string): string | undefined {
     const month = parseInt(match[2], 10);
     const year = parseInt(match[3], 10);
     
-    if (year >= 2020 && year <= 2035 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+    if (year >= 2020 && year <= 2035 && isValidDate(day, month, year)) {
       const date = new Date(year, month - 1, day);
       if (!isNaN(date.getTime())) {
         dates.push(date);
@@ -344,7 +351,7 @@ function extractValidityFromOcrText(ocrText: string): string | undefined {
 
 function extractCategoryFromOcrText(ocrText: string): string | undefined {
   const normalized = normalizeText(ocrText);
-  const validCategories = ['AB', 'AC', 'AD', 'AE', 'A', 'B', 'C', 'D', 'E'];
+  const validCategories = ['A', 'B', 'C', 'D', 'E', 'AB', 'AC', 'AD', 'AE'];
   
   const catPatterns = [
     /CAT\s*\.?\s*HAB\s*\.?\s*([ABDE]{1,2})/i,
@@ -385,19 +392,45 @@ function extractCategoryFromOcrText(ocrText: string): string | undefined {
   return undefined;
 }
 
-function extractEarFromOcrText(ocrText: string): boolean {
+function extractEarFromOcrText(ocrText: string): boolean | null {
   const normalized = normalizeText(ocrText);
   
-  if (/\bEAR\b/.test(normalized)) return true;
-  if (normalized.includes('ATIVIDADE REMUNERADA')) return true;
-  if (normalized.includes('EXERCE ATIVIDADE REMUNERADA')) return true;
-  if (normalized.includes('REMUNERADA') && normalized.includes('ATIVIDADE')) return true;
+  const positivePatterns = [
+    /\bEAR\b/,
+    /EXERCE ATIVIDADE REMUNERADA/,
+    /ATIVIDADE REMUNERADA/,
+    /REMUNERADA.*ATIVIDADE/,
+    /EAR.*SIM/,
+    /EAR.*ATIVO/,
+  ];
   
-  return false;
+  const negativePatterns = [
+    /EAR.*NAO/,
+    /EAR.*NEGATIVO/,
+    /SEM EAR/,
+    /NAO EXERCE ATIVIDADE REMUNERADA/,
+    /NAO POSSUI EAR/,
+  ];
+  
+  for (const pattern of positivePatterns) {
+    if (pattern.test(normalized)) return true;
+  }
+  
+  for (const pattern of negativePatterns) {
+    if (pattern.test(normalized)) return false;
+  }
+  
+  return null;
 }
 
 async function extractTextFromCnhImage(file: File): Promise<string> {
   if (typeof window === 'undefined') return '';
+  
+  let worker: any = null;
+  let canvas: HTMLCanvasElement | null = null;
+  let context: CanvasRenderingContext2D | null = null;
+  let pdf: any = null;
+  let page: any = null;
   
   try {
     const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf');
@@ -414,14 +447,14 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
       useSystemFonts: true
     });
     
-    const pdf = await loadingTask.promise;
-    const page = await pdf.getPage(1);
+    pdf = await loadingTask.promise;
+    page = await pdf.getPage(1);
     
     const viewport = page.getViewport({ scale: 2.5 });
-    const canvas = document.createElement('canvas');
+    canvas = document.createElement('canvas');
     canvas.width = viewport.width;
     canvas.height = viewport.height;
-    const context = canvas.getContext('2d');
+    context = canvas.getContext('2d');
     
     if (!context) return '';
     
@@ -447,39 +480,66 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
     const dataUrl = canvas.toDataURL('image/png');
     
     try {
-      // @ts-expect-error - optional dependency, may not be installed
       const { createWorker } = await import('tesseract.js');
-      const worker = await createWorker('por');
+      worker = await createWorker('por');
       const { data: { text } } = await worker.recognize(dataUrl);
-      await worker.terminate();
       return text;
     } catch {
       return '';
     }
   } catch {
     return '';
+  } finally {
+    if (worker) {
+      try {
+        await worker.terminate();
+      } catch {
+        // Ignore termination errors
+      }
+    }
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    if (page) {
+      try {
+        page.cleanup();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+    if (pdf) {
+      try {
+        pdf.destroy();
+      } catch {
+        // Ignore destroy errors
+      }
+    }
   }
 }
 
 function extractCnhData(normalized: string, rawText: string, file?: File): ParsedCnhData {
   let validUntil = extractMrzValidity(rawText);
   let category: string | undefined;
-  let hasEar = false;
+  let hasEar: boolean | null = null;
   
   const catMatch = normalized.match(/(?:CAT|CATEGORIA|CAT\. HAB\.)\s*:?\s*([ABDE]{1,2})/);
   if (catMatch) {
-    category = catMatch[1];
+    const validCategories = ['A', 'B', 'C', 'D', 'E', 'AB', 'AC', 'AD', 'AE'];
+    if (validCategories.includes(catMatch[1])) {
+      category = catMatch[1];
+    }
   }
   
-  hasEar = normalized.includes('EAR') || normalized.includes('EXERCE ATIVIDADE REMUNERADA');
+  hasEar = extractEarFromOcrText(rawText);
   
-  const needsOcr = !validUntil || !category;
+  const needsOcr = !validUntil || !category || hasEar === null;
   if (needsOcr && file) {
     // OCR will be handled in the async function
   }
   
   const catLabel = category ? `Cat. ${category}` : 'Categoria nao identificada';
-  const earLabel = hasEar ? 'EAR: Ativo' : 'Sem EAR (atencao para app)';
+  const earLabel = hasEar === true ? 'EAR: Ativo' : hasEar === false ? 'EAR: Inativo' : 'EAR: Desconhecido';
   const rawSummary = `CNH ${catLabel} | ${earLabel}`;
   
   return {
@@ -533,6 +593,8 @@ function detectDocumentType(normalized: string): 'CNH' | 'CRLV' | null {
 async function extractTextFromPdfWithPdfJs(file: File): Promise<string> {
   if (typeof window === 'undefined') return '';
   
+  let pdf: any = null;
+  
   try {
     const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf');
     
@@ -549,7 +611,7 @@ async function extractTextFromPdfWithPdfJs(file: File): Promise<string> {
       useSystemFonts: true
     });
     
-    const pdf = await loadingTask.promise;
+    pdf = await loadingTask.promise;
     let fullText = '';
     
     for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
@@ -576,16 +638,34 @@ async function extractTextFromPdfWithPdfJs(file: File): Promise<string> {
       if (lineText.trim()) {
         fullText += lineText.trim() + '\n';
       }
+      
+      try {
+        page.cleanup();
+      } catch {
+        // Ignore cleanup errors
+      }
     }
     
     return fullText.trim();
   } catch {
     return '';
+  } finally {
+    if (pdf) {
+      try {
+        pdf.destroy();
+      } catch {
+        // Ignore destroy errors
+      }
+    }
   }
 }
 
 async function extractQrCodeFromPdf(file: File): Promise<string> {
   if (typeof document === 'undefined' || !('BarcodeDetector' in window)) return '';
+  
+  let pdf: any = null;
+  let page: any = null;
+  let canvas: HTMLCanvasElement | null = null;
   
   try {
     const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf');
@@ -602,11 +682,11 @@ async function extractQrCodeFromPdf(file: File): Promise<string> {
       useSystemFonts: true
     });
     
-    const pdf = await loadingTask.promise;
-    const page = await pdf.getPage(1);
+    pdf = await loadingTask.promise;
+    page = await pdf.getPage(1);
     
     const viewport = page.getViewport({ scale: 2.0 });
-    const canvas = document.createElement('canvas');
+    canvas = document.createElement('canvas');
     canvas.width = viewport.width;
     canvas.height = viewport.height;
     const context = canvas.getContext('2d');
@@ -628,6 +708,25 @@ async function extractQrCodeFromPdf(file: File): Promise<string> {
     return '';
   } catch {
     return '';
+  } finally {
+    if (page) {
+      try {
+        page.cleanup();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+    if (pdf) {
+      try {
+        pdf.destroy();
+      } catch {
+        // Ignore destroy errors
+      }
+    }
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   }
 }
 
@@ -667,7 +766,7 @@ export async function parseVehicleOrDriverDocumentFromFile(file: File): Promise<
     if (docType === 'CNH') {
       let cnhData = extractCnhData(normalized, text, file);
       
-      if (!cnhData.validUntil || !cnhData.category) {
+      if (!cnhData.validUntil || !cnhData.category || cnhData.hasEar === null) {
         const ocrText = await extractTextFromCnhImage(file);
         if (ocrText) {
           if (!cnhData.validUntil) {
@@ -678,11 +777,13 @@ export async function parseVehicleOrDriverDocumentFromFile(file: File): Promise<
             const ocrCategory = extractCategoryFromOcrText(ocrText);
             if (ocrCategory) cnhData.category = ocrCategory;
           }
-          const ocrEar = extractEarFromOcrText(ocrText);
-          if (ocrEar) cnhData.hasEar = true;
+          if (cnhData.hasEar === null) {
+            const ocrEar = extractEarFromOcrText(ocrText);
+            if (ocrEar !== null) cnhData.hasEar = ocrEar;
+          }
           
           const catLabel = cnhData.category ? `Cat. ${cnhData.category}` : 'Categoria nao identificada';
-          const earLabel = cnhData.hasEar ? 'EAR: Ativo' : 'Sem EAR (atencao para app)';
+          const earLabel = cnhData.hasEar === true ? 'EAR: Ativo' : cnhData.hasEar === false ? 'EAR: Inativo' : 'EAR: Desconhecido';
           cnhData.rawSummary = `CNH ${catLabel} | ${earLabel}`;
         }
       }
