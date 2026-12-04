@@ -499,7 +499,8 @@ async function extractTextFromCnhImage(file: File): Promise<string> {
       worker = await createWorker('por', 1, {
         workerPath: '/tesseract/worker.min.js',
         corePath: '/tesseract',
-        langPath: '/tesseract'
+        langPath: '/tesseract',
+        gzip: false
       });
       const { data: { text } } = await worker.recognize(canvas);
       return text;
