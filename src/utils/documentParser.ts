@@ -126,19 +126,45 @@ function extractRenavam(normalized: string): string | undefined {
   return undefined;
 }
 
+function cleanLabelPrefix(text: string): string {
+  return text
+    .replace(/^(VERSAO|VERSÃO|MODELO|MARCA)\s+/i, '')
+    .replace(/\s+(VERSAO|VERSÃO|MODELO|MARCA)$/i, '')
+    .trim();
+}
+
+const RESERVED_HEADER_WORDS = new Set([
+  'MARCA', 'MODELO', 'VERSAO', 'VERSÃO', 'ESPECIE', 'ESPÉCIE', 'TIPO', 'COMBUSTIVEL', 'COMBUSTÍVEL'
+]);
+
+function isReservedHeaderWord(text: string): boolean {
+  const normalized = normalizeText(text);
+  return RESERVED_HEADER_WORDS.has(normalized);
+}
+
+function brandExistsInCatalog(brand: string): boolean {
+  const normalizedBrand = normalizeText(brand);
+  return VEHICLE_CATALOG.some(b => normalizeText(b.brand) === normalizedBrand);
+}
+
 function parseMarcaModelo(text: string): { brand?: string; model?: string } | null {
-  const marcaModeloMatch = text.match(/MARCA\s*\/\s*MODELO\s*:?\s*([A-Z0-9\s\/\-\.]+)/i);
+  const marcaModeloMatch = text.match(/MARCA\s*\/\s*MODELO(?:\s*\/\s*VERSAO)?\s*:?\s*([A-Z0-9\s\/\-\.]+)/i);
   if (marcaModeloMatch) {
     const value = marcaModeloMatch[1].trim();
     const parts = value.split('/').map(p => p.trim()).filter(p => p);
+    
     if (parts.length >= 2) {
-      const brand = parts[0].replace(/^\d+\s*/, '');
-      const model = parts.slice(1).join(' ').replace(/^\d+\s*/, '');
-      return { brand, model };
+      let brand = cleanLabelPrefix(parts[0]);
+      let model = parts.slice(1).join(' ').trim();
+      model = cleanLabelPrefix(model);
+      
+      if (brand && !isReservedHeaderWord(brand) && brandExistsInCatalog(brand)) {
+        return { brand, model };
+      }
     }
   }
 
-  const headerWords = ['MARCA', 'MODELO', 'VERSAO', 'ANTERIOR', 'UF', 'ESPECIE', 'TIPO', 'COMBUSTIVEL'];
+  const headerWords = ['MARCA', 'MODELO', 'VERSAO', 'VERSÃO', 'ANTERIOR', 'UF', 'ESPECIE', 'ESPÉCIE', 'TIPO', 'COMBUSTIVEL', 'COMBUSTÍVEL'];
   const standaloneRegex = /\b([A-Z]{2,})\s*\/\s*([A-Z0-9][A-Z0-9\s\-\.]{1,})\b/gi;
   let standaloneMatch;
   
