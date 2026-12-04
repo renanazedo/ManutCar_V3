@@ -396,6 +396,19 @@ export default function Vehicles() {
     }
   };
 
+  const mapFuelType = (crlvFuelType: string): 'Flex' | 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Elétrico' | null => {
+    const normalized = crlvFuelType.toLowerCase().trim();
+    
+    if (normalized.includes('flex')) return 'Flex';
+    if (normalized.includes('gasolina') && !normalized.includes('flex')) return 'Gasolina';
+    if (normalized.includes('etanol') || normalized.includes('álcool') || normalized.includes('alcool')) return 'Etanol';
+    if (normalized.includes('diesel')) return 'Diesel';
+    if (normalized.includes('gnv') || normalized.includes('gás natural') || normalized.includes('gas natural')) return 'GNV';
+    if (normalized.includes('elétric') || normalized.includes('eletric') || normalized.includes('ev') || normalized.includes('bateria')) return 'Elétrico';
+    
+    return null;
+  };
+
   const handleParsedResult = (result: ParsedDocumentResult) => {
     if (!result || result.docType !== 'CRLV') {
       Alert.alert(
@@ -444,6 +457,14 @@ export default function Vehicles() {
       } else {
         setCustomModel(crlv.model);
         setSelectedModel(null);
+      }
+    }
+
+    // Preencher tipo de combustível se disponível no CRLV
+    if (crlv.fuelType) {
+      const mappedFuelType = mapFuelType(crlv.fuelType);
+      if (mappedFuelType) {
+        setFuelType(mappedFuelType);
       }
     }
 

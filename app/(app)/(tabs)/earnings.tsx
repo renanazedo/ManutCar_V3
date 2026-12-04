@@ -892,194 +892,200 @@ export default function Earnings() {
       <Modal visible={showImportModal} animationType="slide" transparent={true} onRequestClose={closeImportModal}>
         <View className="flex-1 bg-black/50 justify-center items-center p-4">
           <View className="w-full max-w-md bg-white rounded-2xl p-6 shadow-xl max-h-[90vh]">
-            <View className="flex-row justify-between items-start mb-4">
-              <Text className="text-2xl font-bold text-slate-900">Importar Ganhos Uber / 99</Text>
-              <TouchableOpacity onPress={closeImportModal} className="p-2">
-                <Text className="text-2xl text-slate-500">×</Text>
-              </TouchableOpacity>
-            </View>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 100 }}
+              showsVerticalScrollIndicator={false}
+            >
+              <View className="flex-row justify-between items-start mb-4">
+                <Text className="text-2xl font-bold text-slate-900">Importar Ganhos Uber / 99</Text>
+                <TouchableOpacity onPress={closeImportModal} className="p-2">
+                  <Text className="text-2xl text-slate-500">×</Text>
+                </TouchableOpacity>
+              </View>
 
-            {/* Platform Selector for Import */}
-            <View className="mb-4">
-              <Text className="text-sm font-medium text-slate-700 mb-2">Plataforma de origem</Text>
-              <View className="flex-row gap-2">
-                {IMPORT_PLATFORMS.map((p) => (
-                  <TouchableOpacity
-                    key={p}
-                    onPress={() => setImportPlatform(p)}
-                    className={`flex-1 px-3 py-2 rounded-lg border-2 items-center justify-center ${
-                      importPlatform === p
-                        ? 'bg-primary border-primary'
-                        : 'border-slate-300 bg-white'
-                    }`}
-                  >
-                    <Text
-                      className={`font-semibold text-sm ${
-                        importPlatform === p ? 'text-white' : 'text-slate-800'
+              {/* Platform Selector for Import */}
+              <View className="mb-4">
+                <Text className="text-sm font-medium text-slate-700 mb-2">Plataforma de origem</Text>
+                <View className="flex-row gap-2">
+                  {IMPORT_PLATFORMS.map((p) => (
+                    <TouchableOpacity
+                      key={p}
+                      onPress={() => setImportPlatform(p)}
+                      className={`flex-1 px-3 py-2 rounded-lg border-2 items-center justify-center ${
+                        importPlatform === p
+                          ? 'bg-primary border-primary'
+                          : 'border-slate-300 bg-white'
                       }`}
                     >
-                      {p}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-
-            {/* File Input (Web only) */}
-            {Platform.OS === 'web' && (
-              <View className="mb-4">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".pdf,.csv"
-                  onChange={handleFileChange}
-                  style={{ display: 'none' }}
-                />
-                <TouchableOpacity
-                  onPress={triggerFileInput}
-                  className="w-full bg-slate-100 border-2 border-dashed border-slate-300 rounded-xl py-4 px-4 flex-row items-center justify-center gap-2"
-                  disabled={importLoading}
-                >
-                  <Ionicons name="document-outline" size={24} color="#64748B" />
-                  <Text className="text-slate-600 font-medium">Selecionar PDF (Resumo Fiscal Uber) ou CSV</Text>
-                </TouchableOpacity>
-                <Text className="text-xs text-slate-500 text-center mt-2">
-                  PDF: Resumo Fiscal Mensal Uber | CSV: Extrato Uber/99
-                </Text>
-              </View>
-            )}
-
-            {/* Text Input Area */}
-            <View className="mb-4">
-              <Text className="text-sm font-medium text-slate-700 mb-2">
-                Ou cole o resumo do app Uber Driver / 99 Motorista
-              </Text>
-              <TextInput
-                value={importText}
-                onChangeText={setImportText}
-                placeholder="Cole aqui o texto do resumo diário/semanal ou CSV..."
-                placeholderTextColor="#9CA3AF"
-                style={{ color: '#0F172A' }}
-                className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base"
-                multiline
-                numberOfLines={6}
-              />
-            </View>
-
-            {/* Analyze Button */}
-            <TouchableOpacity
-              onPress={parseImportText}
-              disabled={importLoading || !importText.trim()}
-              className="w-full bg-primary py-3 rounded-lg flex-row items-center justify-center gap-2 mb-4 disabled:opacity-50"
-            >
-              {importLoading ? (
-                <ActivityIndicator color="white" size="small" />
-              ) : (
-                <>
-                  <Ionicons name="search-outline" size={20} color="white" />
-                  <Text className="text-white font-semibold">Analisar</Text>
-                </>
-              )}
-            </TouchableOpacity>
-
-            {/* Error Message */}
-            {importError && (
-              <View className="mb-3 p-3 bg-red-50 border border-red-200 rounded-lg">
-                <Text className="text-sm text-red-700 text-center">{importError}</Text>
-              </View>
-            )}
-
-            {/* Preview List */}
-            {importPreview.length > 0 && (
-              <View className="mb-4 max-h-60 overflow-y-auto">
-                <View className="flex-row justify-between items-center mb-2">
-                  <Text className="font-semibold text-slate-800">Pré-visualização ({importPreview.length} itens)</Text>
-                  {importPreview.some(i => (i as any).isDuplicate) && (
-                    <View className="bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded-full">
-                      Possíveis duplicatas detectadas
-                    </View>
-                  )}
-                </View>
-                {importPreview.map((item, index) => (
-                  <View key={`${item.id}-${index}`} className="bg-slate-50 border border-slate-200 rounded-lg p-3 mb-2">
-                    <View className="flex-row justify-between items-start mb-2">
-                      <View className="flex-row items-center gap-2">
-                        <View
-                          className="w-7 h-7 rounded-lg flex-row items-center justify-center"
-                          style={{ backgroundColor: getPlatformColor(item.platform) }}
-                        >
-                          <Text className="text-xs font-bold" style={{ color: getPlatformTextColor(item.platform) }}>
-                            {item.platform === 'Uber' ? 'UB' : item.platform === '99' ? '99' : item.platform === 'InDrive' ? 'ID' : 'PR'}
-                          </Text>
-                        </View>
-                        <View>
-                          <Text className="font-semibold text-slate-900">{item.platform}</Text>
-                          <Text className="text-xs text-slate-500">{formatDateShort(item.date)}</Text>
-                        </View>
-                      </View>
-                      {(item as any).isDuplicate && (
-                        <View className="bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded-full">
-                          Duplicata
-                        </View>
-                      )}
-                    </View>
-
-                    <View className="flex-row items-center gap-4 mb-2">
-                      <View className="flex-1">
-                        <Text className="text-xs text-slate-500 mb-1">Valor (R$)</Text>
-                        <TextInput
-                          value={item.amount.toFixed(2).replace('.', ',')}
-                          onChangeText={(v) => updatePreviewItem(index, 'amount', v)}
-                          className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base font-medium text-right"
-                          keyboardType="decimal-pad"
-                        />
-                      </View>
-                      <View className="flex-1">
-                        <Text className="text-xs text-slate-500 mb-1">Km</Text>
-                        <TextInput
-                          value={item.kmDriven ? item.kmDriven.toString() : ''}
-                          onChangeText={(v) => updatePreviewItem(index, 'kmDriven', v)}
-                          className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base font-medium text-right"
-                          keyboardType="decimal-pad"
-                        />
-                      </View>
-                    </View>
-
-                    {item.notes && (
-                      <View className="mb-2">
-                        <Text className="text-xs text-slate-500 mb-1">Observação</Text>
-                        <Text className="text-sm text-slate-700">{item.notes}</Text>
-                      </View>
-                    )}
-
-                    <TouchableOpacity
-                      onPress={() => removePreviewItem(index)}
-                      className="text-red-600 text-sm font-medium"
-                    >
-                      Remover item
+                      <Text
+                        className={`font-semibold text-sm ${
+                          importPlatform === p ? 'text-white' : 'text-slate-800'
+                        }`}
+                      >
+                        {p}
+                      </Text>
                     </TouchableOpacity>
-                  </View>
-                ))}
+                  ))}
+                </View>
               </View>
-            )}
 
-            {/* Confirm Import Button */}
-            {importPreview.length > 0 && (
+              {/* File Input (Web only) */}
+              {Platform.OS === 'web' && (
+                <View className="mb-4">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".pdf,.csv"
+                    onChange={handleFileChange}
+                    style={{ display: 'none' }}
+                  />
+                  <TouchableOpacity
+                    onPress={triggerFileInput}
+                    className="w-full bg-slate-100 border-2 border-dashed border-slate-300 rounded-xl py-4 px-4 flex-row items-center justify-center gap-2"
+                    disabled={importLoading}
+                  >
+                    <Ionicons name="document-outline" size={24} color="#64748B" />
+                    <Text className="text-slate-600 font-medium">Selecionar PDF (Resumo Fiscal Uber) ou CSV</Text>
+                  </TouchableOpacity>
+                  <Text className="text-xs text-slate-500 text-center mt-2">
+                    PDF: Resumo Fiscal Mensal Uber | CSV: Extrato Uber/99
+                  </Text>
+                </View>
+              )}
+
+              {/* Text Input Area */}
+              <View className="mb-4">
+                <Text className="text-sm font-medium text-slate-700 mb-2">
+                  Ou cole o resumo do app Uber Driver / 99 Motorista
+                </Text>
+                <TextInput
+                  value={importText}
+                  onChangeText={setImportText}
+                  placeholder="Cole aqui o texto do resumo diário/semanal ou CSV..."
+                  placeholderTextColor="#9CA3AF"
+                  style={{ color: '#0F172A' }}
+                  className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base"
+                  multiline
+                  numberOfLines={6}
+                />
+              </View>
+
+              {/* Analyze Button */}
               <TouchableOpacity
-                onPress={confirmImport}
-                disabled={importLoading}
-                className="w-full bg-emerald-600 py-3 rounded-lg flex-row items-center justify-center gap-2 disabled:opacity-50"
+                onPress={parseImportText}
+                disabled={importLoading || !importText.trim()}
+                className="w-full bg-primary py-3 rounded-lg flex-row items-center justify-center gap-2 mb-4 disabled:opacity-50"
               >
                 {importLoading ? (
                   <ActivityIndicator color="white" size="small" />
                 ) : (
                   <>
-                    <Ionicons name="checkmark-circle-outline" size={20} color="white" />
-                    <Text className="text-white font-semibold">Confirmar Importação ({importPreview.filter(i => i.amount > 0).length} itens)</Text>
+                    <Ionicons name="search-outline" size={20} color="white" />
+                    <Text className="text-white font-semibold">Analisar</Text>
                   </>
                 )}
               </TouchableOpacity>
-            )}
+
+              {/* Error Message */}
+              {importError && (
+                <View className="mb-3 p-3 bg-red-50 border border-red-200 rounded-lg">
+                  <Text className="text-sm text-red-700 text-center">{importError}</Text>
+                </View>
+              )}
+
+              {/* Preview List */}
+              {importPreview.length > 0 && (
+                <View className="mb-4 max-h-60 overflow-y-auto">
+                  <View className="flex-row justify-between items-center mb-2">
+                    <Text className="font-semibold text-slate-800">Pré-visualização ({importPreview.length} itens)</Text>
+                    {importPreview.some(i => (i as any).isDuplicate) && (
+                      <View className="bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded-full">
+                        Possíveis duplicatas detectadas
+                      </View>
+                    )}
+                  </View>
+                  {importPreview.map((item, index) => (
+                    <View key={`${item.id}-${index}`} className="bg-slate-50 border border-slate-200 rounded-lg p-3 mb-2">
+                      <View className="flex-row justify-between items-start mb-2">
+                        <View className="flex-row items-center gap-2">
+                          <View
+                            className="w-7 h-7 rounded-lg flex-row items-center justify-center"
+                            style={{ backgroundColor: getPlatformColor(item.platform) }}
+                          >
+                            <Text className="text-xs font-bold" style={{ color: getPlatformTextColor(item.platform) }}>
+                              {item.platform === 'Uber' ? 'UB' : item.platform === '99' ? '99' : item.platform === 'InDrive' ? 'ID' : 'PR'}
+                            </Text>
+                          </View>
+                          <View>
+                            <Text className="font-semibold text-slate-900">{item.platform}</Text>
+                            <Text className="text-xs text-slate-500">{formatDateShort(item.date)}</Text>
+                          </View>
+                        </View>
+                        {(item as any).isDuplicate && (
+                          <View className="bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded-full">
+                            Duplicata
+                          </View>
+                        )}
+                      </View>
+
+                      <View className="flex-row items-center gap-4 mb-2">
+                        <View className="flex-1">
+                          <Text className="text-xs text-slate-500 mb-1">Valor (R$)</Text>
+                          <TextInput
+                            value={item.amount.toFixed(2).replace('.', ',')}
+                            onChangeText={(v) => updatePreviewItem(index, 'amount', v)}
+                            className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base font-medium text-right"
+                            keyboardType="decimal-pad"
+                          />
+                        </View>
+                        <View className="flex-1">
+                          <Text className="text-xs text-slate-500 mb-1">Km</Text>
+                          <TextInput
+                            value={item.kmDriven ? item.kmDriven.toString() : ''}
+                            onChangeText={(v) => updatePreviewItem(index, 'kmDriven', v)}
+                            className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base font-medium text-right"
+                            keyboardType="decimal-pad"
+                          />
+                        </View>
+                      </View>
+
+                      {item.notes && (
+                        <View className="mb-2">
+                          <Text className="text-xs text-slate-500 mb-1">Observação</Text>
+                          <Text className="text-sm text-slate-700">{item.notes}</Text>
+                        </View>
+                      )}
+
+                      <TouchableOpacity
+                        onPress={() => removePreviewItem(index)}
+                        className="text-red-600 text-sm font-medium"
+                      >
+                        Remover item
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {/* Confirm Import Button */}
+              {importPreview.length > 0 && (
+                <TouchableOpacity
+                  onPress={confirmImport}
+                  disabled={importLoading}
+                  className="w-full bg-emerald-600 py-3 rounded-lg flex-row items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {importLoading ? (
+                    <ActivityIndicator color="white" size="small" />
+                  ) : (
+                    <>
+                      <Ionicons name="checkmark-circle-outline" size={20} color="white" />
+                      <Text className="text-white font-semibold">Confirmar Importação ({importPreview.filter(i => i.amount > 0).length} itens)</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              )}
+            </ScrollView>
           </View>
         </View>
       </Modal>
