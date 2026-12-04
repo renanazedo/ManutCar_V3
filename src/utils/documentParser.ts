@@ -111,26 +111,37 @@ function extractStringsFromPdfContent(content: string): string[] {
   return strings;
 }
 
-async function decompressFlate(data: Uint8Array): Promise<Uint8Array | null> {
-  try {
-    const stream = new DecompressionStream('deflate');
-    const writer = stream.writable.getWriter();
-    writer.write(data);
-    writer.close();
-    const result = await new Response(stream.readable).arrayBuffer();
-    return new Uint8Array(result);
-  } catch {
+async function inflateSafe(bytes: Uint8Array): Promise<Uint8Array | null> {
+  const tryDecompress = async (format: 'deflate' | 'deflate-raw'): Promise<Uint8Array | null> => {
     try {
-      const stream = new DecompressionStream('deflate-raw');
+      const stream = new DecompressionStream(format);
       const writer = stream.writable.getWriter();
-      writer.write(data);
-      writer.close();
-      const result = await new Response(stream.readable).arrayBuffer();
-      return new Uint8Array(result);
+      await writer.write(bytes);
+      await writer.close();
+      const reader = stream.readable.getReader();
+      const chunks: Uint8Array[] = [];
+      let done = false;
+      while (!done) {
+        const { value, done: readerDone } = await reader.read();
+        done = readerDone;
+        if (value) chunks.push(value);
+      }
+      const totalLength = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+      const result = new Uint8Array(totalLength);
+      let offset = 0;
+      for (const chunk of chunks) {
+        result.set(chunk, offset);
+        offset += chunk.length;
+      }
+      return result;
     } catch {
       return null;
     }
-  }
+  };
+
+  const result = await tryDecompress('deflate');
+  if (result) return result;
+  return tryDecompress('deflate-raw');
 }
 
 function extractBfcharMap(content: string): Map<string, string> {
@@ -171,6 +182,15 @@ function applyBfcharMap(hex: string, map: Map<string, string>): string {
   return result;
 }
 
+function hasImageFilter(dictText: string): boolean {
+  const imageFilters = ['/DCTDecode', '/JPXDecode', '/CCITTFaxDecode', '/JBIG2Decode'];
+  return imageFilters.some(filter => dictText.includes(filter));
+}
+
+function hasFlateDecode(dictText: string): boolean {
+  return dictText.includes('/FlateDecode') || dictText.includes('/Fl');
+}
+
 async function extractTextFromPdfBytesNative(bytes: Uint8Array): Promise<string> {
   const content = new TextDecoder('latin1').decode(bytes);
   const allStrings: string[] = [];
@@ -182,16 +202,27 @@ async function extractTextFromPdfBytesNative(bytes: Uint8Array): Promise<string>
   
   while ((match = streamRegex.exec(content)) !== null) {
     const streamContent = match[1];
-    const streamBytes = new TextEncoder().encode(streamContent);
+    const streamStart = match.index;
+    const dictStart = Math.max(0, streamStart - 400);
+    const dictText = content.slice(dictStart, streamStart);
     
-    let decompressed: Uint8Array | null = null;
-    if (content.includes('/FlateDecode') || content.includes('/Fl')) {
-      decompressed = await decompressFlate(streamBytes);
+    if (hasImageFilter(dictText)) {
+      continue;
     }
     
-    const textContent = decompressed 
-      ? new TextDecoder('latin1').decode(decompressed)
-      : streamContent;
+    const streamBytes = new TextEncoder().encode(streamContent);
+    let textContent = '';
+    
+    if (hasFlateDecode(dictText)) {
+      const decompressed = await inflateSafe(streamBytes);
+      if (decompressed) {
+        textContent = new TextDecoder('latin1').decode(decompressed);
+      } else {
+        textContent = streamContent;
+      }
+    } else {
+      textContent = streamContent;
+    }
     
     const strings = extractStringsFromPdfContent(textContent);
     allStrings.push(...strings);
@@ -211,9 +242,13 @@ async function extractTextFromPdfBytesNative(bytes: Uint8Array): Promise<string>
 }
 
 export async function extractTextFromPdfFile(file: File): Promise<string> {
-  const arrayBuffer = await file.arrayBuffer();
-  const bytes = new Uint8Array(arrayBuffer);
-  return extractTextFromPdfBytesNative(bytes);
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(arrayBuffer);
+    return await extractTextFromPdfBytesNative(bytes);
+  } catch {
+    return '';
+  }
 }
 
 function detectDocumentType(normalized: string): 'CNH' | 'CRLV' | null {
@@ -518,21 +553,25 @@ function extractCnhData(normalized: string, rawText: string): ParsedCnhData {
 }
 
 export async function parseVehicleOrDriverDocumentFromFile(file: File): Promise<ParsedDocumentResult> {
-  const text = await extractTextFromPdfFile(file);
-  if (!text || text.trim().length < 20) return null;
-  
-  const normalized = normalizeText(text);
-  const docType = detectDocumentType(normalized);
-  
-  if (docType === 'CNH') {
-    return extractCnhData(normalized, text);
+  try {
+    const text = await extractTextFromPdfFile(file);
+    if (!text || text.trim().length < 20) return null;
+    
+    const normalized = normalizeText(text);
+    const docType = detectDocumentType(normalized);
+    
+    if (docType === 'CNH') {
+      return extractCnhData(normalized, text);
+    }
+    
+    if (docType === 'CRLV') {
+      return extractCrlvData(normalized, text);
+    }
+    
+    return null;
+  } catch {
+    return null;
   }
-  
-  if (docType === 'CRLV') {
-    return extractCrlvData(normalized, text);
-  }
-  
-  return null;
 }
 
 export function parseVehicleOrDriverDocument(rawText: string): ParsedDocumentResult {
