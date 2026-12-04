@@ -1,4 +1,0 @@
-fix: improve CRLV brand/model matching and CNH OCR extraction
-
-- CRLV: normalize text and match against vehicle catalog with exact then partial model matching (e.g. "SANDERO" in "SANDERO STEPWAY"); map ALCOOL/GASOLINA to Flex
-- CNH: render page 1 at scale 2.5 with high contrast B&W before OCR; extract validity from all DD/MM/YYYY dates (ignore pre-2020, pick latest/future); detect category near CAT/HAB or isolated line after validity; detect EAR via "EAR", "ATIVIDADE REMUNERADA", "REMUNERADA"
