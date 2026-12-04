@@ -210,7 +210,7 @@ async function extractTextFromPdfBytesNative(bytes: Uint8Array): Promise<string>
   return fullText;
 }
 
-async function extractTextFromPdfFile(file: File): Promise<string> {
+export async function extractTextFromPdfFile(file: File): Promise<string> {
   const arrayBuffer = await file.arrayBuffer();
   const bytes = new Uint8Array(arrayBuffer);
   return extractTextFromPdfBytesNative(bytes);
