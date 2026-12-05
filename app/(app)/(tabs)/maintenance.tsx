@@ -551,6 +551,19 @@ export default function Maintenance() {
         }
       }
 
+      const initialDueDate =
+        isDoc
+          ? toTimestamp(editingRecord.nextDueDate) > 0
+            ? formatTimestampToBrDate(editingRecord.nextDueDate)
+            : ''
+          : isSplitInstallmentRecord(editingRecord)
+            ? toTimestamp(editingRecord.nextDueDate) > 0
+              ? formatTimestampToBrDate(editingRecord.nextDueDate)
+              : toTimestamp(editingRecord.date) > 0
+                ? formatTimestampToBrDate(editingRecord.date)
+                : ''
+            : '';
+
       setFormData({
         serviceType: editingRecord.serviceType as ServiceType,
         description: isDoc ? '' : mechDescriptionStr,
@@ -558,9 +571,7 @@ export default function Maintenance() {
         totalAmount: (editingRecord.cost || 0).toFixed(2).replace('.', ','),
         nextDueOdometer: isDoc ? '' : (editingRecord.nextDueOdometer > 0 ? String(editingRecord.nextDueOdometer) : ''),
         workshopName: isDoc ? '' : (editingRecord.workshopName || ''),
-        dueDate: isDoc && editingRecord.nextDueDate && toTimestamp(editingRecord.nextDueDate) > 0
-          ? formatTimestampToBrDate(editingRecord.nextDueDate)
-          : '',
+        dueDate: initialDueDate,
         installment: installmentStr,
         insuranceNote: insuranceNoteStr,
       });
@@ -742,6 +753,24 @@ export default function Maintenance() {
         Alert.alert('Atenção', 'Valor total não pode ser negativo');
         return false;
       }
+      const mechInstallmentCount = !isEditingIndividualInstallment
+        ? parseInstallmentCount(formData.installment)
+        : 1;
+      if (mechInstallmentCount > 1 || isEditingIndividualInstallment) {
+        if (!formData.dueDate.trim()) {
+          Alert.alert(
+            'Atenção',
+            isEditingIndividualInstallment
+              ? 'Informe a data de vencimento da parcela (DD/MM/AAAA)'
+              : 'Informe a data do 1º vencimento da fatura (DD/MM/AAAA)'
+          );
+          return false;
+        }
+        if (parseBrDateToTimestamp(formData.dueDate) === 0) {
+          Alert.alert('Atenção', 'Data de vencimento inválida. Use DD/MM/AAAA');
+          return false;
+        }
+      }
     }
     return true;
   };
@@ -804,7 +833,7 @@ export default function Maintenance() {
       installmentCount > 1
         ? Math.round((totalAmount / installmentCount) * 100) / 100
         : totalAmount;
-    const dueDateTimestamp = isDoc ? parseBrDateToTimestamp(formData.dueDate) : 0;
+    const dueDateTimestamp = formData.dueDate.trim() ? parseBrDateToTimestamp(formData.dueDate) : 0;
 
     try {
       await database.write(async () => {
@@ -814,34 +843,30 @@ export default function Maintenance() {
           const workshop = isDoc ? '' : formData.workshopName.trim();
           const endOfTodayMs = getEndOfTodayTimestamp();
 
-          const baseDueDate = isDoc
-            ? dueDateTimestamp > 0
+          const baseDueDate =
+            dueDateTimestamp > 0
               ? new Date(dueDateTimestamp)
-              : toTimestamp(editingRecord.nextDueDate) > 0
+              : isDoc && toTimestamp(editingRecord.nextDueDate) > 0
                 ? new Date(toTimestamp(editingRecord.nextDueDate))
-                : new Date()
-            : toTimestamp(editingRecord.date) > 0
-              ? new Date(toTimestamp(editingRecord.date))
-              : new Date();
+                : toTimestamp(editingRecord.date) > 0
+                  ? new Date(toTimestamp(editingRecord.date))
+                  : new Date();
 
           const firstDueDate = addMonths(baseDueDate, 0);
-          const firstMainDate = isDoc
-            ? firstDueDate.getTime() > endOfTodayMs
+          const firstMainDate =
+            dueDateTimestamp > 0
               ? firstDueDate
-              : toTimestamp(editingRecord.date) > 0
-                ? new Date(toTimestamp(editingRecord.date))
-                : firstDueDate
-            : baseDueDate;
+              : firstDueDate.getTime() > endOfTodayMs
+                ? firstDueDate
+                : toTimestamp(editingRecord.date) > 0
+                  ? new Date(toTimestamp(editingRecord.date))
+                  : firstDueDate;
           const firstLabel =
             formData.serviceType === 'IPVA'
               ? `Cota 1/${installmentCount}`
               : `Parcela 1/${installmentCount}`;
           const firstDescription = baseDescription ? `${firstLabel} - ${baseDescription}` : firstLabel;
-          const firstNextDueDate = isDoc
-            ? firstDueDate
-            : nextDueOdometer > 0
-              ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
-              : firstDueDate;
+          const firstNextDueDate = firstDueDate;
 
           await editingRecord.update((record: MaintenanceRecord) => {
             record.date = firstMainDate;
@@ -857,7 +882,7 @@ export default function Maintenance() {
             }
           });
 
-          if (isDoc && firstDueDate.getFullYear() >= 2000) {
+          if (firstDueDate.getFullYear() >= 2000) {
             scheduleDocumentReminder({
               title: `Vencimento próximo: ${formData.serviceType}`,
               body: `${selectedVehicle.name} - ${firstDescription}`,
@@ -906,17 +931,31 @@ export default function Maintenance() {
             record.cost = totalAmount;
             record.workshopName = isDoc ? '' : formData.workshopName.trim();
             record.nextDueOdometer = nextDueOdometer;
-            record.nextDueDate = isDoc && dueDateTimestamp > 0 ? new Date(dueDateTimestamp) : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
-            if (isDoc && dueDateTimestamp > 0 && toTimestamp(editingRecord.date) > getEndOfTodayTimestamp()) {
-              record.date = new Date(dueDateTimestamp);
+            if (isDoc && dueDateTimestamp > 0) {
+              record.nextDueDate = new Date(dueDateTimestamp);
+              if (toTimestamp(editingRecord.date) > getEndOfTodayTimestamp()) {
+                record.date = new Date(dueDateTimestamp);
+              }
+            } else if (!isDoc && isEditingIndividualInstallment && dueDateTimestamp > 0) {
+              record.nextDueDate = new Date(dueDateTimestamp);
+              if (!isRecordPaid(editingRecord)) {
+                record.date = new Date(dueDateTimestamp);
+              }
+            } else {
+              record.nextDueDate =
+                nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0);
             }
             if ((editingRecord.notes || '').includes('[AUTO-DOC]')) {
               record.notes = (editingRecord.notes || '').replace(/\[AUTO-DOC\]\s*/g, '').trim();
             }
           });
 
-          // Agendar lembrete se for documento com data de vencimento válida
-          if (isDoc && editingRecord.nextDueDate && toTimestamp(editingRecord.nextDueDate) > 0) {
+          // Agendar lembrete se for documento ou parcela com data de vencimento válida
+          if (
+            (isDoc || isEditingIndividualInstallment) &&
+            editingRecord.nextDueDate &&
+            toTimestamp(editingRecord.nextDueDate) > 0
+          ) {
             const dueDate = new Date(toTimestamp(editingRecord.nextDueDate));
             if (dueDate.getFullYear() >= 2000) {
               scheduleDocumentReminder({
@@ -933,7 +972,7 @@ export default function Maintenance() {
           const launchDate = new Date();
           const endOfTodayMs = getEndOfTodayTimestamp();
 
-          const baseDueDate = isDoc && dueDateTimestamp > 0 ? new Date(dueDateTimestamp) : launchDate;
+          const baseDueDate = dueDateTimestamp > 0 ? new Date(dueDateTimestamp) : launchDate;
 
           for (let i = 1; i <= installmentCount; i++) {
             const installmentLabel = formData.serviceType === 'IPVA' ? `Cota ${i}/${installmentCount}` : `Parcela ${i}/${installmentCount}`;
@@ -941,14 +980,14 @@ export default function Maintenance() {
             const parcelDueDate = addMonths(baseDueDate, i - 1);
 
             const recordMainDate =
-              i === 1 && baseDueDate.getTime() <= endOfTodayMs ? launchDate : parcelDueDate;
+              dueDateTimestamp > 0
+                ? parcelDueDate
+                : i === 1 && baseDueDate.getTime() <= endOfTodayMs
+                  ? launchDate
+                  : parcelDueDate;
             const recordOdometer = !isDoc && i === 1 ? odometer : 0;
             const recordNextDueOdo = !isDoc && i === 1 ? nextDueOdometer : 0;
-            const recordNextDueDate = isDoc
-              ? parcelDueDate
-              : i === 1 && recordNextDueOdo > 0
-                ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
-                : parcelDueDate;
+            const recordNextDueDate = parcelDueDate;
 
             await maintenanceCollection.create((record: MaintenanceRecord) => {
               record.userId = user.id;
@@ -964,8 +1003,8 @@ export default function Maintenance() {
               record.notes = '';
             });
 
-            // Agendar lembrete para vencimentos futuros ou documentos
-            if ((isDoc || i > 1) && parcelDueDate.getFullYear() >= 2000) {
+            // Agendar lembrete para cada parcela/cota
+            if (parcelDueDate.getFullYear() >= 2000) {
               scheduleDocumentReminder({
                 title: `Vencimento próximo: ${formData.serviceType}`,
                 body: `${selectedVehicle.name} - ${description}`,
@@ -1010,6 +1049,9 @@ export default function Maintenance() {
         }
       });
 
+      if (installmentCount > 1 && dueDateTimestamp > getEndOfTodayTimestamp()) {
+        setShowFutureInstallments(true);
+      }
       clearForm();
       syncNow();
     } catch (error) {
@@ -1062,8 +1104,7 @@ export default function Maintenance() {
     const hasValidDueDate =
       (isDocRecord || isSplitRecord) &&
       Boolean(record.nextDueDate) &&
-      toTimestamp(record.nextDueDate) > 0 &&
-      !(record.nextDueOdometer > 0 && !isDocRecord);
+      toTimestamp(record.nextDueDate) > 0;
 
     return (
       <View
@@ -1538,6 +1579,31 @@ export default function Maintenance() {
                       </>
                     )}
                   </View>
+
+                  {(previewInstallmentCount > 1 || isEditingIndividualInstallment) && (
+                    <View className="mb-3">
+                      <Text className="text-sm font-medium text-textSecondary mb-1">
+                        {isEditingIndividualInstallment
+                          ? 'Data de Vencimento da Parcela *'
+                          : '1º Vencimento da Fatura (Cartão) *'}
+                      </Text>
+                      <TextInput
+                        value={formData.dueDate}
+                        onChangeText={(value) => handleInputChange('dueDate', value)}
+                        placeholder="DD/MM/AAAA (ex: dia de vencimento do cartão)"
+                        className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                        keyboardType="numeric"
+                        maxLength={10}
+                        placeholderTextColor="#64748B"
+                        style={{ color: '#0F172A' }}
+                      />
+                      {!isEditingIndividualInstallment && (
+                        <Text className="text-xs text-textSecondary mt-1">
+                          As demais parcelas serão lançadas no mesmo dia nos meses seguintes.
+                        </Text>
+                      )}
+                    </View>
+                  )}
 
                   <View className="mb-4">
                     <Text className="text-sm font-medium text-textSecondary mb-1">Próxima troca em Km (opcional)</Text>
