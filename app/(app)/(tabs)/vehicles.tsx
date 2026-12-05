@@ -10,7 +10,21 @@ import FuelRecord from '@/database/models/FuelRecord';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import DailyEarning from '@/database/models/DailyEarning';
 import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco, findVehicleModel } from '@/constants/vehicleCatalog';
-import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeDetalhadaBrasilApi, FipeLookupResult } from '../../../src/utils/vehicleTaxes';
+import {
+  calcularImpostosVeiculo,
+  getSavedFipe,
+  saveFipeOverride,
+  buscarFipeDetalhadaBrasilApi,
+  FipeLookupResult,
+  BrazilianUF,
+  BRAZILIAN_UFS,
+  DEFAULT_UF,
+  isValidBrazilianUF,
+  getSavedVehicleUfs,
+  saveVehicleUf,
+  getDefaultUserUf,
+  saveDefaultUserUf,
+} from '../../../src/utils/vehicleTaxes';
 import { extractTextFromPdfFile, parseVehicleOrDriverDocument, ParsedCrlvData, ParsedDocumentResult } from '@/src/utils/documentParser';
 import { useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
@@ -36,6 +50,10 @@ export default function Vehicles() {
   const [brand, setBrand] = useState('');
   const [model, setModel] = useState('');
   const [vehicleYear, setVehicleYear] = useState('');
+  const [defaultUf, setDefaultUf] = useState<BrazilianUF>(DEFAULT_UF);
+  const [vehicleUf, setVehicleUf] = useState<BrazilianUF>(DEFAULT_UF);
+  const [showUfPicker, setShowUfPicker] = useState(false);
+  const [vehicleUfs, setVehicleUfs] = useState<Record<string, BrazilianUF>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
 
@@ -210,6 +228,8 @@ export default function Vehicles() {
     setBrand('');
     setModel('');
     setVehicleYear('');
+    setVehicleUf(defaultUf);
+    setShowUfPicker(false);
     setSearchQuery('');
     setShowSearchResults(false);
     importSessionRef.current += 1;
@@ -233,6 +253,8 @@ export default function Vehicles() {
     setBrand(vehicle.brand || '');
     setModel(vehicle.model || '');
     setVehicleYear(String(vehicle.year || ''));
+    setVehicleUf(vehicleUfs[vehicle.id] || defaultUf);
+    setShowUfPicker(false);
     setShowForm(true);
     setShowSearchResults(false);
     setShowPasteInput(false);
@@ -353,6 +375,10 @@ export default function Vehicles() {
     // Auto-fill form fields
     if (crlv.plate) {
       setPlate(crlv.plate);
+    }
+    if (crlv.uf && isValidBrazilianUF(crlv.uf)) {
+      setVehicleUf(crlv.uf);
+      setShowUfPicker(false);
     }
     if (crlv.year) {
       setVehicleYear(String(crlv.year));
@@ -505,6 +531,7 @@ export default function Vehicles() {
           brand: finalBrand,
           year: year,
           fuelType: fuelType,
+          uf: vehicleUf,
         });
         
         const crlvDueDateStr = getNextDueDate(taxInfo.vencimentoCrlvEstimado);
@@ -583,6 +610,13 @@ export default function Vehicles() {
         }
       }
       
+      if (savedVehicle) {
+        await saveVehicleUf(savedVehicle.id, vehicleUf);
+        await saveDefaultUserUf(vehicleUf);
+        setDefaultUf(vehicleUf);
+        setVehicleUfs((prev) => ({ ...prev, [savedVehicle.id]: vehicleUf }));
+      }
+
       resetForm();
       setShowForm(false);
       void syncNow();
@@ -803,6 +837,7 @@ export default function Vehicles() {
       vehicle.year
     );
 
+    const vehicleUfResolved = vehicleUfs[vehicle.id] || defaultUf;
     const fipeInfo = getFipeDisplayInfo(vehicle);
     const fipeOverride = fipeInfo.value;
     const taxInfo = calcularImpostosVeiculo({
@@ -812,6 +847,7 @@ export default function Vehicles() {
       year: vehicle.year,
       fuelType: vehicle.fuelType,
       fipeOverride: fipeOverride ?? undefined,
+      uf: vehicleUfResolved,
     });
 
     const isBuscarLoading = buscarLoading[vehicle.id];
@@ -883,11 +919,15 @@ export default function Vehicles() {
             </View>
             <View className="flex-row justify-between items-center text-sm mt-1">
               <Text className="text-textSecondary">
-                {taxInfo.isentoIpva ? 'IPVA Est.:' : `IPVA Est. (${taxInfo.aliquotaPercentual}%):`}
+                {taxInfo.isentoIpva
+                  ? `IPVA Est. (${taxInfo.uf}):`
+                  : `IPVA Est. ${taxInfo.uf} (${taxInfo.aliquotaPercentual}%):`}
               </Text>
               <Text className="font-medium text-text">
                 {taxInfo.isentoIpva
-                  ? 'Isento (+15 anos)'
+                  ? taxInfo.motivoIsencao === 'combustivel'
+                    ? 'Isento (Combustível)'
+                    : `Isento (+${taxInfo.anosIsencaoIpva} anos)`
                   : `R$ ${formatCurrencyCompact(taxInfo.ipvaEstimado)} (3x R$ ${formatCurrencyCompact(taxInfo.ipvaParcela3x)})`}
               </Text>
             </View>
@@ -1165,6 +1205,40 @@ export default function Vehicles() {
           />
         </View>
 
+        <View className="space-y-2">
+          <Text className="text-sm text-textSecondary">Estado (UF — cálculo de IPVA)</Text>
+          <TouchableOpacity
+            onPress={() => setShowUfPicker((prev) => !prev)}
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 flex-row items-center justify-between"
+          >
+            <Text className="text-slate-900 font-medium">UF: {vehicleUf}</Text>
+            <Ionicons name={showUfPicker ? 'chevron-up' : 'chevron-down'} size={18} color="#64748B" />
+          </TouchableOpacity>
+          {showUfPicker && (
+            <View className="flex-row flex-wrap gap-1.5 pt-1">
+              {BRAZILIAN_UFS.map((uf) => {
+                const isSelected = vehicleUf === uf;
+                return (
+                  <TouchableOpacity
+                    key={uf}
+                    onPress={() => {
+                      setVehicleUf(uf);
+                      setShowUfPicker(false);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg border ${
+                      isSelected ? 'bg-primary border-primary' : 'bg-white border-slate-300'
+                    }`}
+                  >
+                    <Text className={isSelected ? 'text-white font-semibold text-xs' : 'text-slate-800 text-xs'}>
+                      {uf}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+        </View>
+
         <View>
           <Text className="text-sm text-textSecondary mb-2">Combustível</Text>
           <View className="flex-row flex-wrap gap-2">
@@ -1306,6 +1380,21 @@ export default function Vehicles() {
       </View>
     </Modal>
   );
+
+  useEffect(() => {
+    getDefaultUserUf().then((uf) => {
+      setDefaultUf(uf);
+      setVehicleUf((prev) => (prev === DEFAULT_UF ? uf : prev));
+    });
+  }, []);
+
+  useEffect(() => {
+    if (vehicles.length === 0) {
+      setVehicleUfs({});
+      return;
+    }
+    getSavedVehicleUfs(vehicles.map((v) => v.id)).then(setVehicleUfs);
+  }, [vehicles]);
 
   useEffect(() => {
     if (!user?.id) {

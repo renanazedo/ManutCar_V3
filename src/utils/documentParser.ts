@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 export interface ParsedCrlvData {
   docType: 'CRLV';
   plate?: string;
+  uf?: string;
   brand?: string;
   model?: string;
   rawModel?: string;
@@ -557,8 +558,43 @@ function estimateDueDate(plate: string, exerciseYear: number): string | undefine
   return `${String(lastDay).padStart(2, '0')}/${String(month + 1).padStart(2, '0')}/${exerciseYear}`;
 }
 
+const VALID_UFS = new Set([
+  'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO',
+  'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR',
+  'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO',
+]);
+
+function extractUfFromCrlv(rawText: string, normalized: string): string | undefined {
+  const sources = [normalized, normalizeTextPreserveLines(rawText)];
+
+  for (const source of sources) {
+    const detranMatch = source.match(/DETRAN[^A-Z0-9\n]{1,3}([A-Z]{2})\b/);
+    if (detranMatch && VALID_UFS.has(detranMatch[1])) {
+      return detranMatch[1];
+    }
+
+    const plateUfMatch = source.match(/\b[A-Z]{3}[0-9][A-Z0-9][0-9]{2}\s*\/\s*([A-Z]{2})\b/);
+    if (plateUfMatch && VALID_UFS.has(plateUfMatch[1])) {
+      return plateUfMatch[1];
+    }
+
+    const localDateMatch = source.match(/\b([A-Z]{2})\s+\d{2}\/\d{2}\/\d{4}\b/);
+    if (localDateMatch && VALID_UFS.has(localDateMatch[1])) {
+      return localDateMatch[1];
+    }
+
+    const labelUfMatch = source.match(/\bUF\s*:?\s*([A-Z]{2})\b/);
+    if (labelUfMatch && VALID_UFS.has(labelUfMatch[1])) {
+      return labelUfMatch[1];
+    }
+  }
+
+  return undefined;
+}
+
 function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
   const plate = extractCurrentPlate(normalized);
+  const uf = extractUfFromCrlv(rawText, normalized);
   const exerciseYear = extractExerciseYear(normalized) ?? new Date().getFullYear();
   const yearPair = extractYearPair(normalized);
   const renavam = extractRenavam(normalized);
@@ -604,6 +640,7 @@ function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
   
   const parts: string[] = [];
   if (plate) parts.push(`Placa ${plate}`);
+  if (uf) parts.push(`UF ${uf}`);
   if (renavam) parts.push(`Renavam ${renavam}`);
   parts.push(`Exercicio ${exerciseYear}`);
   const rawSummary = parts.join(' | ');
@@ -611,6 +648,7 @@ function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
   return {
     docType: 'CRLV',
     plate,
+    uf,
     brand,
     model,
     rawModel,

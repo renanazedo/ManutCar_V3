@@ -1,6 +1,59 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizeBrandAlias } from './documentParser';
 
+export const BRAZILIAN_UFS = [
+  'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO',
+  'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR',
+  'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO',
+] as const;
+
+export type BrazilianUF = (typeof BRAZILIAN_UFS)[number];
+
+export const DEFAULT_UF: BrazilianUF = 'SP';
+
+export function isValidBrazilianUF(value?: string | null): value is BrazilianUF {
+  if (!value) return false;
+  return (BRAZILIAN_UFS as readonly string[]).includes(value.toUpperCase());
+}
+
+export interface UfIpvaRule {
+  aliquotaPadrao: number;
+  aliquotaGnv?: number;
+  aliquotaEtanol?: number;
+  aliquotaEletrico?: number;
+  anosIsencao: number | null;
+}
+
+export const UF_IPVA_RULES: Record<BrazilianUF, UfIpvaRule> = {
+  AC: { aliquotaPadrao: 2, aliquotaEletrico: 0, anosIsencao: 20 },
+  AL: { aliquotaPadrao: 3, aliquotaGnv: 1.5, anosIsencao: 20 },
+  AM: { aliquotaPadrao: 3, anosIsencao: 15 },
+  AP: { aliquotaPadrao: 3, anosIsencao: 15 },
+  BA: { aliquotaPadrao: 2.5, aliquotaEletrico: 0, anosIsencao: 15 },
+  CE: { aliquotaPadrao: 3.5, aliquotaEletrico: 1, anosIsencao: 15 },
+  DF: { aliquotaPadrao: 3.5, aliquotaEletrico: 0, anosIsencao: 15 },
+  ES: { aliquotaPadrao: 2, anosIsencao: 15 },
+  GO: { aliquotaPadrao: 3.75, anosIsencao: 10 },
+  MA: { aliquotaPadrao: 2.5, anosIsencao: 15 },
+  MG: { aliquotaPadrao: 4, anosIsencao: null },
+  MS: { aliquotaPadrao: 3.5, aliquotaGnv: 0, anosIsencao: 20 },
+  MT: { aliquotaPadrao: 3, anosIsencao: 18 },
+  PA: { aliquotaPadrao: 2.5, anosIsencao: 15 },
+  PB: { aliquotaPadrao: 2.5, anosIsencao: 15 },
+  PE: { aliquotaPadrao: 2.4, aliquotaEletrico: 0, anosIsencao: null },
+  PI: { aliquotaPadrao: 2.5, anosIsencao: 15 },
+  PR: { aliquotaPadrao: 3.5, aliquotaGnv: 1, aliquotaEletrico: 0, anosIsencao: 20 },
+  RJ: { aliquotaPadrao: 4, aliquotaGnv: 1.5, aliquotaEletrico: 0.5, anosIsencao: 15 },
+  RN: { aliquotaPadrao: 3, anosIsencao: 10 },
+  RO: { aliquotaPadrao: 3, anosIsencao: 15 },
+  RR: { aliquotaPadrao: 3, anosIsencao: 10 },
+  RS: { aliquotaPadrao: 3, aliquotaEletrico: 0, anosIsencao: 20 },
+  SC: { aliquotaPadrao: 2, anosIsencao: 30 },
+  SE: { aliquotaPadrao: 2.5, anosIsencao: 15 },
+  SP: { aliquotaPadrao: 4, aliquotaGnv: 3, aliquotaEtanol: 3, aliquotaEletrico: 4, anosIsencao: 20 },
+  TO: { aliquotaPadrao: 2, anosIsencao: 15 },
+};
+
 export interface VehicleTaxParams {
   plate?: string;
   model?: string;
@@ -9,6 +62,7 @@ export interface VehicleTaxParams {
   fuelType?: string;
   vehicleId?: string;
   fipeOverride?: number;
+  uf?: BrazilianUF;
 }
 
 export interface VehicleTaxResult {
@@ -17,6 +71,9 @@ export interface VehicleTaxResult {
   ipvaParcela3x: number;
   aliquotaPercentual: number;
   isentoIpva: boolean;
+  motivoIsencao?: 'idade' | 'combustivel' | null;
+  uf: BrazilianUF;
+  anosIsencaoIpva: number | null;
   finalPlaca: string;
   vencimentoIpvaEstimado: string;
   vencimentoCrlvEstimado: string;
@@ -24,6 +81,8 @@ export interface VehicleTaxResult {
 }
 
 const STORAGE_PREFIX = '@manutcar:fipe_override:';
+const UF_STORAGE_PREFIX = '@manutcar:vehicle_uf:';
+const DEFAULT_UF_KEY = '@manutcar:default_uf';
 
 function extractFinalPlaca(plate?: string): string {
   if (!plate) return '0';
@@ -54,12 +113,23 @@ function getVencimentoCrlv(finalPlaca: string): string {
   return '31/07';
 }
 
-function getAliquotaByFuelType(fuelType?: string): number {
-  if (!fuelType) return 4;
-  const fuel = fuelType.toLowerCase();
-  if (fuel.includes('gnv') || fuel.includes('gas')) return 1.5;
-  if (fuel.includes('eletric')) return 0.5;
-  return 4;
+function getAliquotaByUfAndFuel(rule: UfIpvaRule, fuelType?: string): number {
+  if (!fuelType) return rule.aliquotaPadrao;
+  const fuel = fuelType
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (fuel.includes('gnv') || fuel.includes('gas natural') || fuel === 'gas') {
+    return rule.aliquotaGnv ?? rule.aliquotaPadrao;
+  }
+  if (fuel.includes('eletric')) {
+    return rule.aliquotaEletrico ?? rule.aliquotaPadrao;
+  }
+  if ((fuel.includes('etanol') || fuel.includes('alcool')) && !fuel.includes('flex')) {
+    return rule.aliquotaEtanol ?? rule.aliquotaPadrao;
+  }
+  return rule.aliquotaPadrao;
 }
 
 function roundToNearestHundred(value: number): number {
@@ -136,6 +206,8 @@ function calculateFipeEstimada(model?: string, brand?: string, year?: number): n
 
 export function calcularImpostosVeiculo(params: VehicleTaxParams): VehicleTaxResult {
   const { plate, model, brand, year, fuelType, fipeOverride } = params;
+  const uf: BrazilianUF = isValidBrazilianUF(params.uf) ? (params.uf.toUpperCase() as BrazilianUF) : DEFAULT_UF;
+  const rule = UF_IPVA_RULES[uf];
 
   const finalPlaca = extractFinalPlaca(plate);
   const vencimentoIpvaEstimado = getVencimentoIpva(finalPlaca);
@@ -157,19 +229,24 @@ export function calcularImpostosVeiculo(params: VehicleTaxParams): VehicleTaxRes
   }
 
   let isentoIpva = false;
+  let motivoIsencao: 'idade' | 'combustivel' | null = null;
   let aliquotaPercentual = 0;
   let ipvaEstimado = 0;
   let ipvaParcela3x = 0;
 
-  if (idadeVeiculo >= 15) {
+  if (rule.anosIsencao !== null && idadeVeiculo >= rule.anosIsencao) {
     isentoIpva = true;
-    aliquotaPercentual = 0;
-    ipvaEstimado = 0;
-    ipvaParcela3x = 0;
+    motivoIsencao = 'idade';
   } else {
-    aliquotaPercentual = getAliquotaByFuelType(fuelType);
-    ipvaEstimado = Math.round((fipeEstimada * (aliquotaPercentual / 100)) * 100) / 100;
-    ipvaParcela3x = Math.round((ipvaEstimado / 3) * 100) / 100;
+    aliquotaPercentual = getAliquotaByUfAndFuel(rule, fuelType);
+    if (aliquotaPercentual <= 0) {
+      isentoIpva = true;
+      motivoIsencao = 'combustivel';
+      aliquotaPercentual = 0;
+    } else {
+      ipvaEstimado = Math.round((fipeEstimada * (aliquotaPercentual / 100)) * 100) / 100;
+      ipvaParcela3x = Math.round((ipvaEstimado / 3) * 100) / 100;
+    }
   }
 
   return {
@@ -178,11 +255,65 @@ export function calcularImpostosVeiculo(params: VehicleTaxParams): VehicleTaxRes
     ipvaParcela3x,
     aliquotaPercentual,
     isentoIpva,
+    motivoIsencao,
+    uf,
+    anosIsencaoIpva: rule.anosIsencao,
     finalPlaca,
     vencimentoIpvaEstimado,
     vencimentoCrlvEstimado,
     fipeFonte,
   };
+}
+
+export async function getSavedVehicleUf(vehicleId: string): Promise<BrazilianUF | null> {
+  try {
+    const value = await AsyncStorage.getItem(`${UF_STORAGE_PREFIX}${vehicleId}`);
+    return isValidBrazilianUF(value) ? (value.toUpperCase() as BrazilianUF) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveVehicleUf(vehicleId: string, uf: BrazilianUF): Promise<void> {
+  try {
+    await AsyncStorage.setItem(`${UF_STORAGE_PREFIX}${vehicleId}`, uf);
+  } catch {
+    // Silenciosamente ignora erros de storage
+  }
+}
+
+export async function getSavedVehicleUfs(vehicleIds: string[]): Promise<Record<string, BrazilianUF>> {
+  const result: Record<string, BrazilianUF> = {};
+  if (vehicleIds.length === 0) return result;
+  try {
+    const pairs = await AsyncStorage.multiGet(vehicleIds.map((id) => `${UF_STORAGE_PREFIX}${id}`));
+    for (let i = 0; i < pairs.length; i++) {
+      const value = pairs[i][1];
+      if (isValidBrazilianUF(value)) {
+        result[vehicleIds[i]] = value.toUpperCase() as BrazilianUF;
+      }
+    }
+  } catch {
+    // Silenciosamente ignora erros de storage
+  }
+  return result;
+}
+
+export async function getDefaultUserUf(): Promise<BrazilianUF> {
+  try {
+    const value = await AsyncStorage.getItem(DEFAULT_UF_KEY);
+    return isValidBrazilianUF(value) ? (value.toUpperCase() as BrazilianUF) : DEFAULT_UF;
+  } catch {
+    return DEFAULT_UF;
+  }
+}
+
+export async function saveDefaultUserUf(uf: BrazilianUF): Promise<void> {
+  try {
+    await AsyncStorage.setItem(DEFAULT_UF_KEY, uf);
+  } catch {
+    // Silenciosamente ignora erros de storage
+  }
 }
 
 export async function getSavedFipe(vehicleId: string): Promise<number | null> {
