@@ -244,6 +244,7 @@ export default function Maintenance() {
   const [editingRecord, setEditingRecord] = useState<MaintenanceRecord | null>(null);
   const [showFutureInstallments, setShowFutureInstallments] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const [cascadeDueDate, setCascadeDueDate] = useState(true);
   const [recordToDelete, setRecordToDelete] = useState<MaintenanceRecord | null>(null);
   const [formData, setFormData] = useState({
     serviceType: 'Óleo' as ServiceType,
@@ -381,6 +382,24 @@ export default function Maintenance() {
     if (!recordToDelete) return [];
     return findInstallmentGroup(maintenanceRecords, recordToDelete);
   }, [recordToDelete, maintenanceRecords]);
+
+  const subsequentUnpaidInstallments = useMemo(() => {
+    if (!editingRecord) return [];
+    const currentInfo = parseSplitInstallmentInfo(editingRecord);
+    if (!currentInfo) return [];
+
+    const matches: Array<{ record: MaintenanceRecord; info: SplitInstallmentInfo }> = [];
+    for (const r of maintenanceRecords) {
+      if (r.id === editingRecord.id) continue;
+      if (isRecordPaid(r)) continue;
+      const info = parseSplitInstallmentInfo(r);
+      if (!info || info.groupKey !== currentInfo.groupKey) continue;
+      if (info.index > currentInfo.index) {
+        matches.push({ record: r, info });
+      }
+    }
+    return matches.sort((a, b) => a.info.index - b.info.index);
+  }, [editingRecord, maintenanceRecords]);
 
   useEffect(() => {
     if (!user) return;
@@ -575,6 +594,7 @@ export default function Maintenance() {
         installment: installmentStr,
         insuranceNote: insuranceNoteStr,
       });
+      setCascadeDueDate(true);
       setShowForm(true);
       scrollRef.current?.scrollTo({ y: 0, animated: true });
     }
@@ -714,6 +734,7 @@ export default function Maintenance() {
     });
     setShowForm(false);
     setEditingRecord(null);
+    setCascadeDueDate(true);
     presetAppliedRef.current = '';
   };
 
@@ -933,7 +954,10 @@ export default function Maintenance() {
             record.nextDueOdometer = nextDueOdometer;
             if (isDoc && dueDateTimestamp > 0) {
               record.nextDueDate = new Date(dueDateTimestamp);
-              if (toTimestamp(editingRecord.date) > getEndOfTodayTimestamp()) {
+              if (
+                !isRecordPaid(editingRecord) &&
+                (isEditingIndividualInstallment || toTimestamp(editingRecord.date) > getEndOfTodayTimestamp())
+              ) {
                 record.date = new Date(dueDateTimestamp);
               }
             } else if (!isDoc && isEditingIndividualInstallment && dueDateTimestamp > 0) {
@@ -963,6 +987,33 @@ export default function Maintenance() {
                 body: `${selectedVehicle.name} - ${editingRecord.description || editingRecord.serviceType}`,
                 dueDate,
               });
+            }
+          }
+
+          if (
+            isEditingIndividualInstallment &&
+            cascadeDueDate &&
+            dueDateTimestamp > 0 &&
+            subsequentUnpaidInstallments.length > 0
+          ) {
+            const currentInfo = parseSplitInstallmentInfo(editingRecord);
+            if (currentInfo) {
+              const baseNewDueDate = new Date(dueDateTimestamp);
+              for (const item of subsequentUnpaidInstallments) {
+                const monthOffset = item.info.index - currentInfo.index;
+                const nextParcelDate = addMonths(baseNewDueDate, monthOffset);
+                await item.record.update((r: MaintenanceRecord) => {
+                  r.nextDueDate = nextParcelDate;
+                  r.date = nextParcelDate;
+                });
+                if (nextParcelDate.getFullYear() >= 2000) {
+                  scheduleDocumentReminder({
+                    title: `Vencimento próximo: ${item.record.serviceType}`,
+                    body: `${selectedVehicle.name} - ${item.record.description || item.record.serviceType}`,
+                    dueDate: nextParcelDate,
+                  });
+                }
+              }
             }
           }
         } else if (canSplit && installmentCount > 1) {
@@ -1231,6 +1282,57 @@ export default function Maintenance() {
     );
   };
 
+  const renderCascadeDueDateToggle = () => {
+    if (!isEditingIndividualInstallment || subsequentUnpaidInstallments.length === 0) {
+      return null;
+    }
+
+    const count = subsequentUnpaidInstallments.length;
+    const isIpva = formData.serviceType === 'IPVA';
+    const unitLabel = isIpva ? (count === 1 ? 'cota' : 'cotas') : (count === 1 ? 'parcela' : 'parcelas');
+    const currentInfo = editingRecord ? parseSplitInstallmentInfo(editingRecord) : null;
+    const lastItem = subsequentUnpaidInstallments[subsequentUnpaidInstallments.length - 1];
+    const parsedTs = parseBrDateToTimestamp(formData.dueDate);
+    const previewLastDate =
+      cascadeDueDate && parsedTs > 0 && currentInfo
+        ? addMonths(new Date(parsedTs), lastItem.info.index - currentInfo.index)
+        : null;
+
+    return (
+      <TouchableOpacity
+        onPress={() => setCascadeDueDate((prev) => !prev)}
+        activeOpacity={0.7}
+        className={`mt-2 p-2.5 rounded-lg border flex-row items-start gap-2 ${
+          cascadeDueDate
+            ? 'bg-emerald-50 border-emerald-300'
+            : 'bg-white border-slate-300'
+        }`}
+      >
+        <Ionicons
+          name={cascadeDueDate ? 'checkbox' : 'square-outline'}
+          size={20}
+          color={cascadeDueDate ? '#059669' : '#64748B'}
+        />
+        <View className="flex-1">
+          <Text className="text-xs font-semibold text-slate-900">
+            Reajustar também {count === 1 ? 'a próxima' : `as próximas ${count}`} {unitLabel} em aberto
+          </Text>
+          {cascadeDueDate && previewLastDate ? (
+            <Text className="text-xs text-emerald-800 mt-0.5">
+              {count === 1
+                ? `${isIpva ? 'Cota' : 'Parcela'} ${lastItem.info.index}/${lastItem.info.total} irá para ${formatDate(previewLastDate)}`
+                : `Vencimentos mensais reajustados até ${formatDate(previewLastDate)} (${lastItem.info.index}/${lastItem.info.total})`}
+            </Text>
+          ) : (
+            <Text className="text-xs text-slate-600 mt-0.5">
+              Parcelas já quitadas não serão alteradas.
+            </Text>
+          )}
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
   const handleCancelEdit = () => {
     clearForm();
   };
@@ -1392,6 +1494,7 @@ export default function Maintenance() {
                       placeholderTextColor="#64748B"
                       style={{ color: '#0F172A' }}
                     />
+                    {renderCascadeDueDateToggle()}
                   </View>
 
                   {isInstallmentCategory && (
@@ -1404,7 +1507,9 @@ export default function Maintenance() {
                               Editando {formData.serviceType === 'IPVA' ? 'Cota' : 'Parcela'} {formData.installment}
                             </Text>
                             <Text className="text-xs text-blue-700 mt-0.5">
-                              Alterações nesta tela atualizam apenas esta {formData.serviceType === 'IPVA' ? 'cota' : 'parcela'}.
+                              {cascadeDueDate && subsequentUnpaidInstallments.length > 0
+                                ? `Valor e observação alteram apenas esta ${formData.serviceType === 'IPVA' ? 'cota' : 'parcela'}; o vencimento reajustará as próximas em aberto.`
+                                : `Alterações nesta tela atualizam apenas esta ${formData.serviceType === 'IPVA' ? 'cota' : 'parcela'}.`}
                             </Text>
                           </View>
                         ) : (
@@ -1556,7 +1661,9 @@ export default function Maintenance() {
                           Editando Parcela {formData.installment}
                         </Text>
                         <Text className="text-xs text-blue-700 mt-0.5">
-                          Alterações nesta tela atualizam apenas esta parcela.
+                          {cascadeDueDate && subsequentUnpaidInstallments.length > 0
+                            ? 'Valor e observação alteram apenas esta parcela; o vencimento reajustará as próximas em aberto.'
+                            : 'Alterações nesta tela atualizam apenas esta parcela.'}
                         </Text>
                       </View>
                     ) : (
@@ -1597,6 +1704,7 @@ export default function Maintenance() {
                         placeholderTextColor="#64748B"
                         style={{ color: '#0F172A' }}
                       />
+                      {renderCascadeDueDateToggle()}
                       {!isEditingIndividualInstallment && (
                         <Text className="text-xs text-textSecondary mt-1">
                           As demais parcelas serão lançadas no mesmo dia nos meses seguintes.
