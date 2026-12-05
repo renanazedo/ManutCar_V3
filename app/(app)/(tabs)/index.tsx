@@ -40,7 +40,7 @@ const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
 const FUEL_TYPES_GNV = ['GNV'];
 const FUEL_TYPES_ELECTRIC = ['Elétrico'];
 
-const CRITICAL_DOCUMENT_TYPES = ['Seguro', 'IPVA', 'CRLV', 'CRLV / Licenciamento', 'Vistoria GNV', 'Licenciamento', 'DPVAT'];
+const CRITICAL_DOCUMENT_TYPES = ['Seguro', 'IPVA', 'CRLV', 'CRLV / Licenciamento', 'Vistoria GNV', 'Licenciamento', 'DPVAT', 'CNH'];
 
 const UNDO_BATCH_STORAGE_KEY = '@manutcar:last_import_batch';
 
@@ -137,6 +137,35 @@ function getCriticalDocumentAlert(type: string, daysDiff: number): { message: st
   if (!isCriticalDocumentType(type)) return null;
 
   const absDays = Math.abs(daysDiff);
+
+  if (type === 'CNH') {
+    if (daysDiff < -30) {
+      return {
+        message: `CNH vencida há ${absDays} dias — proibida para dirigir e sujeita a bloqueio nos apps`,
+        status: 'urgent',
+      };
+    }
+    if (daysDiff < 0) {
+      return {
+        message: `CNH vencida há ${absDays} dia${absDays !== 1 ? 's' : ''} — renove urgente (tolerância legal de 30 dias)`,
+        status: 'urgent',
+      };
+    }
+    if (daysDiff === 0) {
+      return {
+        message: 'CNH vence hoje — providencie a renovação para não perder acesso aos apps',
+        status: 'urgent',
+      };
+    }
+    if (daysDiff <= 30) {
+      return {
+        message: `CNH vence em ${daysDiff} dia${daysDiff !== 1 ? 's' : ''} — agende a renovação com antecedência`,
+        status: 'attention',
+      };
+    }
+    return null;
+  }
+
   const isOverdue = daysDiff < 0;
   const isDueSoon = daysDiff >= 0 && daysDiff <= 5;
 
@@ -248,6 +277,7 @@ export default function Dashboard() {
   const [vehiclesList, setVehiclesList] = useState<Vehicle[]>([]);
   const [fuelRecordsList, setFuelRecordsList] = useState<FuelRecord[]>([]);
   const [maintenanceRecordsList, setMaintenanceRecordsList] = useState<MaintenanceRecord[]>([]);
+  const [userCnhRecords, setUserCnhRecords] = useState<MaintenanceRecord[]>([]);
   const [earningsList, setEarningsList] = useState<DailyEarning[]>([]);
   const [profitMargin, setProfitMargin] = useState(80);
   const [exporting, setExporting] = useState(false);
@@ -304,6 +334,18 @@ export default function Dashboard() {
       Q.sortBy('date', Q.desc)
     );
   }, [database, selectedVehicleId]);
+
+  const userCnhQuery = useMemo(() => {
+    if (!user?.id) return null;
+    const collection = database.collections.get<MaintenanceRecord>('maintenance_records');
+    if (!collection) return null;
+    return collection.query(
+      Q.where('user_id', user.id),
+      Q.where('service_type', 'CNH'),
+      Q.where('deleted_at', null),
+      Q.sortBy('date', Q.desc)
+    );
+  }, [database, user?.id]);
 
   const earningsQuery = useMemo(() => {
     if (!selectedVehicleId) return null;
@@ -502,7 +544,15 @@ export default function Dashboard() {
   }, [maintenanceRecordsList, selectedVehicle]);
 
   const maintenanceAlerts = useMemo(() => {
-    if (!selectedVehicle || !maintenanceRecordsList.length) return [];
+    if (!selectedVehicle || (!maintenanceRecordsList.length && !userCnhRecords.length)) return [];
+
+    const seenIds = new Set<string>();
+    const combinedRecords: MaintenanceRecord[] = [];
+    for (const r of [...maintenanceRecordsList, ...userCnhRecords]) {
+      if (seenIds.has(r.id)) continue;
+      seenIds.add(r.id);
+      combinedRecords.push(r);
+    }
 
     const currentOdo = selectedVehicle.currentOdometer || 0;
     const today = new Date();
@@ -514,7 +564,7 @@ export default function Dashboard() {
     const isSecondaryInstallment = (r: MaintenanceRecord) =>
       /^(?:Cota|Parcela)\s+(?!1\/)\d+\/\d+/i.test((r.description || '').trim());
 
-    for (const record of maintenanceRecordsList) {
+    for (const record of combinedRecords) {
       const type = record.serviceType || 'Manutenção';
       if (isDocAlertType(type)) {
         if (isPaidRecord(record)) continue;
@@ -633,7 +683,7 @@ export default function Dashboard() {
       const bVal = b.kmDiff ?? b.daysDiff ?? Infinity;
       return aVal - bVal;
     });
-  }, [maintenanceRecordsList, selectedVehicle]);
+  }, [maintenanceRecordsList, userCnhRecords, selectedVehicle]);
 
   const chartData = useMemo(() => {
     const fuel = currentMonthFuelRecords.reduce((sum: number, r: FuelRecord) => sum + (r.totalCost || 0), 0);
@@ -947,6 +997,17 @@ export default function Dashboard() {
     ]).subscribe(setMaintenanceRecordsList);
     return () => subscription.unsubscribe();
   }, [maintenanceRecordsQuery]);
+
+  useEffect(() => {
+    if (!userCnhQuery) {
+      setUserCnhRecords([]);
+      return;
+    }
+    const subscription = userCnhQuery.observeWithColumns([
+      'id', 'date', 'next_due_date', 'service_type', 'description', 'notes'
+    ]).subscribe(setUserCnhRecords);
+    return () => subscription.unsubscribe();
+  }, [userCnhQuery]);
 
   useEffect(() => {
     if (!earningsQuery) {

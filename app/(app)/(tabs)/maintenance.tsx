@@ -41,6 +41,20 @@ const DOCUMENT_CATEGORIES: ServiceType[] = [
 
 const INSTALLMENT_TYPES: ServiceType[] = ['IPVA', 'Seguro'];
 
+const CNH_CATEGORIES = ['A', 'B', 'AB', 'C', 'D', 'E'] as const;
+type CnhCategory = typeof CNH_CATEGORIES[number];
+
+function parseCnhNote(note: string): { category: CnhCategory | null; hasEar: boolean } {
+  const hasEar = /\bEAR\b|atividade\s+remunerada/i.test(note);
+  const match = note.match(/(?:^|\s|categoria\s+)(AB|[ABCDE])(?:\s|$|-|,)/i);
+  const category = match ? (match[1].toUpperCase() as CnhCategory) : null;
+  return { category, hasEar };
+}
+
+function buildCnhNote(category: CnhCategory | null, hasEar: boolean): string {
+  return [category, hasEar ? 'EAR' : ''].filter(Boolean).join(' ');
+}
+
 function isDocumentCategory(type: ServiceType): boolean {
   return DOCUMENT_CATEGORIES.includes(type);
 }
@@ -587,7 +601,10 @@ export default function Maintenance() {
         serviceType: editingRecord.serviceType as ServiceType,
         description: isDoc ? '' : mechDescriptionStr,
         odometer: isDoc ? '' : String(editingRecord.odometer || 0),
-        totalAmount: (editingRecord.cost || 0).toFixed(2).replace('.', ','),
+        totalAmount:
+          editingRecord.serviceType === 'CNH' && (editingRecord.cost || 0) === 0
+            ? ''
+            : (editingRecord.cost || 0).toFixed(2).replace('.', ','),
         nextDueOdometer: isDoc ? '' : (editingRecord.nextDueOdometer > 0 ? String(editingRecord.nextDueOdometer) : ''),
         workshopName: isDoc ? '' : (editingRecord.workshopName || ''),
         dueDate: initialDueDate,
@@ -665,6 +682,7 @@ export default function Maintenance() {
   const isInstallmentCategory = selectedVehicle ? isInstallmentType(formData.serviceType) : false;
   const canSplitInstallments = selectedVehicle ? (!isDocCategory || isInstallmentCategory) : false;
   const isCnhCategory = selectedVehicle ? formData.serviceType === 'CNH' : false;
+  const parsedCnh = isCnhCategory ? parseCnhNote(formData.insuranceNote) : { category: null, hasEar: false };
   const isEditingIndividualInstallment = Boolean(editingRecord && isSplitInstallmentRecord(editingRecord));
 
   if (!user) {
@@ -1149,6 +1167,7 @@ export default function Maintenance() {
 
   const renderRecordCard = (record: MaintenanceRecord, compact: boolean = false) => {
     const isDocRecord = isDocumentCategory(record.serviceType as ServiceType);
+    const isCnhRecord = record.serviceType === 'CNH';
     const isSplitRecord = isSplitInstallmentRecord(record);
     const isPaid = isRecordPaid(record);
     const canTogglePaid = isDocRecord || isSplitRecord;
@@ -1172,7 +1191,7 @@ export default function Maintenance() {
             <Text className="font-semibold text-slate-900">{record.serviceType || 'Manutenção'}</Text>
             {isPaid ? (
               <View className="px-1.5 py-0.5 bg-emerald-100 border border-emerald-200 rounded">
-                <Text className="text-xs font-medium text-emerald-800">Quitada</Text>
+                <Text className="text-xs font-medium text-emerald-800">{isCnhRecord ? 'Renovada' : 'Quitada'}</Text>
               </View>
             ) : !isDateTodayOrPast(record.date) ? (
               <View className="px-1.5 py-0.5 bg-amber-100 border border-amber-200 rounded">
@@ -1221,15 +1240,17 @@ export default function Maintenance() {
               <Text className="text-xs text-slate-700">{formatNumber(record.odometer)} km</Text>
             </View>
           )}
-          <View className="flex-row items-center gap-1">
-            <Ionicons name="cash-outline" size={14} color="#475569" />
-            <Text className="text-xs font-semibold text-slate-900">
-              {formatCurrency(record.cost || 0)}
-              {(record.notes || '').includes('[AUTO-DOC]') && (record.cost || 0) > 0 && (
-                <Text className="text-xs font-normal text-slate-500"> (est.)</Text>
-              )}
-            </Text>
-          </View>
+          {(!isCnhRecord || (record.cost || 0) > 0) && (
+            <View className="flex-row items-center gap-1">
+              <Ionicons name="cash-outline" size={14} color="#475569" />
+              <Text className="text-xs font-semibold text-slate-900">
+                {formatCurrency(record.cost || 0)}
+                {(record.notes || '').includes('[AUTO-DOC]') && (record.cost || 0) > 0 && (
+                  <Text className="text-xs font-normal text-slate-500"> (est.)</Text>
+                )}
+              </Text>
+            </View>
+          )}
         </View>
 
         {record.nextDueOdometer > 0 && (
@@ -1272,7 +1293,7 @@ export default function Maintenance() {
                   className="bg-emerald-600 px-3 py-1.5 rounded-lg flex-row items-center gap-1"
                 >
                   <Ionicons name="checkmark-circle-outline" size={16} color="#FFFFFF" />
-                  <Text className="text-white font-semibold text-xs">Quitar</Text>
+                  <Text className="text-white font-semibold text-xs">{isCnhRecord ? 'Renovada' : 'Quitar'}</Text>
                 </TouchableOpacity>
               )
             )}
@@ -1426,7 +1447,19 @@ export default function Maintenance() {
           {showForm && selectedVehicle && (
             <View className="bg-surface rounded-xl p-4 border border-border mb-4">
               <View className="flex-row justify-between items-center mb-4">
-                <Text className="text-lg font-bold text-text">{editingRecord ? 'Editar Manutenção' : 'Nova Manutenção'}</Text>
+                <Text className="text-lg font-bold text-text">
+                  {isCnhCategory
+                    ? editingRecord
+                      ? 'Editar CNH'
+                      : 'Cadastrar CNH'
+                    : isDocCategory
+                      ? editingRecord
+                        ? 'Editar Documento'
+                        : 'Novo Documento'
+                      : editingRecord
+                        ? 'Editar Manutenção'
+                        : 'Nova Manutenção'}
+                </Text>
                 <TouchableOpacity onPress={handleCancelEdit}>
                   <Ionicons name="close" size={24} color="#64748B" />
                 </TouchableOpacity>
@@ -1468,134 +1501,205 @@ export default function Maintenance() {
               </View>
 
               {isDocCategory ? (
-                <>
-                  <View className="mb-3">
-                    <Text className="text-sm font-medium text-textSecondary mb-1">Valor (R$) *</Text>
-                    <TextInput
-                      value={formData.totalAmount}
-                      onChangeText={(value) => handleInputChange('totalAmount', value)}
-                      placeholder="Ex: 280,00"
-                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                      keyboardType="decimal-pad"
-                      placeholderTextColor="#64748B"
-                      style={{ color: '#0F172A' }}
-                    />
-                  </View>
-
-                  <View className="mb-3">
-                    <Text className="text-sm font-medium text-textSecondary mb-1">Data de Vencimento *</Text>
-                    <TextInput
-                      value={formData.dueDate}
-                      onChangeText={(value) => handleInputChange('dueDate', value)}
-                      placeholder="DD/MM/AAAA"
-                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                      keyboardType="numeric"
-                      maxLength={10}
-                      placeholderTextColor="#64748B"
-                      style={{ color: '#0F172A' }}
-                    />
-                    {renderCascadeDueDateToggle()}
-                  </View>
-
-                  {isInstallmentCategory && (
-                    <>
-                      <View className="mb-3">
-                        <Text className="text-sm font-medium text-textSecondary mb-1">Parcelas / Cotas *</Text>
-                        {isEditingIndividualInstallment ? (
-                          <View className="bg-blue-50 border border-blue-200 rounded-lg px-3 py-2.5">
-                            <Text className="text-sm font-medium text-blue-900">
-                              Editando {formData.serviceType === 'IPVA' ? 'Cota' : 'Parcela'} {formData.installment}
-                            </Text>
-                            <Text className="text-xs text-blue-700 mt-0.5">
-                              {cascadeDueDate && subsequentUnpaidInstallments.length > 0
-                                ? `Valor e observação alteram apenas esta ${formData.serviceType === 'IPVA' ? 'cota' : 'parcela'}; o vencimento reajustará as próximas em aberto.`
-                                : `Alterações nesta tela atualizam apenas esta ${formData.serviceType === 'IPVA' ? 'cota' : 'parcela'}.`}
-                            </Text>
-                          </View>
-                        ) : (
-                          <>
-                            <TextInput
-                              value={formData.installment}
-                              onChangeText={(value) => handleInputChange('installment', value)}
-                              placeholder="Ex: 3, 6, 10 (máx 12)"
-                              className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                              keyboardType="numeric"
-                              maxLength={2}
-                              placeholderTextColor="#64748B"
-                              style={{ color: '#0F172A' }}
-                            />
-                            {previewInstallmentCount > 1 && previewTotalAmount > 0 && (
-                              <Text className="text-xs font-medium text-emerald-400 mt-1">
-                                Serão geradas {previewInstallmentCount} {formData.serviceType === 'IPVA' ? 'cotas' : 'parcelas'} de {formatCurrency(previewInstallmentValue)}
-                              </Text>
-                            )}
-                            <Text className="text-xs text-textSecondary mt-1">
-                              {getInstallmentNote(formData.serviceType)}
-                            </Text>
-                          </>
-                        )}
-                      </View>
-
-                      <View className="mb-3">
-                        <Text className="text-sm font-medium text-textSecondary mb-1">Seguradora / Observação (opcional)</Text>
-                        <TextInput
-                          value={formData.insuranceNote}
-                          onChangeText={(value) => handleInputChange('insuranceNote', value)}
-                          placeholder="Ex: Allianz, Porto Seguro, Observação..."
-                          className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                          maxLength={100}
-                          placeholderTextColor="#64748B"
-                          style={{ color: '#0F172A' }}
-                        />
-                      </View>
-                    </>
-                  )}
-
-                  {!isInstallmentCategory && !isCnhCategory && (
-                    <>
-                      <View className="mb-3">
-                        <Text className="text-sm font-medium text-textSecondary mb-1">Parcela (opcional)</Text>
-                        <TextInput
-                          value={formData.installment}
-                          onChangeText={(value) => handleInputChange('installment', value)}
-                          placeholder="Ex: 1/3, 2/10, Cota Unica"
-                          className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                          maxLength={20}
-                          placeholderTextColor="#64748B"
-                          style={{ color: '#0F172A' }}
-                        />
-                      </View>
-
-                      <View className="mb-3">
-                        <Text className="text-sm font-medium text-textSecondary mb-1">Seguradora / Observação (opcional)</Text>
-                        <TextInput
-                          value={formData.insuranceNote}
-                          onChangeText={(value) => handleInputChange('insuranceNote', value)}
-                          placeholder="Ex: Allianz, Porto Seguro, Observação..."
-                          className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                          maxLength={100}
-                          placeholderTextColor="#64748B"
-                          style={{ color: '#0F172A' }}
-                        />
-                      </View>
-                    </>
-                  )}
-
-                  {isCnhCategory && (
+                isCnhCategory ? (
+                  <>
                     <View className="mb-3">
-                      <Text className="text-sm font-medium text-textSecondary mb-1">Categoria / Observações da CNH (opcional)</Text>
+                      <Text className="text-sm font-medium text-textSecondary mb-1">Data de Vencimento *</Text>
+                      <TextInput
+                        value={formData.dueDate}
+                        onChangeText={(value) => handleInputChange('dueDate', value)}
+                        placeholder="DD/MM/AAAA"
+                        className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                        keyboardType="numeric"
+                        maxLength={10}
+                        placeholderTextColor="#64748B"
+                        style={{ color: '#0F172A' }}
+                      />
+                    </View>
+
+                    <View className="mb-3">
+                      <Text className="text-sm font-medium text-textSecondary mb-1.5">Categoria da CNH (opcional)</Text>
+                      <View className="flex-row flex-wrap gap-2 mb-2.5">
+                        {CNH_CATEGORIES.map((category) => {
+                          const isSelected = parsedCnh.category === category;
+                          return (
+                            <TouchableOpacity
+                              key={category}
+                              onPress={() => {
+                                const nextCategory = isSelected ? null : category;
+                                handleInputChange('insuranceNote', buildCnhNote(nextCategory, parsedCnh.hasEar));
+                              }}
+                              className={`px-3.5 py-1.5 rounded-full border ${
+                                isSelected ? 'bg-primary border-primary' : 'bg-white border-slate-300'
+                              }`}
+                            >
+                              <Text className={`text-sm font-semibold ${isSelected ? 'text-white' : 'text-slate-800'}`}>
+                                {category}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+
+                      <TouchableOpacity
+                        onPress={() => handleInputChange('insuranceNote', buildCnhNote(parsedCnh.category, !parsedCnh.hasEar))}
+                        activeOpacity={0.75}
+                        className={`px-3 py-2.5 rounded-lg border flex-row items-center gap-2 ${
+                          parsedCnh.hasEar ? 'bg-emerald-50 border-emerald-400' : 'bg-white border-slate-300'
+                        }`}
+                      >
+                        <Ionicons
+                          name={parsedCnh.hasEar ? 'checkbox' : 'square-outline'}
+                          size={20}
+                          color={parsedCnh.hasEar ? '#059669' : '#64748B'}
+                        />
+                        <Text className={`text-sm font-medium flex-1 ${parsedCnh.hasEar ? 'text-emerald-900' : 'text-slate-800'}`}>
+                          Possui EAR (Exerce Atividade Remunerada)
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <View className="mb-3">
+                      <Text className="text-sm font-medium text-textSecondary mb-1">Observações da CNH (opcional)</Text>
                       <TextInput
                         value={formData.insuranceNote}
                         onChangeText={(value) => handleInputChange('insuranceNote', value)}
-                        placeholder="Ex: Categoria AB - Exerce Atividade Remunerada (EAR)"
+                        placeholder="Ex: AB EAR"
                         className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
                         maxLength={100}
                         placeholderTextColor="#64748B"
                         style={{ color: '#0F172A' }}
                       />
                     </View>
-                  )}
-                </>
+
+                    <View className="mb-3">
+                      <Text className="text-sm font-medium text-textSecondary mb-1">Taxa de renovação (opcional)</Text>
+                      <TextInput
+                        value={formData.totalAmount}
+                        onChangeText={(value) => handleInputChange('totalAmount', value)}
+                        placeholder="Ex: 0,00 (deixe vazio para apenas alertar)"
+                        className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                        keyboardType="decimal-pad"
+                        placeholderTextColor="#64748B"
+                        style={{ color: '#0F172A' }}
+                      />
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <View className="mb-3">
+                      <Text className="text-sm font-medium text-textSecondary mb-1">Valor (R$) *</Text>
+                      <TextInput
+                        value={formData.totalAmount}
+                        onChangeText={(value) => handleInputChange('totalAmount', value)}
+                        placeholder="Ex: 280,00"
+                        className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                        keyboardType="decimal-pad"
+                        placeholderTextColor="#64748B"
+                        style={{ color: '#0F172A' }}
+                      />
+                    </View>
+
+                    <View className="mb-3">
+                      <Text className="text-sm font-medium text-textSecondary mb-1">Data de Vencimento *</Text>
+                      <TextInput
+                        value={formData.dueDate}
+                        onChangeText={(value) => handleInputChange('dueDate', value)}
+                        placeholder="DD/MM/AAAA"
+                        className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                        keyboardType="numeric"
+                        maxLength={10}
+                        placeholderTextColor="#64748B"
+                        style={{ color: '#0F172A' }}
+                      />
+                      {renderCascadeDueDateToggle()}
+                    </View>
+
+                    {isInstallmentCategory && (
+                      <>
+                        <View className="mb-3">
+                          <Text className="text-sm font-medium text-textSecondary mb-1">Parcelas / Cotas *</Text>
+                          {isEditingIndividualInstallment ? (
+                            <View className="bg-blue-50 border border-blue-200 rounded-lg px-3 py-2.5">
+                              <Text className="text-sm font-medium text-blue-900">
+                                Editando {formData.serviceType === 'IPVA' ? 'Cota' : 'Parcela'} {formData.installment}
+                              </Text>
+                              <Text className="text-xs text-blue-700 mt-0.5">
+                                {cascadeDueDate && subsequentUnpaidInstallments.length > 0
+                                  ? `Valor e observação alteram apenas esta ${formData.serviceType === 'IPVA' ? 'cota' : 'parcela'}; o vencimento reajustará as próximas em aberto.`
+                                  : `Alterações nesta tela atualizam apenas esta ${formData.serviceType === 'IPVA' ? 'cota' : 'parcela'}.`}
+                              </Text>
+                            </View>
+                          ) : (
+                            <>
+                              <TextInput
+                                value={formData.installment}
+                                onChangeText={(value) => handleInputChange('installment', value)}
+                                placeholder="Ex: 3, 6, 10 (máx 12)"
+                                className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                                keyboardType="numeric"
+                                maxLength={2}
+                                placeholderTextColor="#64748B"
+                                style={{ color: '#0F172A' }}
+                              />
+                              {previewInstallmentCount > 1 && previewTotalAmount > 0 && (
+                                <Text className="text-xs font-medium text-emerald-400 mt-1">
+                                  Serão geradas {previewInstallmentCount} {formData.serviceType === 'IPVA' ? 'cotas' : 'parcelas'} de {formatCurrency(previewInstallmentValue)}
+                                </Text>
+                              )}
+                              <Text className="text-xs text-textSecondary mt-1">
+                                {getInstallmentNote(formData.serviceType)}
+                              </Text>
+                            </>
+                          )}
+                        </View>
+
+                        <View className="mb-3">
+                          <Text className="text-sm font-medium text-textSecondary mb-1">Seguradora / Observação (opcional)</Text>
+                          <TextInput
+                            value={formData.insuranceNote}
+                            onChangeText={(value) => handleInputChange('insuranceNote', value)}
+                            placeholder="Ex: Allianz, Porto Seguro, Observação..."
+                            className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                            maxLength={100}
+                            placeholderTextColor="#64748B"
+                            style={{ color: '#0F172A' }}
+                          />
+                        </View>
+                      </>
+                    )}
+
+                    {!isInstallmentCategory && (
+                      <>
+                        <View className="mb-3">
+                          <Text className="text-sm font-medium text-textSecondary mb-1">Parcela (opcional)</Text>
+                          <TextInput
+                            value={formData.installment}
+                            onChangeText={(value) => handleInputChange('installment', value)}
+                            placeholder="Ex: 1/3, 2/10, Cota Unica"
+                            className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                            maxLength={20}
+                            placeholderTextColor="#64748B"
+                            style={{ color: '#0F172A' }}
+                          />
+                        </View>
+
+                        <View className="mb-3">
+                          <Text className="text-sm font-medium text-textSecondary mb-1">Seguradora / Observação (opcional)</Text>
+                          <TextInput
+                            value={formData.insuranceNote}
+                            onChangeText={(value) => handleInputChange('insuranceNote', value)}
+                            placeholder="Ex: Allianz, Porto Seguro, Observação..."
+                            className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                            maxLength={100}
+                            placeholderTextColor="#64748B"
+                            style={{ color: '#0F172A' }}
+                          />
+                        </View>
+                      </>
+                    )}
+                  </>
+                )
               ) : (
                 <>
                   <View className="mb-3">
@@ -1740,10 +1844,18 @@ export default function Maintenance() {
                       : editingRecord
                         ? canSplitInstallments && !isEditingIndividualInstallment && previewInstallmentCount > 1
                           ? `Gerar ${previewInstallmentCount} ${formData.serviceType === 'IPVA' ? 'Cotas' : 'Parcelas'}`
-                          : 'Atualizar Manutenção'
+                          : isCnhCategory
+                            ? 'Atualizar CNH'
+                            : isDocCategory
+                              ? 'Atualizar Documento'
+                              : 'Atualizar Manutenção'
                         : canSplitInstallments && previewInstallmentCount > 1
                           ? `Salvar em ${previewInstallmentCount}x`
-                          : 'Salvar Manutenção'}
+                          : isCnhCategory
+                            ? 'Salvar CNH'
+                            : isDocCategory
+                              ? 'Salvar Documento'
+                              : 'Salvar Manutenção'}
                   </Text>
                 </TouchableOpacity>
                 {editingRecord && (
