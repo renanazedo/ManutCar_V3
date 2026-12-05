@@ -161,10 +161,15 @@ function isInstallmentRecord(record: MaintenanceRecord): boolean {
   return desc.includes('Parcela ') || desc.includes('Cota ');
 }
 
+function isSplitInstallmentRecord(record: MaintenanceRecord): boolean {
+  const desc = (record.description || '').trim();
+  return /^(?:Cota|Parcela)\s+\d+\/\d+/i.test(desc);
+}
+
 function findInstallmentGroup(records: MaintenanceRecord[], targetRecord: MaintenanceRecord): MaintenanceRecord[] {
   if (!isInstallmentRecord(targetRecord)) return [targetRecord];
 
-  const baseDesc = targetRecord.description?.split(' - ')[1] || '';
+  const baseDesc = targetRecord.description ? targetRecord.description.split(' - ').slice(1).join(' - ') : '';
   const serviceType = targetRecord.serviceType;
   const cost = targetRecord.cost;
   const vehicleId = targetRecord.vehicleId;
@@ -172,7 +177,7 @@ function findInstallmentGroup(records: MaintenanceRecord[], targetRecord: Mainte
   return records.filter(r =>
     r.vehicleId === vehicleId &&
     r.serviceType === serviceType &&
-    r.cost === cost &&
+    Math.abs((r.cost || 0) - (cost || 0)) <= 0.02 &&
     (r.description?.includes('Parcela ') || r.description?.includes('Cota ')) &&
     (!baseDesc || r.description?.includes(baseDesc))
   );
@@ -471,6 +476,7 @@ export default function Maintenance() {
   const isDocCategory = selectedVehicle ? isDocumentCategory(formData.serviceType) : false;
   const isInstallmentCategory = selectedVehicle ? isInstallmentType(formData.serviceType) : false;
   const isCnhCategory = selectedVehicle ? formData.serviceType === 'CNH' : false;
+  const isEditingIndividualInstallment = Boolean(editingRecord && isSplitInstallmentRecord(editingRecord));
 
   if (!user) {
     return (
@@ -579,6 +585,16 @@ export default function Maintenance() {
     return true;
   };
 
+  const previewInstallmentCount =
+    isInstallmentCategory && !isEditingIndividualInstallment
+      ? parseInstallmentCount(formData.installment)
+      : 1;
+  const previewTotalAmount = parseCurrency(formData.totalAmount);
+  const previewInstallmentValue =
+    previewInstallmentCount > 1
+      ? Math.round((previewTotalAmount / previewInstallmentCount) * 100) / 100
+      : previewTotalAmount;
+
   const buildDescription = (installmentInfo?: string): string => {
     const isDoc = isDocumentCategory(formData.serviceType);
     if (!isDoc) return formData.description.trim();
@@ -587,7 +603,15 @@ export default function Maintenance() {
     if (installmentInfo) {
       desc += installmentInfo;
     } else if (formData.installment.trim()) {
-      desc += `Parcela ${formData.installment.trim()}`;
+      const prefix = formData.serviceType === 'IPVA' ? 'Cota' : 'Parcela';
+      if (isInstallmentType(formData.serviceType) && !isEditingIndividualInstallment) {
+        const count = parseInstallmentCount(formData.installment);
+        if (count > 1) {
+          desc += `${prefix} ${count}`;
+        }
+      } else {
+        desc += `${prefix} ${formData.installment.trim()}`;
+      }
     }
     if (formData.insuranceNote.trim()) {
       if (desc) desc += ' - ';
@@ -604,13 +628,96 @@ export default function Maintenance() {
     const odometer = isDoc ? 0 : parseNumber(formData.odometer);
     const totalAmount = parseCurrency(formData.totalAmount);
     const nextDueOdometer = isDoc ? 0 : (formData.nextDueOdometer ? parseNumber(formData.nextDueOdometer) : 0);
-    const installmentCount = isInstallment ? parseInstallmentCount(formData.installment) : 1;
-    const installmentValue = installmentCount > 1 ? totalAmount / installmentCount : totalAmount;
+    const installmentCount =
+      isInstallment && !isEditingIndividualInstallment
+        ? parseInstallmentCount(formData.installment)
+        : 1;
+    const installmentValue =
+      installmentCount > 1
+        ? Math.round((totalAmount / installmentCount) * 100) / 100
+        : totalAmount;
     const dueDateTimestamp = isDoc ? parseBrDateToTimestamp(formData.dueDate) : 0;
 
     try {
       await database.write(async () => {
-        if (editingRecord) {
+        if (editingRecord && isInstallment && !isEditingIndividualInstallment && installmentCount > 1) {
+          const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
+          const baseDescription = formData.insuranceNote.trim();
+          const baseDueDate =
+            dueDateTimestamp > 0
+              ? new Date(dueDateTimestamp)
+              : toTimestamp(editingRecord.nextDueDate) > 0
+                ? new Date(toTimestamp(editingRecord.nextDueDate))
+                : new Date();
+          const endOfTodayMs = getEndOfTodayTimestamp();
+          const firstDueDate = addMonths(baseDueDate, 0);
+          const firstMainDate =
+            firstDueDate.getTime() > endOfTodayMs
+              ? firstDueDate
+              : toTimestamp(editingRecord.date) > 0
+                ? new Date(toTimestamp(editingRecord.date))
+                : firstDueDate;
+          const firstLabel =
+            formData.serviceType === 'IPVA'
+              ? `Cota 1/${installmentCount}`
+              : `Parcela 1/${installmentCount}`;
+          const firstDescription = baseDescription ? `${firstLabel} - ${baseDescription}` : firstLabel;
+
+          await editingRecord.update((record: MaintenanceRecord) => {
+            record.date = firstMainDate;
+            record.serviceType = formData.serviceType;
+            record.description = firstDescription;
+            record.odometer = 0;
+            record.cost = installmentValue;
+            record.workshopName = '';
+            record.nextDueOdometer = 0;
+            record.nextDueDate = firstDueDate;
+            if ((editingRecord.notes || '').includes('[AUTO-DOC]')) {
+              record.notes = (editingRecord.notes || '').replace(/\[AUTO-DOC\]\s*/g, '').trim();
+            }
+          });
+
+          if (firstDueDate.getFullYear() >= 2000) {
+            scheduleDocumentReminder({
+              title: `Vencimento próximo: ${formData.serviceType}`,
+              body: `${selectedVehicle.name} - ${firstDescription}`,
+              dueDate: firstDueDate,
+            });
+          }
+
+          for (let i = 2; i <= installmentCount; i++) {
+            const installmentLabel =
+              formData.serviceType === 'IPVA'
+                ? `Cota ${i}/${installmentCount}`
+                : `Parcela ${i}/${installmentCount}`;
+            const description = baseDescription
+              ? `${installmentLabel} - ${baseDescription}`
+              : installmentLabel;
+            const parcelDueDate = addMonths(baseDueDate, i - 1);
+
+            await maintenanceCollection.create((record: MaintenanceRecord) => {
+              record.userId = user.id;
+              record.vehicleId = selectedVehicle.id;
+              record.date = parcelDueDate;
+              record.serviceType = formData.serviceType;
+              record.description = description;
+              record.odometer = 0;
+              record.cost = installmentValue;
+              record.workshopName = '';
+              record.nextDueOdometer = 0;
+              record.nextDueDate = parcelDueDate;
+              record.notes = '';
+            });
+
+            if (parcelDueDate.getFullYear() >= 2000) {
+              scheduleDocumentReminder({
+                title: `Vencimento próximo: ${formData.serviceType}`,
+                body: `${selectedVehicle.name} - ${description}`,
+                dueDate: parcelDueDate,
+              });
+            }
+          }
+        } else if (editingRecord) {
           const description = buildDescription();
           await editingRecord.update((record: MaintenanceRecord) => {
             record.serviceType = formData.serviceType;
@@ -620,6 +727,9 @@ export default function Maintenance() {
             record.workshopName = isDoc ? '' : formData.workshopName.trim();
             record.nextDueOdometer = nextDueOdometer;
             record.nextDueDate = isDoc && dueDateTimestamp > 0 ? new Date(dueDateTimestamp) : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
+            if (isDoc && dueDateTimestamp > 0 && toTimestamp(editingRecord.date) > getEndOfTodayTimestamp()) {
+              record.date = new Date(dueDateTimestamp);
+            }
             if ((editingRecord.notes || '').includes('[AUTO-DOC]')) {
               record.notes = (editingRecord.notes || '').replace(/\[AUTO-DOC\]\s*/g, '').trim();
             }
@@ -640,6 +750,7 @@ export default function Maintenance() {
           const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
           const baseDescription = formData.insuranceNote.trim();
           const launchDate = new Date();
+          const endOfTodayMs = getEndOfTodayTimestamp();
 
           const baseDueDate = dueDateTimestamp > 0 ? new Date(dueDateTimestamp) : launchDate;
 
@@ -648,7 +759,8 @@ export default function Maintenance() {
             const description = baseDescription ? `${installmentLabel} - ${baseDescription}` : installmentLabel;
             const parcelDueDate = addMonths(baseDueDate, i - 1);
 
-            const recordMainDate = i === 1 ? launchDate : parcelDueDate;
+            const recordMainDate =
+              i === 1 && baseDueDate.getTime() <= endOfTodayMs ? launchDate : parcelDueDate;
 
             const newRecord = await maintenanceCollection.create((record: MaintenanceRecord) => {
               record.userId = user.id;
@@ -889,19 +1001,37 @@ export default function Maintenance() {
                     <>
                       <View className="mb-3">
                         <Text className="text-sm font-medium text-textSecondary mb-1">Parcelas / Cotas *</Text>
-                        <TextInput
-                          value={formData.installment}
-                          onChangeText={(value) => handleInputChange('installment', value)}
-                          placeholder="Ex: 3, 6, 10 (máx 12)"
-                          className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
-                          keyboardType="numeric"
-                          maxLength={2}
-                          placeholderTextColor="#64748B"
-                          style={{ color: '#0F172A' }}
-                        />
-                        <Text className="text-xs text-textSecondary mt-1">
-                          {getInstallmentNote(formData.serviceType)}
-                        </Text>
+                        {isEditingIndividualInstallment ? (
+                          <View className="bg-blue-50 border border-blue-200 rounded-lg px-3 py-2.5">
+                            <Text className="text-sm font-medium text-blue-900">
+                              Editando {formData.serviceType === 'IPVA' ? 'Cota' : 'Parcela'} {formData.installment}
+                            </Text>
+                            <Text className="text-xs text-blue-700 mt-0.5">
+                              Alterações nesta tela atualizam apenas esta {formData.serviceType === 'IPVA' ? 'cota' : 'parcela'}.
+                            </Text>
+                          </View>
+                        ) : (
+                          <>
+                            <TextInput
+                              value={formData.installment}
+                              onChangeText={(value) => handleInputChange('installment', value)}
+                              placeholder="Ex: 3, 6, 10 (máx 12)"
+                              className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                              keyboardType="numeric"
+                              maxLength={2}
+                              placeholderTextColor="#64748B"
+                              style={{ color: '#0F172A' }}
+                            />
+                            {previewInstallmentCount > 1 && previewTotalAmount > 0 && (
+                              <Text className="text-xs font-medium text-emerald-400 mt-1">
+                                Serão geradas {previewInstallmentCount} {formData.serviceType === 'IPVA' ? 'cotas' : 'parcelas'} de {formatCurrency(previewInstallmentValue)}
+                              </Text>
+                            )}
+                            <Text className="text-xs text-textSecondary mt-1">
+                              {getInstallmentNote(formData.serviceType)}
+                            </Text>
+                          </>
+                        )}
                       </View>
 
                       <View className="mb-3">
@@ -1043,7 +1173,13 @@ export default function Maintenance() {
                   disabled={isSyncing}
                 >
                   <Text className="text-white font-medium text-center">
-                    {isSyncing ? 'Salvando...' : editingRecord ? 'Atualizar Manutenção' : 'Salvar Manutenção'}
+                    {isSyncing
+                      ? 'Salvando...'
+                      : editingRecord
+                        ? isInstallmentCategory && !isEditingIndividualInstallment && previewInstallmentCount > 1
+                          ? `Gerar ${previewInstallmentCount} ${formData.serviceType === 'IPVA' ? 'Cotas' : 'Parcelas'}`
+                          : 'Atualizar Manutenção'
+                        : 'Salvar Manutenção'}
                   </Text>
                 </TouchableOpacity>
                 {editingRecord && (
