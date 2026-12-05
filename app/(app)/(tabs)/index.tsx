@@ -264,6 +264,8 @@ export default function Dashboard() {
   const [isGeneratingReport, setIsGeneratingReport] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [upgradeReason, setUpgradeReason] = useState('');
+  const [profitPeriod, setProfitPeriod] = useState<'current_month' | 'all_time'>('current_month');
+  const [showTcoDetails, setShowTcoDetails] = useState(false);
 
   // ScrollView ref for PRO badge navigation
   const scrollViewRef = useRef<ScrollView>(null);
@@ -717,6 +719,9 @@ export default function Dashboard() {
       reservePerKm,
     };
   }, [earningsList, allTimeFuelCost, allTimeMaintenanceCost, allTimeKm, allTimeTco]);
+
+  const activeProfit = profitPeriod === 'current_month' ? currentMonthProfit : totalProfit;
+  const activeTco = profitPeriod === 'current_month' ? currentMonthTco : allTimeTco;
 
   // Load last import batch from AsyncStorage on mount
   useEffect(() => {
@@ -1507,7 +1512,7 @@ export default function Dashboard() {
             <Ionicons
               name={isSyncing ? 'refresh-circle' : 'sync-outline'}
               size={24}
-              color={isOnline ? '#1E3A8A' : '#9CA3AF'}
+              color={isOnline ? '#60A5FA' : '#9CA3AF'}
               spin={isSyncing}
             />
           </TouchableOpacity>
@@ -1567,7 +1572,7 @@ export default function Dashboard() {
                     <View className="divide-y divide-border">
                       {maintenanceAlerts.map((alert, index) => (
                         <View key={`${alert.type}-${index}`} className="px-4 py-3 flex-row items-start gap-3">
-                          <View className={`flex-shrink-0 w-8 h-8 rounded-full flex-items-center justify-center ${
+                          <View className={`flex-shrink-0 w-8 h-8 rounded-full items-center justify-center ${
                             alert.status === 'urgent' ? 'bg-red-100' : 'bg-amber-100'
                           }`}>
                             <Ionicons
@@ -1606,7 +1611,7 @@ export default function Dashboard() {
                   </View>
                 ) : (
                   <View className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex-row items-center gap-3">
-                    <View className="w-10 h-10 rounded-full bg-emerald-100 flex-items-center justify-center">
+                    <View className="w-10 h-10 rounded-full bg-emerald-100 items-center justify-center">
                       <Ionicons name="checkmark-circle-outline" size={24} color="#059669" />
                     </View>
                     <View className="flex-1">
@@ -1618,92 +1623,87 @@ export default function Dashboard() {
               </View>
 
               <View className="m-4 p-4 bg-gradient-to-r from-emerald-50 to-teal-50 rounded-xl border border-emerald-200">
-                <Text className="text-lg font-semibold text-emerald-900 mb-3 flex-row items-center gap-2">
+                <View className="flex-row items-center gap-2 mb-3">
                   <Ionicons name="cash-outline" size={22} color="#059669" />
-                  Lucro Líquido Real
-                </Text>
+                  <Text className="text-lg font-semibold text-emerald-900">Lucro Líquido Real</Text>
+                </View>
 
-                <View className="mb-4 p-3 bg-white rounded-lg border border-emerald-100">
-                  <Text className="text-xs font-medium text-emerald-700 uppercase tracking-wider mb-2 text-center">Mês Atual</Text>
+                <View className="flex-row gap-2 mb-3 bg-emerald-100/80 p-1 rounded-lg">
+                  <TouchableOpacity
+                    onPress={() => setProfitPeriod('current_month')}
+                    className={`flex-1 py-1.5 px-3 rounded-md items-center justify-center ${
+                      profitPeriod === 'current_month' ? 'bg-emerald-600' : 'bg-white/80'
+                    }`}
+                  >
+                    <Text
+                      className={`text-xs font-semibold ${
+                        profitPeriod === 'current_month' ? 'text-white' : 'text-emerald-800'
+                      }`}
+                    >
+                      Mês Atual
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setProfitPeriod('all_time')}
+                    className={`flex-1 py-1.5 px-3 rounded-md items-center justify-center ${
+                      profitPeriod === 'all_time' ? 'bg-emerald-600' : 'bg-white/80'
+                    }`}
+                  >
+                    <Text
+                      className={`text-xs font-semibold ${
+                        profitPeriod === 'all_time' ? 'text-white' : 'text-emerald-800'
+                      }`}
+                    >
+                      Todo Período
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View className="p-3 bg-white rounded-lg border border-emerald-100">
+                  <Text className="text-xs font-medium text-emerald-700 uppercase tracking-wider mb-2 text-center">
+                    {profitPeriod === 'current_month' ? 'Mês Atual' : 'Total (Todo Período)'}
+                  </Text>
                   <View className="flex-row items-stretch justify-between">
                     <View className="flex-1 items-center justify-center px-1 border-r border-slate-200">
                       <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Ganhos</Text>
-                      <Text className="text-base font-bold text-emerald-700 text-center mt-1">{formatCurrency(currentMonthProfit.earnings)}</Text>
+                      <Text className="text-base font-bold text-emerald-700 text-center mt-1">{formatCurrency(activeProfit.earnings)}</Text>
                     </View>
                     <View className="flex-1 items-center justify-center px-1 border-r border-slate-200">
                       <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Gastos</Text>
-                      <Text className="text-base font-bold text-red-600 text-center mt-1">{formatCurrency(currentMonthProfit.spending)}</Text>
+                      <Text className="text-base font-bold text-red-600 text-center mt-1">{formatCurrency(activeProfit.spending)}</Text>
                     </View>
                     <View className="flex-1 items-center justify-center px-1">
                       <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Lucro Líquido</Text>
-                      <Text className={`text-base font-bold text-center mt-1 ${currentMonthProfit.netProfit >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
-                        {currentMonthProfit.netProfit >= 0 ? '+' : ''}{formatCurrency(currentMonthProfit.netProfit)}
+                      <Text className={`text-base font-bold text-center mt-1 ${activeProfit.netProfit >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
+                        {activeProfit.netProfit >= 0 ? '+' : ''}{formatCurrency(activeProfit.netProfit)}
                       </Text>
                     </View>
                   </View>
-                  {currentMonthProfit.kmDriven > 0 && currentMonthProfit.suggestedReserve > 0 && (
-                    <View className="mt-3 bg-emerald-50 border border-emerald-200 rounded-lg p-3 flex-row items-center justify-between">
-                      <View className="flex-row items-center gap-2">
+                  {activeProfit.kmDriven > 0 && activeProfit.suggestedReserve > 0 && (
+                    <View className="mt-3 bg-emerald-50 border border-emerald-200 rounded-lg p-3 flex-row items-center justify-between gap-2">
+                      <View className="flex-row items-center gap-2 flex-1 min-w-0">
                         <Ionicons name="car-outline" size={20} color="#059669" />
-                        <View>
+                        <View className="flex-1 min-w-0">
                           <Text className="text-xs text-emerald-700 font-medium">Reserva Sugerida do Carro (TCO Realista)</Text>
                           <Text className="text-sm text-emerald-900">
-                            {formatNumber(currentMonthProfit.kmDriven)} km × R$ {formatTcoPerKm(currentMonthProfit.reservePerKm)}/km
+                            {formatNumber(activeProfit.kmDriven)} km × R$ {formatTcoPerKm(activeProfit.reservePerKm)}/km
                           </Text>
                           <Text className="text-xs text-emerald-600 mt-0.5">(já descontada do lucro)</Text>
                         </View>
                       </View>
-                      <Text className="text-lg font-bold text-emerald-700">{formatCurrency(currentMonthProfit.suggestedReserve)}</Text>
-                    </View>
-                  )}
-                  {currentMonthTco && currentMonthTco.isUsingFallbackVariable && (
-                    <View className="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3 flex-row items-center gap-2">
-                      <Ionicons name="information-circle-outline" size={18} color="#F59E0B" />
-                      <Text className="text-xs text-amber-800">
-                        <strong>Aviso:</strong> Menos de 100 km registrados no período. Usando média estimada do catálogo para custo variável.
+                      <Text className="text-base font-bold text-emerald-700 shrink-0" numberOfLines={1}>
+                        {formatCurrency(activeProfit.suggestedReserve)}
                       </Text>
                     </View>
                   )}
-                </View>
-
-                <View className="p-3 bg-white rounded-lg border border-teal-100">
-                  <Text className="text-xs font-medium text-teal-700 uppercase tracking-wider mb-2 text-center">Total (Todo Período)</Text>
-                  <View className="flex-row items-stretch justify-between">
-                    <View className="flex-1 items-center justify-center px-1 border-r border-slate-200">
-                      <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Ganhos</Text>
-                      <Text className="text-base font-bold text-teal-700 text-center mt-1">{formatCurrency(totalProfit.earnings)}</Text>
-                    </View>
-                    <View className="flex-1 items-center justify-center px-1 border-r border-slate-200">
-                      <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Gastos</Text>
-                      <Text className="text-base font-bold text-red-600 text-center mt-1">{formatCurrency(totalProfit.spending)}</Text>
-                    </View>
-                    <View className="flex-1 items-center justify-center px-1">
-                      <Text className="text-xs text-slate-600 text-center" numberOfLines={1}>Lucro Líquido</Text>
-                      <Text className={`text-base font-bold text-center mt-1 ${totalProfit.netProfit >= 0 ? 'text-teal-600' : 'text-red-500'}`}>
-                        {totalProfit.netProfit >= 0 ? '+' : ''}{formatCurrency(totalProfit.netProfit)}
-                      </Text>
-                    </View>
-                  </View>
-                  {totalProfit.kmDriven > 0 && totalProfit.suggestedReserve > 0 && (
-                    <View className="mt-3 bg-teal-50 border border-teal-200 rounded-lg p-3 flex-row items-center justify-between">
-                      <View className="flex-row items-center gap-2">
-                        <Ionicons name="car-outline" size={20} color="#0D9488" />
-                        <View>
-                          <Text className="text-xs text-teal-700 font-medium">Reserva Sugerida do Carro (TCO Realista)</Text>
-                          <Text className="text-sm text-teal-900">
-                            {formatNumber(totalProfit.kmDriven)} km × R$ {formatTcoPerKm(totalProfit.reservePerKm)}/km
-                          </Text>
-                          <Text className="text-xs text-teal-600 mt-0.5">(já descontada do lucro)</Text>
-                        </View>
-                      </View>
-                      <Text className="text-lg font-bold text-teal-700">{formatCurrency(totalProfit.suggestedReserve)}</Text>
-                    </View>
-                  )}
-                  {allTimeTco && allTimeTco.isUsingFallbackVariable && (
+                  {activeTco && activeTco.isUsingFallbackVariable && (
                     <View className="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3 flex-row items-center gap-2">
                       <Ionicons name="information-circle-outline" size={18} color="#F59E0B" />
-                      <Text className="text-xs text-amber-800">
-                        <strong>Aviso:</strong> Menos de 100 km registrados no total. Usando média estimada do catálogo para custo variável.
+                      <Text className="text-xs text-amber-800 flex-1">
+                        <Text className="font-bold">Aviso:</Text>{' '}
+                        {profitPeriod === 'current_month'
+                          ? 'Menos de 100 km registrados no período. Usando média estimada do catálogo para custo variável.'
+                          : 'Menos de 100 km registrados no total. Usando média estimada do catálogo para custo variável.'}
                       </Text>
                     </View>
                   )}
@@ -1716,13 +1716,18 @@ export default function Dashboard() {
                     <Text className="text-lg font-semibold text-text text-center w-full" style={{ textAlign: 'center' }}>Meta de Corrida (TCO + Margem)</Text>
                   </View>
                   <View className="grid grid-cols-2 gap-3 mb-4">
-                    <View className="bg-white p-3 rounded-lg border border-slate-200 items-center">
+                    <View className="bg-white p-3 rounded-lg border border-slate-200 items-center justify-center">
                       <Text className="text-xs text-textSecondary mb-1 text-center">Custo Total Estimado (TCO)</Text>
                       <Text className="text-xl font-bold text-slate-900 text-center">
                         R$ {tcoData.tcoEstimado.toFixed(2).replace('.', ',')} / km
                       </Text>
+                      <Text className="text-[11px] text-slate-500 text-center mt-1">
+                        {tcoData.realTco !== null
+                          ? 'Base: maior entre Catálogo e Real'
+                          : 'Base: Catálogo (sem km suficientes)'}
+                      </Text>
                     </View>
-                    <View className="bg-white p-3 rounded-lg border border-slate-200 items-center">
+                    <View className="bg-white p-3 rounded-lg border border-slate-200 items-center justify-center">
                       <Text className="text-xs text-textSecondary mb-1 text-center">Aceite corridas acima de</Text>
                       <Text className="text-2xl font-bold text-primary text-center">
                         R$ {tcoData.minRatePerKm.toFixed(2).replace('.', ',')} / km
@@ -1736,13 +1741,20 @@ export default function Dashboard() {
                         <TouchableOpacity
                           key={margin}
                           onPress={() => setProfitMargin(margin)}
-                          className={`flex-1 py-3 px-2 rounded-lg border items-center justify-center font-semibold ${
+                          className={`flex-1 py-3 px-2 rounded-lg border items-center justify-center ${
                             profitMargin === margin
-                              ? 'bg-primary border-primary text-white'
-                              : 'bg-white border-slate-300 text-slate-800'
+                              ? 'bg-primary border-primary'
+                              : 'bg-white border-slate-300'
                           }`}
                         >
-                          <Text className="text-lg" numberOfLines={1}>{margin}%</Text>
+                          <Text
+                            className={`text-lg font-semibold ${
+                              profitMargin === margin ? 'text-white' : 'text-slate-800'
+                            }`}
+                            numberOfLines={1}
+                          >
+                            {margin}%
+                          </Text>
                         </TouchableOpacity>
                       ))}
                     </View>
@@ -1758,76 +1770,12 @@ export default function Dashboard() {
                 </View>
               )}
 
-              {/* TCO Realista Breakdown Card */}
-              {(currentMonthTco || allTimeTco) && (
-                <View className="m-4 p-4 bg-surface rounded-xl border border-border">
-                  <Text className="text-lg font-semibold text-text mb-3 flex-row items-center gap-2">
-                    <Ionicons name="analytics-outline" size={22} color="#1E3A8A" />
-                    Detalhamento do TCO Realista
-                  </Text>
-                  
-                  {currentMonthTco && (
-                    <View className="mb-4 p-3 bg-white rounded-lg border border-slate-200">
-                      <Text className="text-xs font-medium text-slate-600 uppercase tracking-wider mb-2">Mês Atual</Text>
-                      <View className="space-y-1 text-sm">
-                        <View className="flex-row justify-between">
-                          <Text className="text-slate-700">Custo Variável Observado (Comb. + Manut.)</Text>
-                          <Text className="font-semibold text-slate-800">R$ {formatTcoPerKm(currentMonthTco.observedVariablePerKm)}/km</Text>
-                        </View>
-                        <View className="flex-row justify-between">
-                          <Text className="text-slate-700">Custos Fixos + Depreciação Estimados</Text>
-                          <Text className="font-semibold text-slate-800">R$ {formatTcoPerKm(currentMonthTco.estimatedFixedPerKm)}/km</Text>
-                        </View>
-                        <View className="flex-row justify-between">
-                          <Text className="text-slate-700">Provisão de Desgaste (sem dupla contagem)</Text>
-                          <Text className="font-semibold text-slate-800">R$ {formatTcoPerKm(currentMonthTco.estimatedWearProvisionPerKm)}/km</Text>
-                        </View>
-                        <View className="flex-row justify-between border-t border-slate-200 pt-1 mt-1">
-                          <Text className="font-bold text-slate-900">TCO Total Realista</Text>
-                          <Text className="font-bold text-primary">R$ {formatTcoPerKm(currentMonthTco.totalTcoPerKm)}/km</Text>
-                        </View>
-                        <View className="flex-row justify-between text-xs text-slate-500 mt-1">
-                          <Text>FIPE usada: R$ {formatNumber(currentMonthTco.fipeUsed)} ({currentMonthTco.fipeSource === 'api' ? 'Oficial' : currentMonthTco.fipeSource === 'manual' ? 'Manual' : 'Estimada'})</Text>
-                          <Text>Reserva sugerida: {formatCurrency(currentMonthTco.suggestedReserveTotal)}</Text>
-                        </View>
-                      </View>
-                    </View>
-                  )}
-                  
-                  {allTimeTco && (
-                    <View className="p-3 bg-white rounded-lg border border-slate-200">
-                      <Text className="text-xs font-medium text-slate-600 uppercase tracking-wider mb-2">Todo Período</Text>
-                      <View className="space-y-1 text-sm">
-                        <View className="flex-row justify-between">
-                          <Text className="text-slate-700">Custo Variável Observado (Comb. + Manut.)</Text>
-                          <Text className="font-semibold text-slate-800">R$ {formatTcoPerKm(allTimeTco.observedVariablePerKm)}/km</Text>
-                        </View>
-                        <View className="flex-row justify-between">
-                          <Text className="text-slate-700">Custos Fixos + Depreciação Estimados</Text>
-                          <Text className="font-semibold text-slate-800">R$ {formatTcoPerKm(allTimeTco.estimatedFixedPerKm)}/km</Text>
-                        </View>
-                        <View className="flex-row justify-between">
-                          <Text className="text-slate-700">Provisão de Desgaste (sem dupla contagem)</Text>
-                          <Text className="font-semibold text-slate-800">R$ {formatTcoPerKm(allTimeTco.estimatedWearProvisionPerKm)}/km</Text>
-                        </View>
-                        <View className="flex-row justify-between border-t border-slate-200 pt-1 mt-1">
-                          <Text className="font-bold text-slate-900">TCO Total Realista</Text>
-                          <Text className="font-bold text-primary">R$ {formatTcoPerKm(allTimeTco.totalTcoPerKm)}/km</Text>
-                        </View>
-                        <View className="flex-row justify-between text-xs text-slate-500 mt-1">
-                          <Text>FIPE usada: R$ {formatNumber(allTimeTco.fipeUsed)} ({allTimeTco.fipeSource === 'api' ? 'Oficial' : allTimeTco.fipeSource === 'manual' ? 'Manual' : 'Estimada'})</Text>
-                          <Text>Reserva sugerida: {formatCurrency(allTimeTco.suggestedReserveTotal)}</Text>
-                        </View>
-                      </View>
-                    </View>
-                  )}
-                </View>
-              )}
-
               <View className="px-4 pb-4 grid grid-cols-2 gap-3">
                 <View className="bg-surface p-4 rounded-xl border border-border items-center">
-                  <Text className="text-sm text-textSecondary mb-1 text-center">Gasto no Mês Atual</Text>
-                  <Text className="text-2xl font-bold text-text text-center">{formatCurrency(currentMonthSpending)}</Text>
+                  <Text className="text-sm text-textSecondary mb-1 text-center">Km Rodados (Mês)</Text>
+                  <Text className="text-2xl font-bold text-text text-center">
+                    {currentMonthKm > 0 ? `${formatNumber(currentMonthKm)} km` : '--'}
+                  </Text>
                 </View>
 
                 <View className="bg-surface p-4 rounded-xl border border-border items-center">
@@ -1876,6 +1824,86 @@ export default function Dashboard() {
                   )}
                 </View>
               </View>
+
+              {/* TCO Realista Breakdown Card */}
+              {(currentMonthTco || allTimeTco) && (
+                <View className="m-4 p-4 bg-surface rounded-xl border border-border">
+                  <TouchableOpacity
+                    onPress={() => setShowTcoDetails(!showTcoDetails)}
+                    className="flex-row items-center justify-between gap-2"
+                  >
+                    <View className="flex-row items-center gap-2 flex-1">
+                      <Ionicons name="analytics-outline" size={22} color="#60A5FA" />
+                      <Text className="text-lg font-semibold text-text">Detalhamento do TCO Realista</Text>
+                    </View>
+                    <View className="flex-row items-center gap-1">
+                      <Text className="text-xs font-medium text-blue-400">
+                        {showTcoDetails ? 'Ocultar' : 'Detalhes'}
+                      </Text>
+                      <Ionicons name={showTcoDetails ? 'chevron-up' : 'chevron-down'} size={18} color="#60A5FA" />
+                    </View>
+                  </TouchableOpacity>
+
+                  {!showTcoDetails && (
+                    <Text className="text-xs text-textSecondary mt-2">
+                      {`Mês: ${currentMonthTco ? `R$ ${formatTcoPerKm(currentMonthTco.totalTcoPerKm)}/km` : '--'}  •  Geral: ${allTimeTco ? `R$ ${formatTcoPerKm(allTimeTco.totalTcoPerKm)}/km` : '--'}`}
+                    </Text>
+                  )}
+
+                  {showTcoDetails && (
+                    <View className="mt-3 space-y-3">
+                      {(
+                        [
+                          { key: 'month', label: 'Mês Atual', tco: currentMonthTco },
+                          { key: 'all', label: 'Todo Período', tco: allTimeTco },
+                        ] as Array<{ key: string; label: string; tco: RealisticTcoBreakdown | null }>
+                      )
+                        .filter((item): item is { key: string; label: string; tco: RealisticTcoBreakdown } => item.tco !== null)
+                        .map(({ key, label, tco }) => (
+                          <View key={key} className="p-3 bg-white rounded-lg border border-slate-200">
+                            <Text className="text-xs font-medium text-slate-600 uppercase tracking-wider mb-2">
+                              {label}
+                            </Text>
+                            <View className="space-y-1.5">
+                              <View className="flex-row items-center justify-between gap-2">
+                                <Text className="flex-1 text-sm text-slate-700">Custo Variável Observado (Comb. + Manut.)</Text>
+                                <Text className="shrink-0 text-sm font-semibold text-slate-800" numberOfLines={1}>
+                                  R$ {formatTcoPerKm(tco.observedVariablePerKm)}/km
+                                </Text>
+                              </View>
+                              <View className="flex-row items-center justify-between gap-2">
+                                <Text className="flex-1 text-sm text-slate-700">Custos Fixos + Depreciação Estimados</Text>
+                                <Text className="shrink-0 text-sm font-semibold text-slate-800" numberOfLines={1}>
+                                  R$ {formatTcoPerKm(tco.estimatedFixedPerKm)}/km
+                                </Text>
+                              </View>
+                              <View className="flex-row items-center justify-between gap-2">
+                                <Text className="flex-1 text-sm text-slate-700">Provisão de Desgaste (sem dupla contagem)</Text>
+                                <Text className="shrink-0 text-sm font-semibold text-slate-800" numberOfLines={1}>
+                                  R$ {formatTcoPerKm(tco.estimatedWearProvisionPerKm)}/km
+                                </Text>
+                              </View>
+                              <View className="flex-row items-center justify-between gap-2 border-t border-slate-200 pt-1.5 mt-1">
+                                <Text className="flex-1 text-sm font-bold text-slate-900">TCO Total Realista</Text>
+                                <Text className="shrink-0 text-sm font-bold text-primary" numberOfLines={1}>
+                                  R$ {formatTcoPerKm(tco.totalTcoPerKm)}/km
+                                </Text>
+                              </View>
+                              <View className="flex-row items-center justify-between gap-2 mt-1">
+                                <Text className="text-xs text-slate-500 flex-1">
+                                  FIPE usada: R$ {formatNumber(tco.fipeUsed)} ({tco.fipeSource === 'api' ? 'Oficial' : tco.fipeSource === 'manual' ? 'Manual' : 'Estimada'})
+                                </Text>
+                                <Text className="text-xs text-slate-500 shrink-0" numberOfLines={1}>
+                                  Reserva sugerida: {formatCurrency(tco.suggestedReserveTotal)}
+                                </Text>
+                              </View>
+                            </View>
+                          </View>
+                        ))}
+                    </View>
+                  )}
+                </View>
+              )}
 
               <View className="px-4 pb-6">
                 <Text className="text-lg font-semibold text-text mb-3 text-center">Comparativo de Gastos (Mês Atual)</Text>
@@ -1927,10 +1955,10 @@ export default function Dashboard() {
                   <Text className="text-lg font-semibold text-text">Ganhos Diários</Text>
                   <TouchableOpacity
                     onPress={() => setShowEarningsList(!showEarningsList)}
-                    className="flex-row items-center gap-1 text-sm text-primary"
+                    className="flex-row items-center gap-1"
                   >
-                    <Text>{showEarningsList ? 'Ocultar' : 'Mostrar'} lista</Text>
-                    <Ionicons name={showEarningsList ? 'chevron-up' : 'chevron-down'} size={20} color="#1E3A8A" />
+                    <Text className="text-sm font-medium text-blue-400">{showEarningsList ? 'Ocultar' : 'Mostrar'} lista</Text>
+                    <Ionicons name={showEarningsList ? 'chevron-up' : 'chevron-down'} size={20} color="#60A5FA" />
                   </TouchableOpacity>
                 </View>
 
@@ -1954,9 +1982,9 @@ export default function Dashboard() {
                         </View>
                         <TouchableOpacity
                           onPress={() => handleDeleteEarning(earning)}
-                          className="p-2 text-red-500"
+                          className="p-2"
                         >
-                          <Ionicons name="trash-outline" size={24} />
+                          <Ionicons name="trash-outline" size={22} color="#EF4444" />
                         </TouchableOpacity>
                       </View>
                     ))}
@@ -1984,14 +2012,14 @@ export default function Dashboard() {
                   <Ionicons
                     name={exporting ? 'cloud-download-outline' : 'document-outline'}
                     size={22}
-                    color={exporting || (fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0 && earningsList.length === 0) ? '#9CA3AF' : '#1E3A8A'}
+                    color={exporting || (fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0 && earningsList.length === 0) ? '#9CA3AF' : '#60A5FA'}
                     spin={exporting}
                   />
                   <Text
                     className={`font-medium ${
                       exporting || (fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0 && earningsList.length === 0)
                         ? 'text-textSecondary'
-                        : 'text-primary'
+                        : 'text-blue-300'
                     }`}
                   >
                     {exporting ? 'Exportando...' : 'Exportar Planilha (CSV)'}
@@ -2003,8 +2031,8 @@ export default function Dashboard() {
                     onPress={handleDownloadTemplate}
                     className="flex-1 py-3 rounded-xl border border-border bg-surface flex-row items-center justify-center gap-2"
                   >
-                    <Ionicons name="document-text-outline" size={22} color="#1E3A8A" />
-                    <Text className="font-medium text-primary">Modelo CSV</Text>
+                    <Ionicons name="document-text-outline" size={22} color="#60A5FA" />
+                    <Text className="font-medium text-blue-300">Modelo CSV</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -2015,23 +2043,24 @@ export default function Dashboard() {
                     <Ionicons
                       name={importing ? 'cloud-upload-outline' : 'cloud-upload-outline'}
                       size={22}
-                      color={importing ? '#9CA3AF' : '#1E3A8A'}
+                      color={importing ? '#9CA3AF' : '#60A5FA'}
                       spin={importing}
                     />
-                    <Text className={`font-medium ${importing ? 'text-textSecondary' : 'text-primary'}`}>
+                    <Text className={`font-medium ${importing ? 'text-textSecondary' : 'text-blue-300'}`}>
                       {importing ? 'Importando...' : 'Importar CSV'}
                     </Text>
                   </TouchableOpacity>
 
-                  {/* Undo Button - Always Visible */}
-                  <TouchableOpacity
-                    onPress={handleUndoImport}
-                    disabled={importing}
-                    className="py-3 rounded-xl border border-amber-300 bg-amber-50 flex-row items-center justify-center gap-2 min-w-[100px]"
-                  >
-                    <Ionicons name="refresh-circle" size={22} color="#F59E0B" />
-                    <Text className="font-medium text-amber-700">Desfazer</Text>
-                  </TouchableOpacity>
+                  {lastImportBatch && lastImportBatch.length > 0 && (
+                    <TouchableOpacity
+                      onPress={handleUndoImport}
+                      disabled={importing}
+                      className="px-3 py-3 rounded-xl border border-amber-500/40 bg-amber-500/10 flex-row items-center justify-center gap-1.5"
+                    >
+                      <Ionicons name="arrow-undo-outline" size={20} color="#FBBF24" />
+                      <Text className="font-medium text-amber-300">Desfazer</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
 
                 {(fuelRecordsList.length === 0 && maintenanceRecordsList.length === 0 && earningsList.length === 0) && (
@@ -2059,23 +2088,27 @@ export default function Dashboard() {
                 <View className="flex-row gap-2 mb-4">
                   <TouchableOpacity
                     onPress={() => setReportPeriod('current_month')}
-                    className={`flex-1 py-2 px-3 rounded-lg items-center justify-center font-medium border ${
+                    className={`flex-1 py-2 px-3 rounded-lg items-center justify-center border ${
                       reportPeriod === 'current_month'
-                        ? 'bg-primary border-primary text-white'
-                        : 'bg-white border-slate-300 text-slate-800'
+                        ? 'bg-primary border-primary'
+                        : 'bg-white border-slate-300'
                     }`}
                   >
-                    <Text>Mês Atual</Text>
+                    <Text className={`font-medium ${reportPeriod === 'current_month' ? 'text-white' : 'text-slate-800'}`}>
+                      Mês Atual
+                    </Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => setReportPeriod('all_time')}
-                    className={`flex-1 py-2 px-3 rounded-lg items-center justify-center font-medium border ${
+                    className={`flex-1 py-2 px-3 rounded-lg items-center justify-center border ${
                       reportPeriod === 'all_time'
-                        ? 'bg-primary border-primary text-white'
-                        : 'bg-white border-slate-300 text-slate-800'
+                        ? 'bg-primary border-primary'
+                        : 'bg-white border-slate-300'
                     }`}
                   >
-                    <Text>Todo o Período</Text>
+                    <Text className={`font-medium ${reportPeriod === 'all_time' ? 'text-white' : 'text-slate-800'}`}>
+                      Todo o Período
+                    </Text>
                   </TouchableOpacity>
                 </View>
 
@@ -2091,10 +2124,10 @@ export default function Dashboard() {
                     <Ionicons
                       name={isGeneratingReport ? 'cloud-download-outline' : 'document-text-outline'}
                       size={22}
-                      color={isGeneratingReport ? '#9CA3AF' : '#1E3A8A'}
+                      color={isGeneratingReport ? '#9CA3AF' : '#60A5FA'}
                       spin={isGeneratingReport}
                     />
-                    <Text className={`font-medium ${isGeneratingReport ? 'text-textSecondary' : 'text-primary'}`}>
+                    <Text className={`font-medium ${isGeneratingReport ? 'text-textSecondary' : 'text-blue-300'}`}>
                       {isGeneratingReport ? 'Gerando...' : 'Relatório PDF'}
                     </Text>
                   </TouchableOpacity>
@@ -2109,10 +2142,10 @@ export default function Dashboard() {
                     <Ionicons
                       name={isGeneratingReport ? 'cloud-download-outline' : 'document-outline'}
                       size={22}
-                      color={isGeneratingReport ? '#9CA3AF' : '#1E3A8A'}
+                      color={isGeneratingReport ? '#9CA3AF' : '#60A5FA'}
                       spin={isGeneratingReport}
                     />
-                    <Text className={`font-medium ${isGeneratingReport ? 'text-textSecondary' : 'text-primary'}`}>
+                    <Text className={`font-medium ${isGeneratingReport ? 'text-textSecondary' : 'text-blue-300'}`}>
                       {isGeneratingReport ? 'Gerando...' : 'Planilha Contador'}
                     </Text>
                   </TouchableOpacity>
@@ -2260,7 +2293,7 @@ export default function Dashboard() {
       {referralData?.code && (
         <View className="mx-4 mb-6 p-4 bg-surface rounded-xl border border-border items-center">
           <View className="flex-row items-center gap-2 justify-center mb-1">
-            <Ionicons name="gift-outline" size={24} color="#1E3A8A" />
+            <Ionicons name="gift-outline" size={24} color="#60A5FA" />
             <Text className="text-lg font-semibold text-text text-center">Indique e Ganhe Plano Pro</Text>
           </View>
           <Text className="text-sm text-textSecondary text-center mt-1 mb-4">
