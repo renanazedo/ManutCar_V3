@@ -460,6 +460,151 @@ export default function Vehicles() {
     setPasteText('');
   };
 
+  const getNextDueDate = (dayMonth: string): string => {
+    const [day, month] = dayMonth.split('/').map(Number);
+    const today = new Date();
+    const currentYear = today.getFullYear();
+    const dueDateThisYear = new Date(currentYear, month - 1, day);
+
+    if (dueDateThisYear < today) {
+      const nextYear = currentYear + 1;
+      return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${nextYear}`;
+    }
+    return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${currentYear}`;
+  };
+
+  const syncAutoDocTaxRecords = async (
+    targetVehicle: Vehicle,
+    uf: BrazilianUF,
+    options?: {
+      fipeOverride?: number | null;
+      autoNoteExtra?: string | null;
+      createIfMissing?: boolean;
+      scheduleReminders?: boolean;
+    }
+  ) => {
+    if (!user?.id || !targetVehicle.plate?.trim()) return;
+
+    const normalizedPlate = targetVehicle.plate.trim().toUpperCase();
+    const fipeValueToUse =
+      options?.fipeOverride !== undefined
+        ? (options.fipeOverride ?? undefined)
+        : (targetVehicle.fipeValue ?? undefined);
+
+    const taxInfo = calcularImpostosVeiculo({
+      plate: normalizedPlate,
+      model: targetVehicle.model,
+      brand: targetVehicle.brand,
+      year: targetVehicle.year,
+      fuelType: targetVehicle.fuelType,
+      uf,
+      fipeOverride: fipeValueToUse,
+    });
+
+    const parseDueDate = (dayMonth: string) => {
+      const fullStr = getNextDueDate(dayMonth);
+      const [d, m, y] = fullStr.split('/').map(Number);
+      return new Date(y, m - 1, d);
+    };
+
+    const crlvDueDate = parseDueDate(taxInfo.vencimentoCrlvEstimado);
+    const ipvaDueDate = parseDueDate(taxInfo.vencimentoIpvaEstimado);
+
+    const itemsToSync: Array<{
+      serviceType: string;
+      description: string;
+      dueDate: Date;
+      cost: number;
+      createAllowed: boolean;
+    }> = [
+      {
+        serviceType: 'CRLV / Licenciamento',
+        description: `Licenciamento anual - Placa ${normalizedPlate} (${uf})`,
+        dueDate: crlvDueDate,
+        cost: taxInfo.licenciamentoEstimado,
+        createAllowed: Boolean(options?.createIfMissing),
+      },
+      taxInfo.isentoIpva
+        ? {
+            serviceType: 'IPVA',
+            description: `IPVA ${uf} (Isento) - Placa ${normalizedPlate}`,
+            dueDate: ipvaDueDate,
+            cost: 0,
+            createAllowed: false,
+          }
+        : {
+            serviceType: 'IPVA',
+            description: `IPVA ${uf} (${taxInfo.aliquotaPercentual}%) - Placa ${normalizedPlate}`,
+            dueDate: ipvaDueDate,
+            cost: taxInfo.ipvaEstimado,
+            createAllowed: Boolean(options?.createIfMissing),
+          },
+    ];
+
+    const autoNote = options?.autoNoteExtra
+      ? `[AUTO-DOC] ${options.autoNoteExtra}`
+      : `[AUTO-DOC] Placa: ${normalizedPlate} | UF: ${uf}`;
+
+    const existingRecords = await database
+      .get<MaintenanceRecord>('maintenance_records')
+      .query(
+        Q.where('vehicle_id', targetVehicle.id),
+        Q.where('deleted_at', null)
+      )
+      .fetch();
+
+    await database.write(async () => {
+      for (const item of itemsToSync) {
+        const existing = existingRecords.find(
+          (r) =>
+            r.serviceType === item.serviceType &&
+            ((r.notes || '').includes('[AUTO-DOC]') ||
+              (r.cost === 0 && r.nextDueDate && r.nextDueDate.getTime() > Date.now()))
+        );
+        if (existing) {
+          const keepExistingAutoNote =
+            (existing.notes || '').includes('[AUTO-DOC]') && !options?.autoNoteExtra;
+          await existing.update((r) => {
+            r.date = item.dueDate;
+            r.description = item.description;
+            r.cost = item.cost;
+            r.nextDueDate = item.dueDate;
+            r.notes = keepExistingAutoNote ? existing.notes : autoNote;
+          });
+        } else if (item.createAllowed) {
+          await database.get<MaintenanceRecord>('maintenance_records').create((record) => {
+            record.userId = user.id;
+            record.vehicleId = targetVehicle.id;
+            record.date = item.dueDate;
+            record.serviceType = item.serviceType;
+            record.description = item.description;
+            record.odometer = 0;
+            record.cost = item.cost;
+            record.workshopName = '';
+            record.nextDueOdometer = 0;
+            record.nextDueDate = item.dueDate;
+            record.notes = autoNote;
+          });
+        }
+      }
+    });
+
+    if (options?.scheduleReminders) {
+      try {
+        for (const item of itemsToSync) {
+          if (!item.createAllowed) continue;
+          void scheduleDocumentReminder({
+            title: `Vencimento próximo: ${item.serviceType}`,
+            body: `${targetVehicle.name} - ${item.serviceType}`,
+            dueDate: item.dueDate,
+          });
+        }
+      } catch {
+        // Silenciosamente ignora erros de agendamento de notificação
+      }
+    }
+  };
+
   const handleSave = async () => {
     if (!user?.id) return;
     
@@ -524,100 +669,16 @@ export default function Vehicles() {
         }
       });
       
-      // Create or update CRLV and IPVA scheduled alerts when registering a vehicle with plate or importing CRLV
-      if (savedVehicle && plate.trim() && (!editingVehicle || importedCrlvNote)) {
-        const normalizedPlate = plate.trim().toUpperCase();
-        const taxInfo = calcularImpostosVeiculo({
-          plate: normalizedPlate,
-          model: finalModel,
-          brand: finalBrand,
-          year: year,
-          fuelType: fuelType,
-          uf: vehicleUf,
+      // Create or update CRLV and IPVA scheduled alerts when registering or editing a vehicle with plate
+      if (savedVehicle && plate.trim()) {
+        await syncAutoDocTaxRecords(savedVehicle, vehicleUf, {
           fipeOverride: previewMatchesCurrent
             ? importedFipePreview.result.valor
             : (savedVehicle.fipeValue ?? undefined),
+          autoNoteExtra: importedCrlvNote,
+          createIfMissing: !editingVehicle || Boolean(importedCrlvNote),
+          scheduleReminders: !editingVehicle || Boolean(importedCrlvNote),
         });
-
-        const parseDueDate = (dayMonth: string) => {
-          const fullStr = getNextDueDate(dayMonth);
-          const [d, m, y] = fullStr.split('/').map(Number);
-          return new Date(y, m - 1, d);
-        };
-
-        const crlvDueDate = parseDueDate(taxInfo.vencimentoCrlvEstimado);
-        const itemsToSync: Array<{ serviceType: string; description: string; dueDate: Date }> = [
-          {
-            serviceType: 'CRLV / Licenciamento',
-            description: `Licenciamento anual - Placa ${normalizedPlate} (${vehicleUf})`,
-            dueDate: crlvDueDate,
-          },
-        ];
-
-        if (!taxInfo.isentoIpva) {
-          const ipvaDueDate = parseDueDate(taxInfo.vencimentoIpvaEstimado);
-          itemsToSync.push({
-            serviceType: 'IPVA',
-            description: `IPVA ${vehicleUf} (${taxInfo.aliquotaPercentual}%) - Placa ${normalizedPlate}`,
-            dueDate: ipvaDueDate,
-          });
-        }
-
-        const autoNote = importedCrlvNote
-          ? `[AUTO-DOC] ${importedCrlvNote}`
-          : `[AUTO-DOC] Placa: ${normalizedPlate} | UF: ${vehicleUf}`;
-
-        const existingRecords = await database.get<MaintenanceRecord>('maintenance_records')
-          .query(
-            Q.where('vehicle_id', savedVehicle.id),
-            Q.where('deleted_at', null)
-          )
-          .fetch();
-
-        await database.write(async () => {
-          for (const item of itemsToSync) {
-            const existing = existingRecords.find(
-              (r) =>
-                r.serviceType === item.serviceType &&
-                ((r.notes || '').includes('[AUTO-DOC]') ||
-                  (r.cost === 0 && r.nextDueDate && r.nextDueDate.getTime() > Date.now()))
-            );
-            if (existing) {
-              await existing.update((r) => {
-                r.date = item.dueDate;
-                r.description = item.description;
-                r.nextDueDate = item.dueDate;
-                r.notes = autoNote;
-              });
-            } else {
-              await database.get<MaintenanceRecord>('maintenance_records').create((record) => {
-                record.userId = user.id;
-                record.vehicleId = savedVehicle.id;
-                record.date = item.dueDate;
-                record.serviceType = item.serviceType;
-                record.description = item.description;
-                record.odometer = 0;
-                record.cost = 0;
-                record.workshopName = '';
-                record.nextDueOdometer = 0;
-                record.nextDueDate = item.dueDate;
-                record.notes = autoNote;
-              });
-            }
-          }
-        });
-
-        try {
-          for (const item of itemsToSync) {
-            void scheduleDocumentReminder({
-              title: `Vencimento próximo: ${item.serviceType}`,
-              body: `${trimmedName} - ${item.serviceType}`,
-              dueDate: item.dueDate,
-            });
-          }
-        } catch {
-          // Silenciosamente ignora erros de agendamento de notificação
-        }
       }
       
       if (savedVehicle && finalBrand && finalModel && year && !previewMatchesCurrent) {
@@ -635,14 +696,20 @@ export default function Vehicles() {
             .then(async (fipeResult) => {
               if (fipeResult && fipeResult.valor > 0) {
                 try {
-                  await database.write(async () => {
+                  const updatedVehicle = await database.write(async () => {
                     const vehicle = await database.get<Vehicle>('vehicles').find(vehicleId);
                     await vehicle.update((v) => {
                       v.fipeValue = fipeResult.valor;
                       v.fipeSource = 'api';
                       v.fipeUpdatedAt = Date.now();
                     });
+                    return vehicle;
                   });
+                  await syncAutoDocTaxRecords(updatedVehicle, vehicleUf, {
+                    fipeOverride: fipeResult.valor,
+                    createIfMissing: false,
+                  });
+                  void syncNow();
                 } catch (error) {
                   console.warn('Background FIPE update failed:', error);
                 }
@@ -742,6 +809,11 @@ export default function Vehicles() {
           });
         });
         await saveFipeOverride(vehicle.id, null);
+        await syncAutoDocTaxRecords(vehicle, vehicleUfs[vehicle.id] || defaultUf, {
+          fipeOverride: fipeResult.valor,
+          createIfMissing: false,
+        });
+        void syncNow();
         const approxNote = fipeResult.aproximado
           ? '\n\nCorrespondência aproximada — se seu veículo for outra versão, toque em "Editar" para ajustar.'
           : '';
@@ -781,15 +853,22 @@ export default function Vehicles() {
     }
 
     try {
-      await database.write(async () => {
+      const updatedVehicle = await database.write(async () => {
         const vehicle = await database.get<Vehicle>('vehicles').find(editFipeVehicleId!);
         await vehicle.update((v) => {
           (v as any).fipeValue = valor;
           (v as any).fipeSource = valor !== null ? 'manual' : 'estimada';
           (v as any).fipeUpdatedAt = Date.now();
         });
+        return vehicle;
       });
       await saveFipeOverride(editFipeVehicleId, null);
+      await syncAutoDocTaxRecords(
+        updatedVehicle,
+        vehicleUfs[editFipeVehicleId] || defaultUf,
+        { fipeOverride: valor, createIfMissing: false }
+      );
+      void syncNow();
       setEditFipeModalVisible(false);
       setEditFipeVehicleId(null);
       setEditFipeValue('');
@@ -833,19 +912,6 @@ export default function Vehicles() {
     return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
-  const getNextDueDate = (dayMonth: string): string => {
-    const [day, month] = dayMonth.split('/').map(Number);
-    const today = new Date();
-    const currentYear = today.getFullYear();
-    const dueDateThisYear = new Date(currentYear, month - 1, day);
-    
-    if (dueDateThisYear < today) {
-      const nextYear = currentYear + 1;
-      return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${nextYear}`;
-    }
-    return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${currentYear}`;
-  };
-
   const handleLaunchIpva = (vehicle: Vehicle, taxes: ReturnType<typeof calcularImpostosVeiculo>) => {
     const dueDate = getNextDueDate(taxes.vencimentoIpvaEstimado);
     router.push({
@@ -866,7 +932,7 @@ export default function Vehicles() {
       params: {
         vehicleId: vehicle.id,
         presetType: 'CRLV / Licenciamento',
-        presetAmount: '',
+        presetAmount: String(taxes.licenciamentoEstimado),
         presetDueDate: dueDate,
       },
     });
@@ -971,6 +1037,12 @@ export default function Vehicles() {
                     ? 'Isento (Combustível)'
                     : `Isento (+${taxInfo.anosIsencaoIpva} anos)`
                   : `R$ ${formatCurrencyCompact(taxInfo.ipvaEstimado)} (3x R$ ${formatCurrencyCompact(taxInfo.ipvaParcela3x)})`}
+              </Text>
+            </View>
+            <View className="flex-row justify-between items-center text-sm mt-1">
+              <Text className="text-textSecondary">Licenciamento Est. ({taxInfo.uf}):</Text>
+              <Text className="font-medium text-text">
+                R$ {formatCurrencyCompact(taxInfo.licenciamentoEstimado)}
               </Text>
             </View>
             <View className="flex-row justify-between items-center text-sm mt-1">

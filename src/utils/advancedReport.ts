@@ -130,6 +130,7 @@ export function buildAdvancedReport(input: AdvancedReportInput): AdvancedReportR
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth();
+  const endOfToday = new Date(currentYear, currentMonth, now.getDate(), 23, 59, 59, 999).getTime();
 
   const filterByVehicle = <T extends { vehicleId: string }>(records: T[]): T[] => {
     if (!vehicleId) return records;
@@ -145,12 +146,20 @@ export function buildAdvancedReport(input: AdvancedReportInput): AdvancedReportR
     });
   };
 
+  const filterRealizedMaintenances = <T extends { date: number | Date }>(records: T[]): T[] => {
+    return records.filter((r) => {
+      const d = normalizeDate(r.date);
+      if (!d || isNaN(d.getTime())) return false;
+      return d.getTime() <= endOfToday;
+    });
+  };
+
   const filterDeleted = <T extends { deletedAt?: number | Date | null }>(records: T[]): T[] => {
     return records.filter((r) => !isDeleted(r));
   };
 
   const filteredFuels = filterByPeriod(filterByVehicle(filterDeleted(fuels)));
-  const filteredMaintenances = filterByPeriod(filterByVehicle(filterDeleted(maintenances)));
+  const filteredMaintenances = filterByPeriod(filterRealizedMaintenances(filterByVehicle(filterDeleted(maintenances))));
   const filteredEarnings = filterByPeriod(filterByVehicle(filterDeleted(earnings)));
 
   const totalEarnings = filteredEarnings.reduce((sum, r) => sum + (r.amount || 0), 0);

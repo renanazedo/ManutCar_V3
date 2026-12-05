@@ -104,7 +104,7 @@ export function calculateRealisticTco(params: RealisticTcoInput): RealisticTcoBr
 
   const annualDepreciation = fipeUsed * DEPRECIATION_RATE;
   const annualInsurance = fipeUsed * INSURANCE_RATE;
-  const annualFixedCosts = annualDepreciation + annualInsurance + taxResult.ipvaEstimado + (taxResult.ipvaEstimado > 0 ? 200 : 0);
+  const annualFixedCosts = annualDepreciation + annualInsurance + taxResult.ipvaEstimado + taxResult.licenciamentoEstimado;
 
   const estimatedFixedPerKm = annualKmProjection > 0 ? annualFixedCosts / annualKmProjection : 0;
 

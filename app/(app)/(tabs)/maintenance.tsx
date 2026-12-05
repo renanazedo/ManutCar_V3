@@ -10,6 +10,12 @@ import Vehicle from '@/database/models/Vehicle';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import { scheduleDocumentReminder } from '@/src/utils/notifications';
 import { formatDateDigitsInput, parseBrDateToTimestamp, formatTimestampToBrDate } from '@/src/utils/dateMask';
+import {
+  calcularImpostosVeiculo,
+  getSavedVehicleUf,
+  getDefaultUserUf,
+  extractUfFromTaxText,
+} from '@/src/utils/vehicleTaxes';
 
 const SERVICE_TYPES = [
   'Óleo',
@@ -200,6 +206,7 @@ export default function Maintenance() {
 
   const scrollRef = useRef<ScrollView>(null);
   const presetAppliedRef = useRef<string>('');
+  const backfilledAutoDocIdsRef = useRef<Set<string>>(new Set());
 
   const selectedVehicle = useMemo(
     () => vehicles.find((v) => v.id === selectedVehicleId) ?? null,
@@ -281,17 +288,104 @@ export default function Maintenance() {
   }, [selectedVehicleId]);
 
   useEffect(() => {
+    if (!selectedVehicle || maintenanceRecords.length === 0) return;
+
+    const endOfTodayMs = getEndOfTodayTimestamp();
+    const candidates = maintenanceRecords.filter((r) => {
+      if (backfilledAutoDocIdsRef.current.has(r.id)) return false;
+      if ((r.cost || 0) !== 0) return false;
+      if (r.serviceType !== 'IPVA' && r.serviceType !== 'CRLV / Licenciamento') return false;
+      const isAutoDoc = (r.notes || '').includes('[AUTO-DOC]');
+      const isLegacyAutoSchedule =
+        toTimestamp(r.date) > endOfTodayMs &&
+        ((r.description || '').startsWith('IPVA ') ||
+          (r.description || '').startsWith('Licenciamento anual'));
+      return isAutoDoc || isLegacyAutoSchedule;
+    });
+
+    if (candidates.length === 0) return;
+
+    candidates.forEach((r) => backfilledAutoDocIdsRef.current.add(r.id));
+
+    let cancelled = false;
+    const backfillZeroCosts = async () => {
+      try {
+        const [savedUf, defaultUf] = await Promise.all([
+          getSavedVehicleUf(selectedVehicle.id),
+          getDefaultUserUf(),
+        ]);
+
+        const updates: Array<{ record: MaintenanceRecord; cost: number; addAutoTag: boolean }> = [];
+        for (const record of candidates) {
+          const uf =
+            savedUf ||
+            extractUfFromTaxText(record.description) ||
+            extractUfFromTaxText(record.notes) ||
+            defaultUf;
+
+          const taxInfo = calcularImpostosVeiculo({
+            plate: selectedVehicle.plate,
+            model: selectedVehicle.model,
+            brand: selectedVehicle.brand,
+            year: selectedVehicle.year,
+            fuelType: selectedVehicle.fuelType,
+            uf,
+            fipeOverride: selectedVehicle.fipeValue ?? undefined,
+          });
+
+          const estimatedCost =
+            record.serviceType === 'IPVA'
+              ? taxInfo.isentoIpva
+                ? 0
+                : taxInfo.ipvaEstimado
+              : taxInfo.licenciamentoEstimado;
+
+          if (estimatedCost > 0) {
+            updates.push({
+              record,
+              cost: estimatedCost,
+              addAutoTag: !(record.notes || '').includes('[AUTO-DOC]'),
+            });
+          }
+        }
+
+        if (cancelled || updates.length === 0) return;
+
+        await database.write(async () => {
+          for (const item of updates) {
+            await item.record.update((r) => {
+              r.cost = item.cost;
+              if (item.addAutoTag) {
+                r.notes = r.notes ? `[AUTO-DOC] ${r.notes}` : '[AUTO-DOC]';
+              }
+            });
+          }
+        });
+        void syncNow();
+      } catch (error) {
+        console.warn('Erro ao preencher valores estimados de IPVA/CRLV:', error);
+      }
+    };
+
+    void backfillZeroCosts();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedVehicle, maintenanceRecords, database, syncNow]);
+
+  useEffect(() => {
     if (editingRecord) {
       const isDoc = isDocumentCategory(editingRecord.serviceType as ServiceType);
-      let dueDateStr = '';
       let installmentStr = '';
       let insuranceNoteStr = '';
 
       if (isDoc && editingRecord.description) {
         const parts = editingRecord.description.split(' - ');
-        if (parts.length >= 2) {
+        if (parts.length >= 2 && (parts[0].startsWith('Parcela ') || parts[0].startsWith('Cota '))) {
           installmentStr = parts[0].replace('Parcela ', '').replace('Cota ', '');
           insuranceNoteStr = parts.slice(1).join(' - ');
+        } else {
+          insuranceNoteStr = editingRecord.description;
         }
       }
 
@@ -526,6 +620,9 @@ export default function Maintenance() {
             record.workshopName = isDoc ? '' : formData.workshopName.trim();
             record.nextDueOdometer = nextDueOdometer;
             record.nextDueDate = isDoc && dueDateTimestamp > 0 ? new Date(dueDateTimestamp) : (nextDueOdometer > 0 ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : new Date(0));
+            if ((editingRecord.notes || '').includes('[AUTO-DOC]')) {
+              record.notes = (editingRecord.notes || '').replace(/\[AUTO-DOC\]\s*/g, '').trim();
+            }
           });
 
           // Agendar lembrete se for documento com data de vencimento válida
@@ -1011,10 +1108,10 @@ export default function Maintenance() {
                     <View className="flex-row justify-between items-start mb-2">
                       <View className="flex-row items-center gap-2">
                         <View className={`w-2 h-2 rounded-full ${getServiceTypeColor(record.serviceType as ServiceType)}`} />
-                        <Text className="font-medium text-text">{record.serviceType || 'Manutenção'}</Text>
+                        <Text className="font-semibold text-slate-900">{record.serviceType || 'Manutenção'}</Text>
                         {!isDateTodayOrPast(record.date) && (
-                          <View className="px-1.5 py-0.5 bg-amber-100 border border-amber-200 rounded text-xs font-medium text-amber-800">
-                            Agendada
+                          <View className="px-1.5 py-0.5 bg-amber-100 border border-amber-200 rounded">
+                            <Text className="text-xs font-medium text-amber-800">Agendada</Text>
                           </View>
                         )}
                       </View>
@@ -1035,46 +1132,51 @@ export default function Maintenance() {
                       </View>
                     </View>
 
-                    <Text className="text-textSecondary text-sm mb-1">{record.description || ''}</Text>
+                    <Text className="text-slate-600 text-sm mb-1">{record.description || ''}</Text>
 
                     {record.workshopName && (
-                      <View className="flex-row items-center gap-1 text-xs text-primary mb-1">
-                        <Ionicons name="storefront-outline" size={14} />
-                        <Text>{record.workshopName}</Text>
+                      <View className="flex-row items-center gap-1 mb-1">
+                        <Ionicons name="storefront-outline" size={14} color="#1E3A8A" />
+                        <Text className="text-xs text-primary">{record.workshopName}</Text>
                       </View>
                     )}
 
-                    <View className="flex-row flex-wrap gap-4 text-xs text-textSecondary">
+                    <View className="flex-row flex-wrap gap-4">
                       <View className="flex-row items-center gap-1">
-                        <Ionicons name="calendar-outline" size={14} />
-                        <Text>{formatDate(toTimestamp(record.date) || new Date())}</Text>
+                        <Ionicons name="calendar-outline" size={14} color="#475569" />
+                        <Text className="text-xs text-slate-700">{formatDate(toTimestamp(record.date) || new Date())}</Text>
                       </View>
                       {record.odometer > 0 && (
                         <View className="flex-row items-center gap-1">
-                          <Ionicons name="speedometer-outline" size={14} />
-                          <Text>{formatNumber(record.odometer)} km</Text>
+                          <Ionicons name="speedometer-outline" size={14} color="#475569" />
+                          <Text className="text-xs text-slate-700">{formatNumber(record.odometer)} km</Text>
                         </View>
                       )}
                       <View className="flex-row items-center gap-1">
-                        <Ionicons name="cash-outline" size={14} />
-                        <Text>{formatCurrency(record.cost || 0)}</Text>
+                        <Ionicons name="cash-outline" size={14} color="#475569" />
+                        <Text className="text-xs font-semibold text-slate-900">
+                          {formatCurrency(record.cost || 0)}
+                          {(record.notes || '').includes('[AUTO-DOC]') && (record.cost || 0) > 0 && (
+                            <Text className="text-xs font-normal text-slate-500"> (est.)</Text>
+                          )}
+                        </Text>
                       </View>
                     </View>
 
                     {record.nextDueOdometer > 0 && (
                       <View className="mt-2 pt-2 border-t border-slate-200">
-                        <View className="flex-row items-center gap-1 text-xs text-primary">
-                          <Ionicons name="alert-circle-outline" size={14} />
-                          <Text>Próxima troca: {formatNumber(record.nextDueOdometer)} km</Text>
+                        <View className="flex-row items-center gap-1">
+                          <Ionicons name="alert-circle-outline" size={14} color="#1E3A8A" />
+                          <Text className="text-xs text-slate-700">Próxima troca: {formatNumber(record.nextDueOdometer)} km</Text>
                         </View>
                       </View>
                     )}
 
                     {isDocumentCategory(record.serviceType as ServiceType) && record.nextDueDate && toTimestamp(record.nextDueDate) > 0 && (
                       <View className="mt-2 pt-2 border-t border-slate-200">
-                        <View className="flex-row items-center gap-1 text-xs text-primary">
-                          <Ionicons name="alert-circle-outline" size={14} />
-                          <Text>Vencimento: {formatDate(toTimestamp(record.nextDueDate))}</Text>
+                        <View className="flex-row items-center gap-1">
+                          <Ionicons name="alert-circle-outline" size={14} color="#1E3A8A" />
+                          <Text className="text-xs text-slate-700">Vencimento: {formatDate(toTimestamp(record.nextDueDate))}</Text>
                         </View>
                       </View>
                     )}

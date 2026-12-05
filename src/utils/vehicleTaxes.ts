@@ -22,36 +22,37 @@ export interface UfIpvaRule {
   aliquotaEtanol?: number;
   aliquotaEletrico?: number;
   anosIsencao: number | null;
+  licenciamentoEstimado: number;
 }
 
 export const UF_IPVA_RULES: Record<BrazilianUF, UfIpvaRule> = {
-  AC: { aliquotaPadrao: 2, aliquotaEletrico: 0, anosIsencao: 20 },
-  AL: { aliquotaPadrao: 3, aliquotaGnv: 1.5, anosIsencao: 20 },
-  AM: { aliquotaPadrao: 3, anosIsencao: 15 },
-  AP: { aliquotaPadrao: 3, anosIsencao: 15 },
-  BA: { aliquotaPadrao: 2.5, aliquotaEletrico: 0, anosIsencao: 15 },
-  CE: { aliquotaPadrao: 3.5, aliquotaEletrico: 1, anosIsencao: 15 },
-  DF: { aliquotaPadrao: 3.5, aliquotaEletrico: 0, anosIsencao: 15 },
-  ES: { aliquotaPadrao: 2, anosIsencao: 15 },
-  GO: { aliquotaPadrao: 3.75, anosIsencao: 10 },
-  MA: { aliquotaPadrao: 2.5, anosIsencao: 15 },
-  MG: { aliquotaPadrao: 4, anosIsencao: null },
-  MS: { aliquotaPadrao: 3.5, aliquotaGnv: 0, anosIsencao: 20 },
-  MT: { aliquotaPadrao: 3, anosIsencao: 18 },
-  PA: { aliquotaPadrao: 2.5, anosIsencao: 15 },
-  PB: { aliquotaPadrao: 2.5, anosIsencao: 15 },
-  PE: { aliquotaPadrao: 2.4, aliquotaEletrico: 0, anosIsencao: null },
-  PI: { aliquotaPadrao: 2.5, anosIsencao: 15 },
-  PR: { aliquotaPadrao: 3.5, aliquotaGnv: 1, aliquotaEletrico: 0, anosIsencao: 20 },
-  RJ: { aliquotaPadrao: 4, aliquotaGnv: 1.5, aliquotaEletrico: 0.5, anosIsencao: 15 },
-  RN: { aliquotaPadrao: 3, anosIsencao: 10 },
-  RO: { aliquotaPadrao: 3, anosIsencao: 15 },
-  RR: { aliquotaPadrao: 3, anosIsencao: 10 },
-  RS: { aliquotaPadrao: 3, aliquotaEletrico: 0, anosIsencao: 20 },
-  SC: { aliquotaPadrao: 2, anosIsencao: 30 },
-  SE: { aliquotaPadrao: 2.5, anosIsencao: 15 },
-  SP: { aliquotaPadrao: 4, aliquotaGnv: 3, aliquotaEtanol: 3, aliquotaEletrico: 4, anosIsencao: 20 },
-  TO: { aliquotaPadrao: 2, anosIsencao: 15 },
+  AC: { aliquotaPadrao: 2, aliquotaEletrico: 0, anosIsencao: 20, licenciamentoEstimado: 200.25 },
+  AL: { aliquotaPadrao: 3, aliquotaGnv: 1.5, anosIsencao: 20, licenciamentoEstimado: 36.03 },
+  AM: { aliquotaPadrao: 3, anosIsencao: 15, licenciamentoEstimado: 122.88 },
+  AP: { aliquotaPadrao: 3, anosIsencao: 15, licenciamentoEstimado: 128.54 },
+  BA: { aliquotaPadrao: 2.5, aliquotaEletrico: 0, anosIsencao: 15, licenciamentoEstimado: 173.50 },
+  CE: { aliquotaPadrao: 3.5, aliquotaEletrico: 1, anosIsencao: 15, licenciamentoEstimado: 195.00 },
+  DF: { aliquotaPadrao: 3.5, aliquotaEletrico: 0, anosIsencao: 15, licenciamentoEstimado: 106.26 },
+  ES: { aliquotaPadrao: 2, anosIsencao: 15, licenciamentoEstimado: 180.00 },
+  GO: { aliquotaPadrao: 3.75, anosIsencao: 10, licenciamentoEstimado: 251.52 },
+  MA: { aliquotaPadrao: 2.5, anosIsencao: 15, licenciamentoEstimado: 157.33 },
+  MG: { aliquotaPadrao: 4, anosIsencao: null, licenciamentoEstimado: 35.62 },
+  MS: { aliquotaPadrao: 3.5, aliquotaGnv: 0, anosIsencao: 20, licenciamentoEstimado: 235.28 },
+  MT: { aliquotaPadrao: 3, anosIsencao: 18, licenciamentoEstimado: 170.00 },
+  PA: { aliquotaPadrao: 2.5, anosIsencao: 15, licenciamentoEstimado: 214.51 },
+  PB: { aliquotaPadrao: 2.5, anosIsencao: 15, licenciamentoEstimado: 219.15 },
+  PE: { aliquotaPadrao: 2.4, aliquotaEletrico: 0, anosIsencao: null, licenciamentoEstimado: 145.00 },
+  PI: { aliquotaPadrao: 2.5, anosIsencao: 15, licenciamentoEstimado: 129.60 },
+  PR: { aliquotaPadrao: 3.5, aliquotaGnv: 1, aliquotaEletrico: 0, anosIsencao: 20, licenciamentoEstimado: 90.94 },
+  RJ: { aliquotaPadrao: 4, aliquotaGnv: 1.5, aliquotaEletrico: 0.5, anosIsencao: 15, licenciamentoEstimado: 281.29 },
+  RN: { aliquotaPadrao: 3, anosIsencao: 10, licenciamentoEstimado: 105.00 },
+  RO: { aliquotaPadrao: 3, anosIsencao: 15, licenciamentoEstimado: 220.41 },
+  RR: { aliquotaPadrao: 3, anosIsencao: 10, licenciamentoEstimado: 172.30 },
+  RS: { aliquotaPadrao: 3, aliquotaEletrico: 0, anosIsencao: 20, licenciamentoEstimado: 114.09 },
+  SC: { aliquotaPadrao: 2, anosIsencao: 30, licenciamentoEstimado: 149.37 },
+  SE: { aliquotaPadrao: 2.5, anosIsencao: 15, licenciamentoEstimado: 207.36 },
+  SP: { aliquotaPadrao: 4, aliquotaGnv: 3, aliquotaEtanol: 3, aliquotaEletrico: 4, anosIsencao: 20, licenciamentoEstimado: 174.08 },
+  TO: { aliquotaPadrao: 2, anosIsencao: 15, licenciamentoEstimado: 79.63 },
 };
 
 export interface VehicleTaxParams {
@@ -69,6 +70,7 @@ export interface VehicleTaxResult {
   fipeEstimada: number;
   ipvaEstimado: number;
   ipvaParcela3x: number;
+  licenciamentoEstimado: number;
   aliquotaPercentual: number;
   isentoIpva: boolean;
   motivoIsencao?: 'idade' | 'combustivel' | null;
@@ -78,6 +80,22 @@ export interface VehicleTaxResult {
   vencimentoIpvaEstimado: string;
   vencimentoCrlvEstimado: string;
   fipeFonte: 'oficial' | 'estimada';
+}
+
+export function extractUfFromTaxText(text?: string | null): BrazilianUF | null {
+  if (!text) return null;
+  const patterns = [
+    /\bUF:\s*([A-Za-z]{2})\b/i,
+    /\(([A-Za-z]{2})\)/,
+    /\bIPVA\s+([A-Za-z]{2})\b/i,
+  ];
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match && isValidBrazilianUF(match[1])) {
+      return match[1].toUpperCase() as BrazilianUF;
+    }
+  }
+  return null;
 }
 
 const STORAGE_PREFIX = '@manutcar:fipe_override:';
@@ -253,6 +271,7 @@ export function calcularImpostosVeiculo(params: VehicleTaxParams): VehicleTaxRes
     fipeEstimada,
     ipvaEstimado,
     ipvaParcela3x,
+    licenciamentoEstimado: rule.licenciamentoEstimado,
     aliquotaPercentual,
     isentoIpva,
     motivoIsencao,
