@@ -245,6 +245,14 @@ export default function Vehicles() {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
+  const showAlertMessage = (title: string, message: string) => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.alert(`${title}\n\n${message}`);
+    } else {
+      Alert.alert(title, message, [{ text: 'OK' }]);
+    }
+  };
+
   const showFreeLimitAlert = () => {
     const message = 'O Plano Gratis permite 1 veiculo ativo. Indique um amigo na aba Inicio para ganhar +30 dias de Plano Pro gratis ou exclua o veiculo atual.';
     if (Platform.OS !== 'web') {
@@ -285,7 +293,7 @@ export default function Vehicles() {
       handleParsedResult(result);
     } catch (error) {
       console.error('Erro ao importar PDF:', error);
-      Alert.alert('Erro', 'Não foi possível ler o arquivo PDF. Tente colar o texto do CDT ou preencha manualmente.');
+      showAlertMessage('Erro', 'Não foi possível ler o arquivo PDF. Tente colar o texto do CDT ou preencha manualmente.');
     } finally {
       setImportLoading(false);
       if (fileInputRef.current) {
@@ -302,7 +310,7 @@ export default function Vehicles() {
     }
 
     if (!pasteText.trim()) {
-      Alert.alert('Atenção', 'Cole o texto do CRLV Digital antes de continuar.');
+      showAlertMessage('Atenção', 'Cole o texto do CRLV Digital antes de continuar.');
       return;
     }
 
@@ -312,7 +320,7 @@ export default function Vehicles() {
       handleParsedResult(result);
     } catch (error) {
       console.error('Erro ao processar texto:', error);
-      Alert.alert('Erro', 'Não foi possível processar o texto. Verifique se copiou o conteúdo completo do CRLV Digital.');
+      showAlertMessage('Erro', 'Não foi possível processar o texto. Verifique se copiou o conteúdo completo do CRLV Digital.');
     } finally {
       setImportLoading(false);
     }
@@ -333,10 +341,9 @@ export default function Vehicles() {
 
   const handleParsedResult = (result: ParsedDocumentResult) => {
     if (!result || result.docType !== 'CRLV') {
-      Alert.alert(
+      showAlertMessage(
         'Documento não reconhecido',
-        'Não foi possível identificar um CRLV Digital válido no arquivo/texto fornecido.\n\nVerifique se:\n• É um CRLV Digital (PDF do CDT)\n• O texto foi copiado completamente\n\nVocê pode preencher os dados manualmente.',
-        [{ text: 'OK' }]
+        'Não foi possível identificar um CRLV Digital válido no arquivo/texto fornecido.\n\nVerifique se:\n• É um CRLV Digital (PDF do CDT)\n• O texto foi copiado completamente\n\nVocê pode preencher os dados manualmente.'
       );
       return;
     }
@@ -416,10 +423,9 @@ export default function Vehicles() {
     }
 
     // Show success feedback with rawSummary
-    Alert.alert(
+    showAlertMessage(
       'CRLV Importado com Sucesso',
-      `${crlv.rawSummary}\n\nOs campos foram preenchidos automaticamente. Como o CRLV costuma abreviar o modelo, confirme se marca, modelo e versão estão corretos antes de salvar.`,
-      [{ text: 'OK' }]
+      `${crlv.rawSummary}\n\nOs campos foram preenchidos automaticamente. Como o CRLV costuma abreviar o modelo, confirme se marca, modelo e versão estão corretos antes de salvar.`
     );
 
     // Hide paste input after successful import
@@ -637,7 +643,7 @@ export default function Vehicles() {
 
   const handleBuscarFipe = async (vehicle: Vehicle) => {
     if (!vehicle.brand || !vehicle.model || !vehicle.year) {
-      Alert.alert('Dados incompletos', 'Marca, modelo e ano são necessários para buscar a FIPE online.');
+      showAlertMessage('Dados incompletos', 'Marca, modelo e ano são necessários para buscar a FIPE online.');
       return;
     }
 
@@ -663,20 +669,19 @@ export default function Vehicles() {
         const approxNote = fipeResult.aproximado
           ? '\n\nCorrespondência aproximada — se seu veículo for outra versão, toque em "Editar" para ajustar.'
           : '';
-        Alert.alert(
+        showAlertMessage(
           'Sucesso',
           `FIPE oficial encontrada: ${formatCurrency(fipeResult.valor)}\nVersão FIPE: ${fipeResult.modelo}${approxNote}`
         );
       } else {
-        Alert.alert(
+        showAlertMessage(
           'Não encontrado',
-          'Não foi possível obter a FIPE online (pode estar offline ou modelo não cadastrado).\n\nVocê pode informar o valor manualmente usando o botão "Editar".',
-          [{ text: 'OK' }]
+          'Não foi possível obter a FIPE online (pode estar offline ou modelo não cadastrado).\n\nVocê pode informar o valor manualmente usando o botão "Editar".'
         );
       }
     } catch (error) {
       console.error('Erro ao buscar FIPE:', error);
-      Alert.alert('Erro', 'Ocorreu um erro ao buscar a FIPE online. Tente novamente ou edite manualmente.');
+      showAlertMessage('Erro', 'Ocorreu um erro ao buscar a FIPE online. Tente novamente ou edite manualmente.');
     } finally {
       setBuscarLoading(prev => ({ ...prev, [vehicle.id]: false }));
     }
@@ -695,7 +700,7 @@ export default function Vehicles() {
     const valor = editFipeValue.trim() ? parseFloat(editFipeValue.replace(',', '.')) : null;
     
     if (valor !== null && (isNaN(valor) || valor <= 0)) {
-      Alert.alert('Valor inválido', 'Digite um valor numérico maior que zero.');
+      showAlertMessage('Valor inválido', 'Digite um valor numérico maior que zero.');
       return;
     }
 
@@ -712,10 +717,10 @@ export default function Vehicles() {
       setEditFipeModalVisible(false);
       setEditFipeVehicleId(null);
       setEditFipeValue('');
-      Alert.alert('Salvo', valor ? `FIPE ajustada para ${formatCurrency(valor)}` : 'FIPE voltou para estimativa automática');
+      showAlertMessage('Salvo', valor ? `FIPE ajustada para ${formatCurrency(valor)}` : 'FIPE voltou para estimativa automática');
     } catch (error) {
       console.error('Erro ao salvar FIPE:', error);
-      Alert.alert('Erro', 'Não foi possível salvar o valor.');
+      showAlertMessage('Erro', 'Não foi possível salvar o valor.');
     }
   };
 

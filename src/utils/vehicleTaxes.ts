@@ -104,7 +104,7 @@ function getBaseFipeByModel(model?: string, brand?: string): { base: number; isT
   if (sedanCompactModels.some(m => text.includes(m))) return { base: 96000, isTurbo: false };
 
   const suvCompactModels = [
-    'corolla', 'civic', 'cruze', 'sentra', 'duster', 'stepway', 'kicks',
+    'corolla', 'civic', 'cruze', 'sentra', 'elantra', 'duster', 'stepway', 'kicks',
     'renegade', 'tracker', 'creta', 'hr-v', 't-cross', 'nivus', 'compass',
     'corolla cross', 'corolla xei', 'corolla altis', 'civic touring', 'civic exl'
   ];
@@ -565,19 +565,43 @@ export async function buscarFipeDetalhadaBrasilApi(
     const currentYear = new Date().getFullYear();
     const targetYear = year && year >= 1990 && year <= currentYear + 1 ? year : currentYear;
 
-    // Try up to top 3 model candidates in case the top trim doesn't exist for targetYear
-    for (const candidate of candidates.slice(0, 3)) {
-      const anosResponse = await fetchWithTimeout(
-        `${BRASIL_API_BASE}/anos/v1/carros/${marcaMatch.valor}/${candidate.item.valor}`
-      );
-      if (!anosResponse.ok) continue;
+    // Search up to 10 ranked candidates in batches of 5 so models with many trims
+    // (e.g., Elantra GLS 1.8 2013 among 11 variants) resolve without stopping too early.
+    const maxCandidates = candidates.slice(0, 10);
+    const batchSize = 5;
+    const normFuel = normalizeText(fuelType || '');
 
-      const anos = (await anosResponse.json()) as FipeAnoItem[];
-      const anoMatch = pickBestYearEntry(anos, targetYear, fuelType);
-      if (!anoMatch) continue;
+    for (let offset = 0; offset < maxCandidates.length; offset += batchSize) {
+      const batch = maxCandidates.slice(offset, offset + batchSize);
+      const batchYears = await Promise.all(
+        batch.map(async (candidate) => {
+          try {
+            const anosResponse = await fetchWithTimeout(
+              `${BRASIL_API_BASE}/anos/v1/carros/${marcaMatch.valor}/${candidate.item.valor}`
+            );
+            if (!anosResponse.ok) return null;
+            const anos = (await anosResponse.json()) as FipeAnoItem[];
+            const anoMatch = pickBestYearEntry(anos, targetYear, fuelType);
+            if (!anoMatch) return null;
+            return { candidate, anoMatch };
+          } catch {
+            return null;
+          }
+        })
+      );
+
+      const validMatches = batchYears.filter(
+        (m): m is { candidate: RankedModelCandidate; anoMatch: FipeAnoItem } => m !== null
+      );
+      if (validMatches.length === 0) continue;
+
+      const fuelPreferred = normFuel
+        ? validMatches.find(m => normalizeText(m.anoMatch.nome).includes(normFuel))
+        : undefined;
+      const chosen = fuelPreferred || validMatches[0];
 
       const detalheResponse = await fetchWithTimeout(
-        `${BRASIL_API_BASE}/detalhes/v1/carros/${marcaMatch.valor}/${candidate.item.valor}/${anoMatch.valor}`
+        `${BRASIL_API_BASE}/detalhes/v1/carros/${marcaMatch.valor}/${chosen.candidate.item.valor}/${chosen.anoMatch.valor}`
       );
       if (!detalheResponse.ok) continue;
 
@@ -588,11 +612,11 @@ export async function buscarFipeDetalhadaBrasilApi(
       return {
         valor,
         marca: detalhe.marca || marcaMatch.nome,
-        modelo: detalhe.modelo || candidate.label,
+        modelo: detalhe.modelo || chosen.candidate.label,
         anoModelo: detalhe.anoModelo || targetYear,
         combustivel: detalhe.combustivel || '',
         codigoFipe: detalhe.codigoFipe || '',
-        aproximado: !candidate.isExact,
+        aproximado: !chosen.candidate.isExact,
       };
     }
 
