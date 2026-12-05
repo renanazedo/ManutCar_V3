@@ -161,6 +161,44 @@ function isInstallmentRecord(record: MaintenanceRecord): boolean {
   return desc.includes('Parcela ') || desc.includes('Cota ');
 }
 
+interface SplitInstallmentInfo {
+  kind: 'Cota' | 'Parcela';
+  index: number;
+  total: number;
+  baseDescription: string;
+  groupKey: string;
+}
+
+function parseSplitInstallmentInfo(record: MaintenanceRecord): SplitInstallmentInfo | null {
+  const desc = (record.description || '').trim();
+  const match = desc.match(/^(Cota|Parcela)\s+(\d+)\/(\d+)(?:\s*-\s*(.*))?$/i);
+  if (!match) return null;
+  const kind = match[1].toLowerCase() === 'cota' ? 'Cota' : 'Parcela';
+  const index = parseInt(match[2], 10);
+  const total = parseInt(match[3], 10);
+  if (isNaN(index) || isNaN(total) || total < 2) return null;
+  const baseDescription = (match[4] || '').trim();
+  const groupKey = `${record.vehicleId}::${record.serviceType}::${total}::${baseDescription.toLowerCase()}`;
+  return { kind, index, total, baseDescription, groupKey };
+}
+
+type HistoryDisplayItem =
+  | { type: 'single'; key: string; record: MaintenanceRecord }
+  | {
+      type: 'group';
+      key: string;
+      serviceType: string;
+      kindLabel: 'cotas' | 'parcelas';
+      baseDescription: string;
+      workshopName: string;
+      items: Array<{ record: MaintenanceRecord; info: SplitInstallmentInfo }>;
+      paidCount: number;
+      totalCount: number;
+      totalAmount: number;
+      remainingAmount: number;
+      nextPendingDueDate: Date | null;
+    };
+
 function isSplitInstallmentRecord(record: MaintenanceRecord): boolean {
   const desc = (record.description || '').trim();
   return /^(?:Cota|Parcela)\s+\d+\/\d+/i.test(desc);
@@ -171,6 +209,11 @@ function isRecordPaid(record: MaintenanceRecord): boolean {
 }
 
 function findInstallmentGroup(records: MaintenanceRecord[], targetRecord: MaintenanceRecord): MaintenanceRecord[] {
+  const splitInfo = parseSplitInstallmentInfo(targetRecord);
+  if (splitInfo) {
+    return records.filter((r) => parseSplitInstallmentInfo(r)?.groupKey === splitInfo.groupKey);
+  }
+
   if (!isInstallmentRecord(targetRecord)) return [targetRecord];
 
   const baseDesc = targetRecord.description ? targetRecord.description.split(' - ').slice(1).join(' - ') : '';
@@ -200,6 +243,7 @@ export default function Maintenance() {
   const [maintenanceRecords, setMaintenanceRecords] = useState<MaintenanceRecord[]>([]);
   const [editingRecord, setEditingRecord] = useState<MaintenanceRecord | null>(null);
   const [showFutureInstallments, setShowFutureInstallments] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [recordToDelete, setRecordToDelete] = useState<MaintenanceRecord | null>(null);
   const [formData, setFormData] = useState({
     serviceType: 'Óleo' as ServiceType,
@@ -243,6 +287,95 @@ export default function Maintenance() {
     () => maintenanceRecords.filter((record) => toTimestamp(record.date) > endOfToday).length,
     [maintenanceRecords, endOfToday]
   );
+
+  const historyDisplayItems = useMemo<HistoryDisplayItem[]>(() => {
+    const allGroupsMap = new Map<string, Array<{ record: MaintenanceRecord; info: SplitInstallmentInfo }>>();
+    for (const record of maintenanceRecords) {
+      const info = parseSplitInstallmentInfo(record);
+      if (!info) continue;
+      const list = allGroupsMap.get(info.groupKey);
+      if (list) {
+        list.push({ record, info });
+      } else {
+        allGroupsMap.set(info.groupKey, [{ record, info }]);
+      }
+    }
+    for (const list of allGroupsMap.values()) {
+      list.sort((a, b) => a.info.index - b.info.index);
+    }
+
+    const items: HistoryDisplayItem[] = [];
+    const seenGroups = new Set<string>();
+
+    for (const record of filteredRecords) {
+      const info = parseSplitInstallmentInfo(record);
+      if (!info) {
+        items.push({ type: 'single', key: record.id, record });
+        continue;
+      }
+
+      if (seenGroups.has(info.groupKey)) continue;
+      seenGroups.add(info.groupKey);
+
+      const groupItems = allGroupsMap.get(info.groupKey) || [{ record, info }];
+      if (groupItems.length <= 1) {
+        items.push({ type: 'single', key: record.id, record });
+        continue;
+      }
+
+      const paidCount = groupItems.filter(({ record: r }) => isRecordPaid(r)).length;
+      const totalCount = groupItems.length;
+      const totalAmount = groupItems.reduce((sum, { record: r }) => sum + (r.cost || 0), 0);
+      const remainingAmount = groupItems.reduce(
+        (sum, { record: r }) => sum + (isRecordPaid(r) ? 0 : (r.cost || 0)),
+        0
+      );
+
+      const pendingItems = groupItems.filter(({ record: r }) => !isRecordPaid(r));
+      let nextPendingDueDate: Date | null = null;
+      if (pendingItems.length > 0) {
+        const sortedPending = [...pendingItems].sort((a, b) => {
+          const aTs =
+            toTimestamp(a.record.nextDueDate) > 0
+              ? toTimestamp(a.record.nextDueDate)
+              : toTimestamp(a.record.date);
+          const bTs =
+            toTimestamp(b.record.nextDueDate) > 0
+              ? toTimestamp(b.record.nextDueDate)
+              : toTimestamp(b.record.date);
+          return aTs - bTs;
+        });
+        const firstPending = sortedPending[0].record;
+        const dueTs =
+          toTimestamp(firstPending.nextDueDate) > 0
+            ? toTimestamp(firstPending.nextDueDate)
+            : toTimestamp(firstPending.date);
+        if (dueTs > 0) {
+          nextPendingDueDate = new Date(dueTs);
+        }
+      }
+
+      const workshopName =
+        groupItems.find(({ record: r }) => Boolean(r.workshopName?.trim()))?.record.workshopName?.trim() || '';
+
+      items.push({
+        type: 'group',
+        key: info.groupKey,
+        serviceType: record.serviceType || 'Manutenção',
+        kindLabel: info.kind === 'Cota' ? 'cotas' : 'parcelas',
+        baseDescription: info.baseDescription || record.serviceType || 'Parcelamento',
+        workshopName,
+        items: groupItems,
+        paidCount,
+        totalCount,
+        totalAmount,
+        remainingAmount,
+        nextPendingDueDate,
+      });
+    }
+
+    return items;
+  }, [maintenanceRecords, filteredRecords]);
 
   const installmentGroup = useMemo(() => {
     if (!recordToDelete) return [];
@@ -398,6 +531,7 @@ export default function Maintenance() {
       const isDoc = isDocumentCategory(editingRecord.serviceType as ServiceType);
       let installmentStr = '';
       let insuranceNoteStr = '';
+      let mechDescriptionStr = '';
 
       if (isDoc && editingRecord.description) {
         const parts = editingRecord.description.split(' - ');
@@ -407,11 +541,19 @@ export default function Maintenance() {
         } else {
           insuranceNoteStr = editingRecord.description;
         }
+      } else if (!isDoc) {
+        const splitInfo = parseSplitInstallmentInfo(editingRecord);
+        if (splitInfo) {
+          installmentStr = `${splitInfo.index}/${splitInfo.total}`;
+          mechDescriptionStr = splitInfo.baseDescription;
+        } else {
+          mechDescriptionStr = editingRecord.description || '';
+        }
       }
 
       setFormData({
         serviceType: editingRecord.serviceType as ServiceType,
-        description: isDoc ? '' : (editingRecord.description || ''),
+        description: isDoc ? '' : mechDescriptionStr,
         odometer: isDoc ? '' : String(editingRecord.odometer || 0),
         totalAmount: (editingRecord.cost || 0).toFixed(2).replace('.', ','),
         nextDueOdometer: isDoc ? '' : (editingRecord.nextDueOdometer > 0 ? String(editingRecord.nextDueOdometer) : ''),
@@ -490,6 +632,7 @@ export default function Maintenance() {
 
   const isDocCategory = selectedVehicle ? isDocumentCategory(formData.serviceType) : false;
   const isInstallmentCategory = selectedVehicle ? isInstallmentType(formData.serviceType) : false;
+  const canSplitInstallments = selectedVehicle ? (!isDocCategory || isInstallmentCategory) : false;
   const isCnhCategory = selectedVehicle ? formData.serviceType === 'CNH' : false;
   const isEditingIndividualInstallment = Boolean(editingRecord && isSplitInstallmentRecord(editingRecord));
 
@@ -587,7 +730,10 @@ export default function Maintenance() {
         return false;
       }
       const odometer = parseNumber(formData.odometer);
-      if (odometer <= 0) {
+      const allowZeroOdometer = Boolean(
+        editingRecord && isSplitInstallmentRecord(editingRecord) && (editingRecord.odometer || 0) === 0
+      );
+      if (!allowZeroOdometer && odometer <= 0) {
         Alert.alert('Atenção', 'Quilometragem deve ser maior que zero');
         return false;
       }
@@ -601,7 +747,7 @@ export default function Maintenance() {
   };
 
   const previewInstallmentCount =
-    isInstallmentCategory && !isEditingIndividualInstallment
+    canSplitInstallments && !isEditingIndividualInstallment
       ? parseInstallmentCount(formData.installment)
       : 1;
   const previewTotalAmount = parseCurrency(formData.totalAmount);
@@ -612,7 +758,13 @@ export default function Maintenance() {
 
   const buildDescription = (installmentInfo?: string): string => {
     const isDoc = isDocumentCategory(formData.serviceType);
-    if (!isDoc) return formData.description.trim();
+    if (!isDoc) {
+      if (isEditingIndividualInstallment && formData.installment.trim()) {
+        const base = formData.description.trim();
+        return base ? `Parcela ${formData.installment.trim()} - ${base}` : `Parcela ${formData.installment.trim()}`;
+      }
+      return formData.description.trim();
+    }
 
     let desc = '';
     if (installmentInfo) {
@@ -640,11 +792,12 @@ export default function Maintenance() {
 
     const isDoc = isDocumentCategory(formData.serviceType);
     const isInstallment = isInstallmentType(formData.serviceType);
+    const canSplit = !isDoc || isInstallment;
     const odometer = isDoc ? 0 : parseNumber(formData.odometer);
     const totalAmount = parseCurrency(formData.totalAmount);
     const nextDueOdometer = isDoc ? 0 : (formData.nextDueOdometer ? parseNumber(formData.nextDueOdometer) : 0);
     const installmentCount =
-      isInstallment && !isEditingIndividualInstallment
+      canSplit && !isEditingIndividualInstallment
         ? parseInstallmentCount(formData.installment)
         : 1;
     const installmentValue =
@@ -655,44 +808,56 @@ export default function Maintenance() {
 
     try {
       await database.write(async () => {
-        if (editingRecord && isInstallment && !isEditingIndividualInstallment && installmentCount > 1) {
+        if (editingRecord && canSplit && !isEditingIndividualInstallment && installmentCount > 1) {
           const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
-          const baseDescription = formData.insuranceNote.trim();
-          const baseDueDate =
-            dueDateTimestamp > 0
+          const baseDescription = isDoc ? formData.insuranceNote.trim() : formData.description.trim();
+          const workshop = isDoc ? '' : formData.workshopName.trim();
+          const endOfTodayMs = getEndOfTodayTimestamp();
+
+          const baseDueDate = isDoc
+            ? dueDateTimestamp > 0
               ? new Date(dueDateTimestamp)
               : toTimestamp(editingRecord.nextDueDate) > 0
                 ? new Date(toTimestamp(editingRecord.nextDueDate))
-                : new Date();
-          const endOfTodayMs = getEndOfTodayTimestamp();
+                : new Date()
+            : toTimestamp(editingRecord.date) > 0
+              ? new Date(toTimestamp(editingRecord.date))
+              : new Date();
+
           const firstDueDate = addMonths(baseDueDate, 0);
-          const firstMainDate =
-            firstDueDate.getTime() > endOfTodayMs
+          const firstMainDate = isDoc
+            ? firstDueDate.getTime() > endOfTodayMs
               ? firstDueDate
               : toTimestamp(editingRecord.date) > 0
                 ? new Date(toTimestamp(editingRecord.date))
-                : firstDueDate;
+                : firstDueDate
+            : baseDueDate;
           const firstLabel =
             formData.serviceType === 'IPVA'
               ? `Cota 1/${installmentCount}`
               : `Parcela 1/${installmentCount}`;
           const firstDescription = baseDescription ? `${firstLabel} - ${baseDescription}` : firstLabel;
+          const firstNextDueDate = isDoc
+            ? firstDueDate
+            : nextDueOdometer > 0
+              ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
+              : firstDueDate;
 
           await editingRecord.update((record: MaintenanceRecord) => {
             record.date = firstMainDate;
             record.serviceType = formData.serviceType;
             record.description = firstDescription;
-            record.odometer = 0;
+            record.odometer = isDoc ? 0 : odometer;
             record.cost = installmentValue;
-            record.workshopName = '';
-            record.nextDueOdometer = 0;
-            record.nextDueDate = firstDueDate;
+            record.workshopName = workshop;
+            record.nextDueOdometer = isDoc ? 0 : nextDueOdometer;
+            record.nextDueDate = firstNextDueDate;
             if ((editingRecord.notes || '').includes('[AUTO-DOC]')) {
               record.notes = (editingRecord.notes || '').replace(/\[AUTO-DOC\]\s*/g, '').trim();
             }
           });
 
-          if (firstDueDate.getFullYear() >= 2000) {
+          if (isDoc && firstDueDate.getFullYear() >= 2000) {
             scheduleDocumentReminder({
               title: `Vencimento próximo: ${formData.serviceType}`,
               body: `${selectedVehicle.name} - ${firstDescription}`,
@@ -718,7 +883,7 @@ export default function Maintenance() {
               record.description = description;
               record.odometer = 0;
               record.cost = installmentValue;
-              record.workshopName = '';
+              record.workshopName = workshop;
               record.nextDueOdometer = 0;
               record.nextDueDate = parcelDueDate;
               record.notes = '';
@@ -761,13 +926,14 @@ export default function Maintenance() {
               });
             }
           }
-        } else if (isInstallment && installmentCount > 1) {
+        } else if (canSplit && installmentCount > 1) {
           const maintenanceCollection = database.collections.get<MaintenanceRecord>('maintenance_records');
-          const baseDescription = formData.insuranceNote.trim();
+          const baseDescription = isDoc ? formData.insuranceNote.trim() : formData.description.trim();
+          const workshop = isDoc ? '' : formData.workshopName.trim();
           const launchDate = new Date();
           const endOfTodayMs = getEndOfTodayTimestamp();
 
-          const baseDueDate = dueDateTimestamp > 0 ? new Date(dueDateTimestamp) : launchDate;
+          const baseDueDate = isDoc && dueDateTimestamp > 0 ? new Date(dueDateTimestamp) : launchDate;
 
           for (let i = 1; i <= installmentCount; i++) {
             const installmentLabel = formData.serviceType === 'IPVA' ? `Cota ${i}/${installmentCount}` : `Parcela ${i}/${installmentCount}`;
@@ -776,23 +942,30 @@ export default function Maintenance() {
 
             const recordMainDate =
               i === 1 && baseDueDate.getTime() <= endOfTodayMs ? launchDate : parcelDueDate;
+            const recordOdometer = !isDoc && i === 1 ? odometer : 0;
+            const recordNextDueOdo = !isDoc && i === 1 ? nextDueOdometer : 0;
+            const recordNextDueDate = isDoc
+              ? parcelDueDate
+              : i === 1 && recordNextDueOdo > 0
+                ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
+                : parcelDueDate;
 
-            const newRecord = await maintenanceCollection.create((record: MaintenanceRecord) => {
+            await maintenanceCollection.create((record: MaintenanceRecord) => {
               record.userId = user.id;
               record.vehicleId = selectedVehicle.id;
               record.date = recordMainDate;
               record.serviceType = formData.serviceType;
               record.description = description;
-              record.odometer = 0;
+              record.odometer = recordOdometer;
               record.cost = installmentValue;
-              record.workshopName = '';
-              record.nextDueOdometer = 0;
-              record.nextDueDate = parcelDueDate;
+              record.workshopName = workshop;
+              record.nextDueOdometer = recordNextDueOdo;
+              record.nextDueDate = recordNextDueDate;
               record.notes = '';
             });
 
-            // Agendar lembrete para cada parcela/cota
-            if (parcelDueDate.getFullYear() >= 2000) {
+            // Agendar lembrete para vencimentos futuros ou documentos
+            if ((isDoc || i > 1) && parcelDueDate.getFullYear() >= 2000) {
               scheduleDocumentReminder({
                 title: `Vencimento próximo: ${formData.serviceType}`,
                 body: `${selectedVehicle.name} - ${description}`,
@@ -875,6 +1048,146 @@ export default function Maintenance() {
       console.error('Erro ao atualizar pagamento:', error);
       Alert.alert('Erro', 'Não foi possível atualizar o status do pagamento');
     }
+  };
+
+  const toggleGroupExpanded = (groupKey: string) => {
+    setExpandedGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }));
+  };
+
+  const renderRecordCard = (record: MaintenanceRecord, compact: boolean = false) => {
+    const isDocRecord = isDocumentCategory(record.serviceType as ServiceType);
+    const isSplitRecord = isSplitInstallmentRecord(record);
+    const isPaid = isRecordPaid(record);
+    const canTogglePaid = isDocRecord || isSplitRecord;
+    const hasValidDueDate =
+      (isDocRecord || isSplitRecord) &&
+      Boolean(record.nextDueDate) &&
+      toTimestamp(record.nextDueDate) > 0 &&
+      !(record.nextDueOdometer > 0 && !isDocRecord);
+
+    return (
+      <View
+        key={record.id}
+        className={
+          compact
+            ? 'bg-slate-50 rounded-lg p-2.5 border border-slate-200'
+            : 'bg-white rounded-lg p-3 border border-slate-200'
+        }
+      >
+        <View className="flex-row justify-between items-start mb-2">
+          <View className="flex-row items-center gap-2 flex-wrap flex-1 pr-2">
+            <View className={`w-2 h-2 rounded-full ${getServiceTypeColor(record.serviceType as ServiceType)}`} />
+            <Text className="font-semibold text-slate-900">{record.serviceType || 'Manutenção'}</Text>
+            {isPaid ? (
+              <View className="px-1.5 py-0.5 bg-emerald-100 border border-emerald-200 rounded">
+                <Text className="text-xs font-medium text-emerald-800">Quitada</Text>
+              </View>
+            ) : !isDateTodayOrPast(record.date) ? (
+              <View className="px-1.5 py-0.5 bg-amber-100 border border-amber-200 rounded">
+                <Text className="text-xs font-medium text-amber-800">Agendada</Text>
+              </View>
+            ) : null}
+          </View>
+          <View className="flex-row items-center gap-2">
+            <TouchableOpacity
+              onPress={() => handleEdit(record)}
+              className="bg-slate-200 px-3 py-1.5 rounded-lg border border-slate-300"
+            >
+              <Text className="text-slate-900 font-semibold text-sm">Editar</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => handleDeletePress(record)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              className="p-1 rounded"
+            >
+              <Ionicons name="trash-outline" size={20} color="#EF4444" />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <Text className="text-slate-600 text-sm mb-1">{record.description || ''}</Text>
+
+        {record.workshopName && (
+          <View className="flex-row items-center gap-1 mb-1">
+            <Ionicons name="storefront-outline" size={14} color="#1E3A8A" />
+            <Text className="text-xs text-primary">{record.workshopName}</Text>
+          </View>
+        )}
+
+        <View className="flex-row flex-wrap gap-4">
+          <View className="flex-row items-center gap-1">
+            <Ionicons name="calendar-outline" size={14} color="#475569" />
+            <Text className="text-xs text-slate-700">
+              {isPaid
+                ? `Pago em ${formatDate(toTimestamp(record.date) || new Date())}`
+                : formatDate(toTimestamp(record.date) || new Date())}
+            </Text>
+          </View>
+          {record.odometer > 0 && (
+            <View className="flex-row items-center gap-1">
+              <Ionicons name="speedometer-outline" size={14} color="#475569" />
+              <Text className="text-xs text-slate-700">{formatNumber(record.odometer)} km</Text>
+            </View>
+          )}
+          <View className="flex-row items-center gap-1">
+            <Ionicons name="cash-outline" size={14} color="#475569" />
+            <Text className="text-xs font-semibold text-slate-900">
+              {formatCurrency(record.cost || 0)}
+              {(record.notes || '').includes('[AUTO-DOC]') && (record.cost || 0) > 0 && (
+                <Text className="text-xs font-normal text-slate-500"> (est.)</Text>
+              )}
+            </Text>
+          </View>
+        </View>
+
+        {record.nextDueOdometer > 0 && (
+          <View className="mt-2 pt-2 border-t border-slate-200">
+            <View className="flex-row items-center gap-1">
+              <Ionicons name="alert-circle-outline" size={14} color="#1E3A8A" />
+              <Text className="text-xs text-slate-700">Próxima troca: {formatNumber(record.nextDueOdometer)} km</Text>
+            </View>
+          </View>
+        )}
+
+        {(hasValidDueDate || canTogglePaid) && (
+          <View className="mt-2 pt-2 border-t border-slate-200 flex-row items-center justify-between gap-2">
+            {hasValidDueDate ? (
+              <View className="flex-row items-center gap-1 flex-1">
+                <Ionicons
+                  name={isPaid ? 'checkmark-circle-outline' : 'alert-circle-outline'}
+                  size={14}
+                  color={isPaid ? '#059669' : '#1E3A8A'}
+                />
+                <Text className="text-xs text-slate-700">
+                  Vencimento: {formatDate(toTimestamp(record.nextDueDate))}
+                </Text>
+              </View>
+            ) : (
+              <View className="flex-1" />
+            )}
+            {canTogglePaid && (
+              isPaid ? (
+                <TouchableOpacity
+                  onPress={() => handleTogglePaid(record)}
+                  className="bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-lg flex-row items-center gap-1"
+                >
+                  <Ionicons name="arrow-undo-outline" size={14} color="#475569" />
+                  <Text className="text-slate-700 font-medium text-xs">Desfazer</Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  onPress={() => handleTogglePaid(record)}
+                  className="bg-emerald-600 px-3 py-1.5 rounded-lg flex-row items-center gap-1"
+                >
+                  <Ionicons name="checkmark-circle-outline" size={16} color="#FFFFFF" />
+                  <Text className="text-white font-semibold text-xs">Quitar</Text>
+                </TouchableOpacity>
+              )
+            )}
+          </View>
+        )}
+      </View>
+    );
   };
 
   const handleCancelEdit = () => {
@@ -1194,6 +1507,38 @@ export default function Maintenance() {
                     />
                   </View>
 
+                  <View className="mb-3">
+                    <Text className="text-sm font-medium text-textSecondary mb-1">Parcelas no cartão (opcional)</Text>
+                    {isEditingIndividualInstallment ? (
+                      <View className="bg-blue-50 border border-blue-200 rounded-lg px-3 py-2.5">
+                        <Text className="text-sm font-medium text-blue-900">
+                          Editando Parcela {formData.installment}
+                        </Text>
+                        <Text className="text-xs text-blue-700 mt-0.5">
+                          Alterações nesta tela atualizam apenas esta parcela.
+                        </Text>
+                      </View>
+                    ) : (
+                      <>
+                        <TextInput
+                          value={formData.installment}
+                          onChangeText={(value) => handleInputChange('installment', value)}
+                          placeholder="Ex: 1 (à vista), 3, 6, 10, 12"
+                          className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                          keyboardType="numeric"
+                          maxLength={2}
+                          placeholderTextColor="#64748B"
+                          style={{ color: '#0F172A' }}
+                        />
+                        {previewInstallmentCount > 1 && previewTotalAmount > 0 && (
+                          <Text className="text-xs font-medium text-emerald-400 mt-1">
+                            Serão geradas {previewInstallmentCount} parcelas de {formatCurrency(previewInstallmentValue)}
+                          </Text>
+                        )}
+                      </>
+                    )}
+                  </View>
+
                   <View className="mb-4">
                     <Text className="text-sm font-medium text-textSecondary mb-1">Próxima troca em Km (opcional)</Text>
                     <TextInput
@@ -1219,10 +1564,12 @@ export default function Maintenance() {
                     {isSyncing
                       ? 'Salvando...'
                       : editingRecord
-                        ? isInstallmentCategory && !isEditingIndividualInstallment && previewInstallmentCount > 1
+                        ? canSplitInstallments && !isEditingIndividualInstallment && previewInstallmentCount > 1
                           ? `Gerar ${previewInstallmentCount} ${formData.serviceType === 'IPVA' ? 'Cotas' : 'Parcelas'}`
                           : 'Atualizar Manutenção'
-                        : 'Salvar Manutenção'}
+                        : canSplitInstallments && previewInstallmentCount > 1
+                          ? `Salvar em ${previewInstallmentCount}x`
+                          : 'Salvar Manutenção'}
                   </Text>
                 </TouchableOpacity>
                 {editingRecord && (
@@ -1262,7 +1609,7 @@ export default function Maintenance() {
               </View>
             </View>
 
-            {filteredRecords.length === 0 ? (
+            {historyDisplayItems.length === 0 ? (
               <View className="py-8">
                 <Text className="text-textSecondary text-center">
                   {showFutureInstallments ? 'Nenhuma manutenção registrada' : 'Nenhuma manutenção realizada até hoje'}
@@ -1282,127 +1629,94 @@ export default function Maintenance() {
               </View>
             ) : (
               <View className="space-y-3">
-                {filteredRecords.map((record: MaintenanceRecord) => {
-                  const isDocRecord = isDocumentCategory(record.serviceType as ServiceType);
-                  const isPaid = isRecordPaid(record);
-                  const hasValidDueDate =
-                    isDocRecord && Boolean(record.nextDueDate) && toTimestamp(record.nextDueDate) > 0;
+                {historyDisplayItems.map((item) => {
+                  if (item.type === 'single') {
+                    return renderRecordCard(item.record, false);
+                  }
+
+                  const isExpanded = Boolean(expandedGroups[item.key]);
+                  const allPaid = item.paidCount === item.totalCount;
 
                   return (
-                  <View key={record.id} className="bg-white rounded-lg p-3 border border-slate-200">
-                    <View className="flex-row justify-between items-start mb-2">
-                      <View className="flex-row items-center gap-2 flex-wrap flex-1 pr-2">
-                        <View className={`w-2 h-2 rounded-full ${getServiceTypeColor(record.serviceType as ServiceType)}`} />
-                        <Text className="font-semibold text-slate-900">{record.serviceType || 'Manutenção'}</Text>
-                        {isPaid ? (
-                          <View className="px-1.5 py-0.5 bg-emerald-100 border border-emerald-200 rounded">
-                            <Text className="text-xs font-medium text-emerald-800">Quitada</Text>
+                    <View key={item.key} className="bg-white rounded-lg p-3 border border-slate-200">
+                      <TouchableOpacity
+                        onPress={() => toggleGroupExpanded(item.key)}
+                        activeOpacity={0.7}
+                      >
+                        <View className="flex-row justify-between items-start mb-1.5">
+                          <View className="flex-row items-center gap-2 flex-wrap flex-1 pr-2">
+                            <View className={`w-2 h-2 rounded-full ${getServiceTypeColor(item.serviceType as ServiceType)}`} />
+                            <Text className="font-semibold text-slate-900">{item.serviceType}</Text>
+                            <View
+                              className={`px-1.5 py-0.5 rounded border ${
+                                allPaid
+                                  ? 'bg-emerald-100 border-emerald-200'
+                                  : 'bg-blue-50 border-blue-200'
+                              }`}
+                            >
+                              <Text
+                                className={`text-xs font-medium ${
+                                  allPaid ? 'text-emerald-800' : 'text-blue-800'
+                                }`}
+                              >
+                                {allPaid
+                                  ? `Quitado (${item.paidCount}/${item.totalCount})`
+                                  : `${item.paidCount}/${item.totalCount} ${item.kindLabel} quitadas`}
+                              </Text>
+                            </View>
                           </View>
-                        ) : !isDateTodayOrPast(record.date) ? (
-                          <View className="px-1.5 py-0.5 bg-amber-100 border border-amber-200 rounded">
-                            <Text className="text-xs font-medium text-amber-800">Agendada</Text>
+                          <View className="flex-row items-center gap-1">
+                            <Text className="text-xs font-medium text-primary">
+                              {isExpanded ? 'Fechar' : 'Abrir'}
+                            </Text>
+                            <Ionicons
+                              name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                              size={18}
+                              color="#1E3A8A"
+                            />
+                          </View>
+                        </View>
+
+                        <Text className="text-slate-700 text-sm font-medium mb-1">
+                          {item.baseDescription}
+                        </Text>
+
+                        {item.workshopName ? (
+                          <View className="flex-row items-center gap-1 mb-1">
+                            <Ionicons name="storefront-outline" size={14} color="#1E3A8A" />
+                            <Text className="text-xs text-primary">{item.workshopName}</Text>
                           </View>
                         ) : null}
-                      </View>
-                      <View className="flex-row items-center gap-2">
-                        <TouchableOpacity
-                          onPress={() => handleEdit(record)}
-                          className="bg-slate-200 px-3 py-1.5 rounded-lg border border-slate-300"
-                        >
-                          <Text className="text-slate-900 font-semibold text-sm">Editar</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          onPress={() => handleDeletePress(record)}
-                          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                          className="p-1 rounded"
-                        >
-                          <Ionicons name="trash-outline" size={20} color="#EF4444" />
-                        </TouchableOpacity>
-                      </View>
-                    </View>
 
-                    <Text className="text-slate-600 text-sm mb-1">{record.description || ''}</Text>
-
-                    {record.workshopName && (
-                      <View className="flex-row items-center gap-1 mb-1">
-                        <Ionicons name="storefront-outline" size={14} color="#1E3A8A" />
-                        <Text className="text-xs text-primary">{record.workshopName}</Text>
-                      </View>
-                    )}
-
-                    <View className="flex-row flex-wrap gap-4">
-                      <View className="flex-row items-center gap-1">
-                        <Ionicons name="calendar-outline" size={14} color="#475569" />
-                        <Text className="text-xs text-slate-700">
-                          {isPaid
-                            ? `Pago em ${formatDate(toTimestamp(record.date) || new Date())}`
-                            : formatDate(toTimestamp(record.date) || new Date())}
-                        </Text>
-                      </View>
-                      {record.odometer > 0 && (
-                        <View className="flex-row items-center gap-1">
-                          <Ionicons name="speedometer-outline" size={14} color="#475569" />
-                          <Text className="text-xs text-slate-700">{formatNumber(record.odometer)} km</Text>
-                        </View>
-                      )}
-                      <View className="flex-row items-center gap-1">
-                        <Ionicons name="cash-outline" size={14} color="#475569" />
-                        <Text className="text-xs font-semibold text-slate-900">
-                          {formatCurrency(record.cost || 0)}
-                          {(record.notes || '').includes('[AUTO-DOC]') && (record.cost || 0) > 0 && (
-                            <Text className="text-xs font-normal text-slate-500"> (est.)</Text>
-                          )}
-                        </Text>
-                      </View>
-                    </View>
-
-                    {record.nextDueOdometer > 0 && (
-                      <View className="mt-2 pt-2 border-t border-slate-200">
-                        <View className="flex-row items-center gap-1">
-                          <Ionicons name="alert-circle-outline" size={14} color="#1E3A8A" />
-                          <Text className="text-xs text-slate-700">Próxima troca: {formatNumber(record.nextDueOdometer)} km</Text>
-                        </View>
-                      </View>
-                    )}
-
-                    {(hasValidDueDate || isDocRecord) && (
-                      <View className="mt-2 pt-2 border-t border-slate-200 flex-row items-center justify-between gap-2">
-                        {hasValidDueDate ? (
-                          <View className="flex-row items-center gap-1 flex-1">
-                            <Ionicons
-                              name={isPaid ? 'checkmark-circle-outline' : 'alert-circle-outline'}
-                              size={14}
-                              color={isPaid ? '#059669' : '#1E3A8A'}
-                            />
-                            <Text className="text-xs text-slate-700">
-                              Vencimento: {formatDate(toTimestamp(record.nextDueDate))}
+                        <View className="flex-row flex-wrap items-center gap-3 mt-0.5">
+                          <View className="flex-row items-center gap-1">
+                            <Ionicons name="cash-outline" size={14} color="#475569" />
+                            <Text className="text-xs font-semibold text-slate-900">
+                              Total: {formatCurrency(item.totalAmount)}
                             </Text>
                           </View>
-                        ) : (
-                          <View className="flex-1" />
-                        )}
-                        {isDocRecord && (
-                          isPaid ? (
-                            <TouchableOpacity
-                              onPress={() => handleTogglePaid(record)}
-                              className="bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-lg flex-row items-center gap-1"
-                            >
-                              <Ionicons name="arrow-undo-outline" size={14} color="#475569" />
-                              <Text className="text-slate-700 font-medium text-xs">Desfazer</Text>
-                            </TouchableOpacity>
-                          ) : (
-                            <TouchableOpacity
-                              onPress={() => handleTogglePaid(record)}
-                              className="bg-emerald-600 px-3 py-1.5 rounded-lg flex-row items-center gap-1"
-                            >
-                              <Ionicons name="checkmark-circle-outline" size={16} color="#FFFFFF" />
-                              <Text className="text-white font-semibold text-xs">Quitar</Text>
-                            </TouchableOpacity>
-                          )
-                        )}
-                      </View>
-                    )}
-                  </View>
+                          {item.remainingAmount > 0 && item.paidCount > 0 && (
+                            <Text className="text-xs text-slate-600">
+                              Falta: {formatCurrency(item.remainingAmount)}
+                            </Text>
+                          )}
+                          {item.nextPendingDueDate && (
+                            <View className="flex-row items-center gap-1">
+                              <Ionicons name="calendar-outline" size={14} color="#475569" />
+                              <Text className="text-xs text-slate-700">
+                                Próx. venc.: {formatDate(item.nextPendingDueDate)}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                      </TouchableOpacity>
+
+                      {isExpanded && (
+                        <View className="mt-3 pt-3 border-t border-slate-200 space-y-2">
+                          {item.items.map(({ record }) => renderRecordCard(record, true))}
+                        </View>
+                      )}
+                    </View>
                   );
                 })}
               </View>

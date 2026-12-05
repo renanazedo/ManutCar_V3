@@ -509,6 +509,8 @@ export default function Dashboard() {
     const latestByType = new Map<string, MaintenanceRecord>();
     const isDocAlertType = (t: string) => isCriticalDocumentType(t) || t === 'CNH';
     const isPaidRecord = (r: MaintenanceRecord) => (r.notes || '').includes('[PAGO]');
+    const isSecondaryInstallment = (r: MaintenanceRecord) =>
+      /^(?:Cota|Parcela)\s+(?!1\/)\d+\/\d+/i.test((r.description || '').trim());
 
     for (const record of maintenanceRecordsList) {
       const type = record.serviceType || 'Manutenção';
@@ -525,6 +527,7 @@ export default function Dashboard() {
           latestByType.set(type, record);
         }
       } else {
+        if (isSecondaryInstallment(record) && (record.odometer || 0) === 0) continue;
         const existing = latestByType.get(type);
         if (!existing || new Date(record.date) > new Date(existing.date)) {
           latestByType.set(type, record);
@@ -565,7 +568,7 @@ export default function Dashboard() {
         }
       }
 
-      if (isValidDueDate(record.nextDueDate)) {
+      if (!isPaidRecord(record) && isValidDueDate(record.nextDueDate)) {
         const dueDate = new Date(record.nextDueDate);
         daysDiff = daysUntil(dueDate);
         if (daysDiff <= 0) {
@@ -581,7 +584,7 @@ export default function Dashboard() {
 
       let criticalAlert = null;
       let criticalDaysDiff: number | undefined;
-      if (isValidDueDate(record.nextDueDate)) {
+      if (!isPaidRecord(record) && isValidDueDate(record.nextDueDate)) {
         const dueDate = new Date(record.nextDueDate);
         criticalDaysDiff = daysUntil(dueDate);
         criticalAlert = getCriticalDocumentAlert(type, criticalDaysDiff);
