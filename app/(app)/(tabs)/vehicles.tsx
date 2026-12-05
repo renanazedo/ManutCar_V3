@@ -441,8 +441,8 @@ export default function Vehicles() {
         }
       });
       
-      // Create CRLV maintenance record if importedCrlvNote exists and plate is valid
-      if (!editingVehicle && savedVehicle && importedCrlvNote && plate.trim()) {
+      // Create or update CRLV and IPVA maintenance records if importedCrlvNote exists and plate is valid
+      if (savedVehicle && importedCrlvNote && plate.trim()) {
         const taxInfo = calcularImpostosVeiculo({
           plate: plate.trim().toUpperCase(),
           model: finalModel,
@@ -450,20 +450,48 @@ export default function Vehicles() {
           year: year,
           fuelType: fuelType,
         });
-        const dueDateStr = getNextDueDate(taxInfo.vencimentoCrlvEstimado);
-        const [day, month, yearNum] = dueDateStr.split('/').map(Number);
-        const dueDate = new Date(yearNum, month - 1, day);
+        
+        const crlvDueDateStr = getNextDueDate(taxInfo.vencimentoCrlvEstimado);
+        const [crlvDay, crlvMonth, crlvYearNum] = crlvDueDateStr.split('/').map(Number);
+        const crlvDueDate = new Date(crlvYearNum, crlvMonth - 1, crlvDay);
+        
+        const ipvaDueDateStr = getNextDueDate(taxInfo.vencimentoIpvaEstimado);
+        const [ipvaDay, ipvaMonth, ipvaYearNum] = ipvaDueDateStr.split('/').map(Number);
+        const ipvaDueDate = new Date(ipvaYearNum, ipvaMonth - 1, ipvaDay);
+        
+        // Fetch existing scheduled maintenance records for this vehicle
+        const existingRecords = await database.get<MaintenanceRecord>('maintenance_records')
+          .query(
+            Q.where('vehicle_id', savedVehicle.id),
+            Q.where('status', 'scheduled')
+          )
+          .fetch();
+        
+        const itemsToSync = [
+          { serviceType: 'CRLV / Licenciamento', dueDate: crlvDueDate },
+          { serviceType: 'IPVA', dueDate: ipvaDueDate },
+        ];
         
         await database.write(async () => {
-          await database.get<MaintenanceRecord>('maintenance_records').create((record) => {
-            record.userId = user.id;
-            record.vehicleId = savedVehicle.id;
-            record.serviceType = 'CRLV / Licenciamento';
-            record.cost = 0;
-            record.status = 'scheduled';
-            record.dueDate = dueDate;
-            record.notes = importedCrlvNote;
-          });
+          for (const item of itemsToSync) {
+            const existing = existingRecords.find(r => r.serviceType === item.serviceType);
+            if (existing) {
+              await existing.update((r) => {
+                r.dueDate = item.dueDate;
+                r.notes = importedCrlvNote;
+              });
+            } else {
+              await database.get<MaintenanceRecord>('maintenance_records').create((record) => {
+                record.userId = user.id;
+                record.vehicleId = savedVehicle.id;
+                record.serviceType = item.serviceType;
+                record.cost = 0;
+                record.status = 'scheduled';
+                record.dueDate = item.dueDate;
+                record.notes = importedCrlvNote;
+              });
+            }
+          }
         });
       }
       
