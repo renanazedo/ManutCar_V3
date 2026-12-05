@@ -11,7 +11,7 @@ Sua missão é melhorar:
 - Legibilidade e clareza
 - Manutenção da base de código (`app/`, `database/`, `contexts/`, `src/utils/`)
 - Performance e segurança
-- Tipagem TypeScript estrita (verificando se `npx tsc --noEmit` passa sem erros)
+- Tipagem TypeScript estrita
 
 Checklist obrigatório:
 ✅ Código simples e direto

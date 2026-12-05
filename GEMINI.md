@@ -15,7 +15,7 @@ O projeto segue filosofia MVP estrita.
 - Evitar dependências desnecessárias.
 - Evitar abstrações prematuras e arquitetura enterprise/corporativa.
 - Preferir funcionalidades nativas do Expo e código explícito.
-- **TypeScript Obrigatório:** Sempre utilizar tipagem estrita e rodar `npx tsc --noEmit` após editar arquivos TypeScript.
+- **TypeScript Obrigatório:** Sempre utilizar tipagem estrita; não executar `npx tsc --noEmit`, `git commit` ou `git push` automaticamente (o usuário roda no terminal, salvo solicitação explícita).
 - **Documentação de Fases:** O arquivo `fases.md` **não deve conter emojis**.
 - Se houver duas soluções possíveis, escolher sempre a mais simples.
 
