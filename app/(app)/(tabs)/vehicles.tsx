@@ -9,7 +9,7 @@ import Vehicle from '@/database/models/Vehicle';
 import FuelRecord from '@/database/models/FuelRecord';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import DailyEarning from '@/database/models/DailyEarning';
-import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
+import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco, findVehicleModel } from '@/constants/vehicleCatalog';
 import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeDetalhadaBrasilApi, FipeLookupResult } from '../../../src/utils/vehicleTaxes';
 import { extractTextFromPdfFile, parseVehicleOrDriverDocument, ParsedCrlvData, ParsedDocumentResult } from '@/src/utils/documentParser';
 import { useRouter } from 'expo-router';
@@ -75,7 +75,7 @@ export default function Vehicles() {
 
   const selectedVehicleInfo = useMemo(() => {
     if (!brand || !model) return null;
-    const modelData = VEHICLE_CATALOG.find(b => b.brand === brand)?.models.find(m => m.name === model);
+    const modelData = findVehicleModel(brand, model);
     const year = vehicleYear ? parseInt(vehicleYear, 10) : null;
     const tco = findVehicleTco(brand, model, fuelType) || 0;
     const uberLabel = year ? getUberEligibilityLabel(modelData, year) : 'Informe o ano para ver elegibilidade Uber';
@@ -799,7 +799,7 @@ export default function Vehicles() {
   const renderVehicleCard = (vehicle: Vehicle) => {
     const tco = findVehicleTco(vehicle.brand, vehicle.model, vehicle.fuelType) || 0;
     const uberLabel = getUberEligibilityLabel(
-      VEHICLE_CATALOG.find(b => b.brand === vehicle.brand)?.models.find(m => m.name === vehicle.model),
+      findVehicleModel(vehicle.brand, vehicle.model),
       vehicle.year
     );
 

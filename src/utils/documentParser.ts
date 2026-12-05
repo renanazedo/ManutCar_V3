@@ -571,31 +571,32 @@ function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
   const marcaModelo = parseMarcaModelo(rawText);
   if (marcaModelo) {
     rawModel = marcaModelo.model;
-    const catalogMatch = matchVehicleFromCatalog(marcaModelo.brand, marcaModelo.model);
-    if (catalogMatch) {
-      brand = catalogMatch.brand;
-      model = catalogMatch.model || marcaModelo.model;
-    } else {
-      brand = marcaModelo.brand ? formatBrandDisplay(normalizeBrandAlias(marcaModelo.brand)) : undefined;
-      model = marcaModelo.model;
+    brand = marcaModelo.brand
+      ? formatBrandDisplay(normalizeBrandAlias(marcaModelo.brand))
+      : undefined;
+    model = marcaModelo.model;
+
+    if (!brand && rawModel) {
+      const catalogMatch = matchVehicleFromCatalog(undefined, rawModel);
+      if (catalogMatch) {
+        brand = catalogMatch.brand;
+      }
     }
   } else {
     const normalizedLines = normalizeTextPreserveLines(rawText);
     const brandMatch = normalizedLines.match(/MARCA\s*:?\s*([^\n]+?)(?=\s+(?:MODELO|VEICULO|PLACA|ANO|CHASSI|RENAVAM|COMBUSTIVEL|COR|ESPECIE)\b|\n|$)/);
     const modelMatch = normalizedLines.match(/(?:MODELO|VEICULO)\s*:?\s*([^\n]+?)(?=\s+(?:PLACA|ANO|CHASSI|RENAVAM|COMBUSTIVEL|COR|ESPECIE)\b|\n|$)/);
     rawModel = modelMatch?.[1]?.trim();
-    
-    const catalogMatch = matchVehicleFromCatalog(
-      brandMatch?.[1]?.trim(),
-      rawModel
-    );
-    
-    if (catalogMatch) {
-      brand = catalogMatch.brand;
-      model = catalogMatch.model || rawModel;
-    } else {
-      brand = brandMatch?.[1]?.trim() ? formatBrandDisplay(normalizeBrandAlias(brandMatch[1].trim())) : undefined;
-      model = rawModel;
+    brand = brandMatch?.[1]?.trim()
+      ? formatBrandDisplay(normalizeBrandAlias(brandMatch[1].trim()))
+      : undefined;
+    model = rawModel;
+
+    if (!brand && rawModel) {
+      const catalogMatch = matchVehicleFromCatalog(undefined, rawModel);
+      if (catalogMatch) {
+        brand = catalogMatch.brand;
+      }
     }
   }
   

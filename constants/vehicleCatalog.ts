@@ -222,6 +222,55 @@ export const VEHICLE_CATALOG: VehicleBrand[] = [
 export const DEFAULT_TCO_PER_KM = 0.68;
 export const GNV_REDUCTION_FACTOR = 0.78;
 
+function normalizeCatalogText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function findVehicleModel(brand: string, model: string): VehicleModel | undefined {
+  if (!brand || !model) return undefined;
+
+  const normBrand = normalizeCatalogText(brand);
+  const brandData = VEHICLE_CATALOG.find((b) => {
+    const catalogBrand = normalizeCatalogText(b.brand);
+    return catalogBrand === normBrand || catalogBrand.split(' ').includes(normBrand);
+  });
+  if (!brandData) return undefined;
+
+  const normModel = normalizeCatalogText(model);
+  const exact = brandData.models.find((m) => normalizeCatalogText(m.name) === normModel);
+  if (exact) return exact;
+
+  const modelTokens = normModel.split(' ').filter(Boolean);
+  if (modelTokens.length === 0) return undefined;
+
+  // Prefer matching the primary model token (e.g., "sandero" in "sandero stepway 16", "elantra" in "elantra gls")
+  let bestModel: VehicleModel | undefined;
+  let bestScore = 0;
+
+  for (const candidate of brandData.models) {
+    const candidateTokens = normalizeCatalogText(candidate.name).split(' ').filter(Boolean);
+    if (candidateTokens.length === 0) continue;
+
+    const primaryMatches = modelTokens[0] === candidateTokens[0];
+    const overlap = candidateTokens.filter((ct) => modelTokens.includes(ct)).length;
+    if (!primaryMatches && overlap === 0) continue;
+
+    const score = (primaryMatches ? 2 : 0) + overlap / candidateTokens.length;
+    if (score > bestScore) {
+      bestScore = score;
+      bestModel = candidate;
+    }
+  }
+
+  return bestModel;
+}
+
 export function findVehicleTco(
   brand?: string,
   model?: string,
@@ -231,18 +280,7 @@ export function findVehicleTco(
     return DEFAULT_TCO_PER_KM;
   }
 
-  const brandData = VEHICLE_CATALOG.find(
-    (b) => b.brand.toLowerCase() === brand.toLowerCase()
-  );
-
-  if (!brandData) {
-    return DEFAULT_TCO_PER_KM;
-  }
-
-  const modelData = brandData.models.find(
-    (m) => m.name.toLowerCase() === model.toLowerCase()
-  );
-
+  const modelData = findVehicleModel(brand, model);
   if (!modelData) {
     return DEFAULT_TCO_PER_KM;
   }
@@ -254,16 +292,6 @@ export function findVehicleTco(
   }
 
   return tco;
-}
-
-export function findVehicleModel(brand: string, model: string): VehicleModel | undefined {
-  const brandData = VEHICLE_CATALOG.find(
-    (b) => b.brand.toLowerCase() === brand.toLowerCase()
-  );
-  if (!brandData) return undefined;
-  return brandData.models.find(
-    (m) => m.name.toLowerCase() === model.toLowerCase()
-  );
 }
 
 export function getUberEligibilityLabel(
