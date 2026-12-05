@@ -25,6 +25,14 @@ export interface ParsedCnhData {
 
 export type ParsedDocumentResult = ParsedCrlvData | ParsedCnhData | null;
 
+interface PdfToken {
+  str: string;
+  x: number;
+  y: number;
+}
+
+let lastPdfTokens: PdfToken[] = [];
+
 function normalizeText(text: string): string {
   return text
     .toUpperCase()
@@ -221,7 +229,71 @@ function extractMarcaModeloFromLineAboveEspecie(normalized: string): { brand?: s
   return null;
 }
 
+const RESERVED_LABELS = new Set([
+  'PLACA', 'RENAVAM', 'EXERCICIO', 'CHASSI', 'PASSAGEIRO', 'AUTOMOVEL', 'ESPECIE', 'TIPO', 'COMBUSTIVEL', 'COR'
+]);
+
+function extractMarcaModeloFromPdfTokens(): { brand?: string; model?: string } | null {
+  if (!lastPdfTokens || lastPdfTokens.length === 0) return null;
+  
+  const labelTokens = lastPdfTokens.filter(t => {
+    const norm = normalizeText(t.str);
+    return norm.includes('MARCA') && norm.includes('MODELO');
+  });
+  
+  if (labelTokens.length === 0) return null;
+  
+  const labelToken = labelTokens[0];
+  const labelX = labelToken.x;
+  const labelY = labelToken.y;
+  
+  const candidateTokens = lastPdfTokens
+    .filter(t => {
+      if (t === labelToken) return false;
+      const norm = normalizeText(t.str);
+      if (!norm) return false;
+      if (RESERVED_LABELS.has(norm)) return false;
+      const dx = Math.abs(t.x - labelX);
+      const dy = labelY - t.y;
+      return dx <= 35 && dy > 2 && dy <= 35;
+    })
+    .sort((a, b) => b.y - a.y);
+  
+  if (candidateTokens.length === 0) return null;
+  
+  const firstToken = candidateTokens[0];
+  const value = firstToken.str.trim();
+  if (!value) return null;
+  
+  if (value.includes('/')) {
+    const parts = value.split('/').map(p => p.trim()).filter(p => p);
+    if (parts.length >= 2) {
+      const brand = normalizeBrandAlias(cleanLabelPrefix(parts[0]));
+      const model = cleanLabelPrefix(parts.slice(1).join(' ').trim());
+      if (brand && !isReservedHeaderWord(brand)) {
+        return { brand, model };
+      }
+    }
+  } else {
+    const parts = value.split(/\s+/).filter(p => p);
+    if (parts.length >= 2) {
+      const brand = normalizeBrandAlias(cleanLabelPrefix(parts[0]));
+      const model = cleanLabelPrefix(parts.slice(1).join(' ').trim());
+      if (brand && !isReservedHeaderWord(brand)) {
+        return { brand, model };
+      }
+    }
+  }
+  
+  return null;
+}
+
 function parseMarcaModelo(text: string): { brand?: string; model?: string } | null {
+  const pdfResult = extractMarcaModeloFromPdfTokens();
+  if (pdfResult && pdfResult.brand && pdfResult.model) {
+    return pdfResult;
+  }
+  
   const normalized = normalizeText(text);
   
   const priorityResult = extractMarcaModeloFromLineAboveEspecie(normalized);
@@ -714,6 +786,19 @@ async function extractTextFromPdfWithPdfJs(file: File): Promise<string> {
       let lastY: number | null = null;
       let lineText = '';
       
+      if (pageNum === 1) {
+        lastPdfTokens = [];
+        for (const item of textContent.items) {
+          if ('str' in item && item.str && item.str.trim()) {
+            lastPdfTokens.push({
+              str: item.str,
+              x: item.transform[4],
+              y: item.transform[5]
+            });
+          }
+        }
+      }
+      
       for (const item of textContent.items) {
         if ('str' in item && item.str) {
           const y = item.transform[5];
@@ -824,6 +909,8 @@ async function extractQrCodeFromPdf(file: File): Promise<string> {
 }
 
 export async function extractTextFromPdfFile(file: File): Promise<string> {
+  lastPdfTokens = [];
+  
   const processingPromise = (async () => {
     try {
       let text = await extractTextFromPdfWithPdfJs(file);
