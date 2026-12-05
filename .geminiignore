@@ -6,3 +6,15 @@ assets/
 supabase/migrations/
 *.txt
 .venv/
+
+# Build, cache e ferramentas auxiliares
+.expo/
+dist/
+web-build/
+.eas/
+coverage/
+.aider*
+.aider.tags.cache.v4/
+.git/
+*.log
+*.tsbuildinfo

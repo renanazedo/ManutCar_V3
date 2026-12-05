@@ -6,6 +6,7 @@ export interface ParsedCrlvData {
   plate?: string;
   brand?: string;
   model?: string;
+  rawModel?: string;
   year?: number;
   fabricationYear?: number;
   renavam?: string;
@@ -40,6 +41,14 @@ function normalizeText(text: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function normalizeTextPreserveLines(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map(line => normalizeText(line))
+    .filter(Boolean)
+    .join('\n');
 }
 
 function extractCurrentPlate(normalized: string): string | undefined {
@@ -150,23 +159,65 @@ function isReservedHeaderWord(text: string): boolean {
   return RESERVED_HEADER_WORDS.has(normalized);
 }
 
-function brandExistsInCatalog(brand: string): boolean {
-  const normalizedBrand = normalizeText(brand);
-  return VEHICLE_CATALOG.some(b => normalizeText(b.brand) === normalizedBrand);
-}
-
-const BRAND_ALIASES: Record<string, string> = {
+export const DENATRAN_BRAND_ALIASES: Record<string, string> = {
   'VW': 'VOLKSWAGEN',
+  'VOLKS': 'VOLKSWAGEN',
+  'VOLKSWAGEN': 'VOLKSWAGEN',
   'GM': 'CHEVROLET',
   'CHEV': 'CHEVROLET',
+  'CHEVR': 'CHEVROLET',
+  'CHEVROLET': 'CHEVROLET',
   'M.BENZ': 'MERCEDES-BENZ',
+  'M BENZ': 'MERCEDES-BENZ',
+  'MBENZ': 'MERCEDES-BENZ',
   'MB': 'MERCEDES-BENZ',
-  'CITROEN': 'CITROEN',
-  'CITROËN': 'CITROEN',
   'MERCEDES': 'MERCEDES-BENZ',
   'BENZ': 'MERCEDES-BENZ',
+  'MERCEDES BENZ': 'MERCEDES-BENZ',
+  'MERCEDES-BENZ': 'MERCEDES-BENZ',
+  'MMC': 'MITSUBISHI',
+  'MIT': 'MITSUBISHI',
+  'MITSUBISHI': 'MITSUBISHI',
+  'KIA MOTORS': 'KIA',
+  'KIA': 'KIA',
+  'CAOA': 'CAOA CHERY',
+  'CHERY': 'CAOA CHERY',
+  'CAOA CHERY': 'CAOA CHERY',
+  'CAOA/CHERY': 'CAOA CHERY',
+  'CHERY/CAOA': 'CAOA CHERY',
+  'PEUG': 'PEUGEOT',
+  'PEUGEOT': 'PEUGEOT',
+  'CITR': 'CITROEN',
+  'CITROEN': 'CITROEN',
+  'CITROËN': 'CITROEN',
+  'REN': 'RENAULT',
+  'RENAULT': 'RENAULT',
+  'HYUN': 'HYUNDAI',
+  'HMB': 'HYUNDAI',
+  'HYUNDAI': 'HYUNDAI',
+  'TOY': 'TOYOTA',
+  'TOYOTA': 'TOYOTA',
+  'HON': 'HONDA',
+  'HONDA': 'HONDA',
+  'NISS': 'NISSAN',
+  'NISSAN': 'NISSAN',
+  'SUZ': 'SUZUKI',
+  'SUZUKI': 'SUZUKI',
+  'SUB': 'SUBARU',
+  'SUBARU': 'SUBARU',
+  'FIAT': 'FIAT',
+  'FORD': 'FORD',
+  'JEEP': 'JEEP',
+  'BYD': 'BYD',
+  'GWM': 'GWM',
+  'RAM': 'RAM',
+  'JAC': 'JAC',
+  'BMW': 'BMW',
+  'AUDI': 'AUDI',
+  'VOLVO': 'VOLVO',
   'LAND ROVER': 'LAND ROVER',
   'LANDROVER': 'LAND ROVER',
+  'LR': 'LAND ROVER',
   'ALFA ROMEO': 'ALFA ROMEO',
   'ALFAROMEO': 'ALFA ROMEO',
   'ASTON MARTIN': 'ASTON MARTIN',
@@ -175,17 +226,74 @@ const BRAND_ALIASES: Record<string, string> = {
   'ROLLSROYCE': 'ROLLS ROYCE',
 };
 
-function normalizeBrandAlias(brand: string): string {
-  const normalized = normalizeText(brand);
-  return BRAND_ALIASES[normalized] || normalized;
+const KNOWN_DENATRAN_BRANDS = new Set<string>(Object.values(DENATRAN_BRAND_ALIASES));
+
+function brandExistsInCatalog(brand: string): boolean {
+  const normalizedBrand = normalizeText(brand);
+  if (KNOWN_DENATRAN_BRANDS.has(normalizedBrand)) {
+    return true;
+  }
+  return VEHICLE_CATALOG.some(b => normalizeText(b.brand) === normalizedBrand);
+}
+
+export function normalizeBrandAlias(brand: string): string {
+  const cleaned = cleanPrefixes(brand);
+  const normalized = normalizeText(cleaned).replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
+  return DENATRAN_BRAND_ALIASES[normalized] || DENATRAN_BRAND_ALIASES[normalizeText(cleaned)] || normalized;
 }
 
 function cleanPrefixes(text: string): string {
   return text
     .replace(/^\d+\s*-\s*/, '')
-    .replace(/^I\/\s*/i, '')
-    .replace(/^IMPORTADO\s*/i, '')
+    .replace(/^(?:I|IMP)\.?\s*\/\s*/i, '')
+    .replace(/^IMPORTADO\s+/i, '')
     .trim();
+}
+
+function splitBrandAndModel(rawValue: string): { brand: string; model: string } | null {
+  const cleaned = cleanPrefixes(cleanLabelPrefix(rawValue));
+  if (!cleaned) return null;
+
+  if (cleaned.includes('/')) {
+    const parts = cleaned.split('/').map(p => p.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      const brand = normalizeBrandAlias(cleanLabelPrefix(parts[0]));
+      const model = cleanLabelPrefix(parts.slice(1).join(' ').trim());
+      if (brand && model && !isReservedHeaderWord(brand) && brandExistsInCatalog(brand)) {
+        return { brand, model };
+      }
+    }
+  }
+
+  const spaceParts = cleaned.split(/\s+/).filter(Boolean);
+  if (spaceParts.length >= 2) {
+    // Try two-word brand first (e.g., CAOA CHERY, LAND ROVER)
+    if (spaceParts.length >= 3) {
+      const twoWordBrand = normalizeBrandAlias(`${spaceParts[0]} ${spaceParts[1]}`);
+      if (!isReservedHeaderWord(twoWordBrand) && brandExistsInCatalog(twoWordBrand)) {
+        return { brand: twoWordBrand, model: cleanLabelPrefix(spaceParts.slice(2).join(' ').trim()) };
+      }
+    }
+    const oneWordBrand = normalizeBrandAlias(spaceParts[0]);
+    if (!isReservedHeaderWord(oneWordBrand) && brandExistsInCatalog(oneWordBrand)) {
+      return { brand: oneWordBrand, model: cleanLabelPrefix(spaceParts.slice(1).join(' ').trim()) };
+    }
+  }
+
+  return null;
+}
+
+function formatBrandDisplay(brand: string): string {
+  const catalogMatch = VEHICLE_CATALOG.find(b => normalizeText(b.brand) === normalizeText(brand));
+  if (catalogMatch) return catalogMatch.brand;
+  if (brand === 'BMW' || brand === 'BYD' || brand === 'GWM' || brand === 'RAM' || brand === 'JAC') {
+    return brand;
+  }
+  return brand
+    .toLowerCase()
+    .split(/([\s-])/)
+    .map(part => (part === ' ' || part === '-' ? part : part.charAt(0).toUpperCase() + part.slice(1)))
+    .join('');
 }
 
 function extractMarcaModeloFromLineAboveEspecie(normalized: string): { brand?: string; model?: string } | null {
@@ -199,29 +307,10 @@ function extractMarcaModeloFromLineAboveEspecie(normalized: string): { brand?: s
     if (hasEspecieKeyword && i > 0) {
       const prevLine = lines[i - 1].trim();
       if (!prevLine) continue;
-      
-      const cleaned = cleanPrefixes(prevLine);
-      if (!cleaned) continue;
-      
-      const slashParts = cleaned.split('/').map(p => p.trim()).filter(p => p);
-      if (slashParts.length >= 2) {
-        let brand = normalizeBrandAlias(slashParts[0]);
-        let model = slashParts.slice(1).join(' ').trim();
-        model = cleanLabelPrefix(model);
-        
-        if (brand && !isReservedHeaderWord(brand) && brandExistsInCatalog(brand)) {
-          return { brand, model };
-        }
-      }
-      
-      const spaceParts = cleaned.split(/\s+/).filter(p => p);
-      if (spaceParts.length >= 2) {
-        const potentialBrand = normalizeBrandAlias(spaceParts[0]);
-        if (brandExistsInCatalog(potentialBrand)) {
-          const brand = potentialBrand;
-          const model = spaceParts.slice(1).join(' ').trim();
-          return { brand, model };
-        }
+
+      const parsed = splitBrandAndModel(prevLine);
+      if (parsed) {
+        return parsed;
       }
     }
   }
@@ -264,28 +353,8 @@ function extractMarcaModeloFromPdfTokens(): { brand?: string; model?: string } |
   const firstToken = candidateTokens[0];
   const value = firstToken.str.trim();
   if (!value) return null;
-  
-  if (value.includes('/')) {
-    const parts = value.split('/').map(p => p.trim()).filter(p => p);
-    if (parts.length >= 2) {
-      const brand = normalizeBrandAlias(cleanLabelPrefix(parts[0]));
-      const model = cleanLabelPrefix(parts.slice(1).join(' ').trim());
-      if (brand && !isReservedHeaderWord(brand)) {
-        return { brand, model };
-      }
-    }
-  } else {
-    const parts = value.split(/\s+/).filter(p => p);
-    if (parts.length >= 2) {
-      const brand = normalizeBrandAlias(cleanLabelPrefix(parts[0]));
-      const model = cleanLabelPrefix(parts.slice(1).join(' ').trim());
-      if (brand && !isReservedHeaderWord(brand)) {
-        return { brand, model };
-      }
-    }
-  }
-  
-  return null;
+
+  return splitBrandAndModel(value);
 }
 
 function parseMarcaModelo(text: string): { brand?: string; model?: string } | null {
@@ -294,47 +363,39 @@ function parseMarcaModelo(text: string): { brand?: string; model?: string } | nu
     return pdfResult;
   }
   
-  const normalized = normalizeText(text);
+  const normalizedWithLines = normalizeTextPreserveLines(text);
   
-  const priorityResult = extractMarcaModeloFromLineAboveEspecie(normalized);
+  const priorityResult = extractMarcaModeloFromLineAboveEspecie(normalizedWithLines);
   if (priorityResult) {
     return priorityResult;
   }
   
-  const marcaModeloMatch = text.match(/MARCA\s*\/\s*MODELO(?:\s*\/\s*VERSAO)?\s*:?\s*([A-Z0-9\s\/\-\.]+)/i);
+  const marcaModeloMatch = normalizedWithLines.match(/MARCA\s*\/\s*MODELO(?:\s*\/\s*VERSAO)?\s*:?\s*([^\n]+)/i);
   if (marcaModeloMatch) {
-    const value = marcaModeloMatch[1].trim();
-    const parts = value.split('/').map(p => p.trim()).filter(p => p);
-    
-    if (parts.length >= 2) {
-      let brand = normalizeBrandAlias(cleanLabelPrefix(parts[0]));
-      let model = parts.slice(1).join(' ').trim();
-      model = cleanLabelPrefix(model);
-      
-      if (brand && !isReservedHeaderWord(brand) && brandExistsInCatalog(brand)) {
-        return { brand, model };
-      }
+    const parsed = splitBrandAndModel(marcaModeloMatch[1]);
+    if (parsed) {
+      return parsed;
     }
   }
 
   const headerWords = ['MARCA', 'MODELO', 'VERSAO', 'VERSÃO', 'ANTERIOR', 'UF', 'ESPECIE', 'ESPÉCIE', 'TIPO', 'COMBUSTIVEL', 'COMBUSTÍVEL'];
-  const standaloneRegex = /\b([A-Z]{2,})\s*\/\s*([A-Z0-9][A-Z0-9\s\-\.]{1,})\b/gi;
+  const standaloneRegex = /\b(?:(?:I|IMP)\.?\s*\/\s*)?([A-Z][A-Z0-9\.]{1,})\s*\/\s*([A-Z0-9][A-Z0-9 \-\.]{1,})\b/gi;
   let standaloneMatch;
   
-  while ((standaloneMatch = standaloneRegex.exec(text)) !== null) {
+  while ((standaloneMatch = standaloneRegex.exec(normalizedWithLines)) !== null) {
     const brand = normalizeBrandAlias(standaloneMatch[1].trim());
-    const model = standaloneMatch[2].trim();
+    const model = cleanLabelPrefix(standaloneMatch[2].trim());
     
     if (headerWords.some(hw => normalizeText(hw) === normalizeText(brand))) {
       continue;
     }
     
-    if (brandExistsInCatalog(brand)) {
+    if (brandExistsInCatalog(brand) && model) {
       return { brand, model };
     }
   }
 
-  const lines = text.split('\n');
+  const lines = normalizedWithLines.split('\n');
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (line.includes('MARCA') && !line.includes('MODELO')) {
@@ -358,6 +419,53 @@ function parseMarcaModelo(text: string): { brand?: string; model?: string } | nu
   return null;
 }
 
+function matchBrandModelsInCatalog(
+  allModels: Array<{ brand: string; model: VehicleModel }>,
+  normBrandHint: string
+): Array<{ brand: string; model: VehicleModel }> {
+  return allModels.filter(m => {
+    const normCatalogBrand = normalizeText(m.brand);
+    if (normCatalogBrand === normBrandHint) return true;
+    // Handle combined catalog entries like "Mitsubishi / Kia"
+    return normCatalogBrand.split('/').some(part => part.trim() === normBrandHint);
+  });
+}
+
+function findBestCatalogModel(
+  candidates: Array<{ brand: string; model: VehicleModel }>,
+  normModelHint: string
+): { brand: string; model: VehicleModel } | null {
+  if (candidates.length === 0 || !normModelHint) return null;
+
+  const exactMatch = candidates.find(m => normalizeText(m.model.name) === normModelHint);
+  if (exactMatch) return exactMatch;
+
+  const partialMatch = candidates.find(m => normModelHint.includes(normalizeText(m.model.name)));
+  if (partialMatch) return partialMatch;
+
+  const hintTokens = normModelHint.split(/\s+/).filter(w => w.length >= 2);
+  let bestCandidate: { brand: string; model: VehicleModel } | null = null;
+  let bestScore = 0;
+
+  for (const candidate of candidates) {
+    const modelTokens = normalizeText(candidate.model.name).split(/\s+/).filter(Boolean);
+    const matches = hintTokens.filter(ht => modelTokens.some(mt => mt === ht || (ht.length >= 3 && mt.startsWith(ht))));
+    if (matches.length === 0) continue;
+
+    // Require at least the primary model name token (or >=2 matching tokens)
+    const primaryMatches = modelTokens.length > 0 && hintTokens.includes(modelTokens[0]);
+    if (!primaryMatches && matches.length < 2) continue;
+
+    const score = matches.length / Math.max(modelTokens.length, 1);
+    if (score > bestScore) {
+      bestScore = score;
+      bestCandidate = candidate;
+    }
+  }
+
+  return bestCandidate;
+}
+
 function matchVehicleFromCatalog(brandHint?: string, modelHint?: string): { brand: string; model: string } | null {
   const allModels: Array<{ brand: string; model: VehicleModel }> = [];
   
@@ -367,83 +475,42 @@ function matchVehicleFromCatalog(brandHint?: string, modelHint?: string): { bran
     }
   }
   
-  const normBrandHint = brandHint ? normalizeText(brandHint) : '';
+  const normBrandHint = brandHint ? normalizeBrandAlias(brandHint) : '';
   const normModelHint = modelHint ? normalizeText(modelHint) : '';
   
   if (normBrandHint && normModelHint) {
-    const brandMatch = allModels.find(m => 
-      normalizeText(m.brand) === normBrandHint
-    );
-    if (brandMatch) {
-      const exactModelMatch = allModels
-        .filter(m => m.brand === brandMatch.brand)
-        .find(m => normalizeText(m.model.name) === normModelHint);
-      if (exactModelMatch) return { brand: exactModelMatch.brand, model: exactModelMatch.model.name };
-      
-      const partialModelMatch = allModels
-        .filter(m => m.brand === brandMatch.brand)
-        .find(m => normModelHint.includes(normalizeText(m.model.name)));
-      if (partialModelMatch) return { brand: partialModelMatch.brand, model: partialModelMatch.model.name };
-
-      const modelWords = normModelHint.split(/\s+/).filter(w => w.length > 2);
-      for (const word of modelWords) {
-        const wordMatch = allModels
-          .filter(m => m.brand === brandMatch.brand)
-          .find(m => normalizeText(m.model.name).includes(word));
-        if (wordMatch) return { brand: wordMatch.brand, model: wordMatch.model.name };
+    const brandCandidates = matchBrandModelsInCatalog(allModels, normBrandHint);
+    if (brandCandidates.length > 0) {
+      const matched = findBestCatalogModel(brandCandidates, normModelHint);
+      if (matched) {
+        return {
+          brand: matched.brand === 'Mitsubishi / Kia' ? formatBrandDisplay(normBrandHint) : matched.brand,
+          model: matched.model.name,
+        };
       }
-
-      const catalogModelWords = new Set<string>();
-      for (const m of allModels.filter(m => m.brand === brandMatch.brand)) {
-        for (const w of normalizeText(m.model.name).split(/\s+/)) {
-          if (w.length > 2) catalogModelWords.add(w);
-        }
-      }
-      for (const word of modelWords) {
-        if (catalogModelWords.has(word)) {
-          const wordMatch = allModels
-            .filter(m => m.brand === brandMatch.brand)
-            .find(m => normalizeText(m.model.name).includes(word));
-          if (wordMatch) return { brand: wordMatch.brand, model: wordMatch.model.name };
-        }
-      }
+      // Preserve CRLV model when brand is known but exact trim isn't in catalog
+      return {
+        brand: brandCandidates[0].brand === 'Mitsubishi / Kia' ? formatBrandDisplay(normBrandHint) : brandCandidates[0].brand,
+        model: modelHint!.trim(),
+      };
     }
+    return { brand: formatBrandDisplay(normBrandHint), model: modelHint!.trim() };
   }
   
   if (normBrandHint) {
-    const brandMatch = allModels.find(m => 
-      normalizeText(m.brand) === normBrandHint
-    );
-    if (brandMatch) {
-      if (normModelHint) {
-        const modelMatch = allModels
-          .filter(m => m.brand === brandMatch.brand)
-          .find(m => normModelHint.includes(normalizeText(m.model.name)));
-        if (modelMatch) return { brand: modelMatch.brand, model: modelMatch.model.name };
-
-        const modelWords = normModelHint.split(/\s+/).filter(w => w.length > 2);
-        for (const word of modelWords) {
-          const wordMatch = allModels
-            .filter(m => m.brand === brandMatch.brand)
-            .find(m => normalizeText(m.model.name).includes(word));
-          if (wordMatch) return { brand: wordMatch.brand, model: wordMatch.model.name };
-        }
-      }
-      return { brand: brandMatch.brand, model: brandMatch.model.name };
+    const brandCandidates = matchBrandModelsInCatalog(allModels, normBrandHint);
+    if (brandCandidates.length > 0) {
+      return {
+        brand: brandCandidates[0].brand === 'Mitsubishi / Kia' ? formatBrandDisplay(normBrandHint) : brandCandidates[0].brand,
+        model: brandCandidates[0].model.name,
+      };
     }
+    return { brand: formatBrandDisplay(normBrandHint), model: '' };
   }
   
   if (normModelHint) {
-    const modelMatch = allModels.find(m => 
-      normModelHint.includes(normalizeText(m.model.name))
-    );
-    if (modelMatch) return { brand: modelMatch.brand, model: modelMatch.model.name };
-
-    const modelWords = normModelHint.split(/\s+/).filter(w => w.length > 2);
-    for (const word of modelWords) {
-      const wordMatch = allModels.find(m => normalizeText(m.model.name).includes(word));
-      if (wordMatch) return { brand: wordMatch.brand, model: wordMatch.model.name };
-    }
+    const matched = findBestCatalogModel(allModels, normModelHint);
+    if (matched) return { brand: matched.brand, model: matched.model.name };
   }
   
   return null;
@@ -499,32 +566,36 @@ function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
   
   let brand: string | undefined;
   let model: string | undefined;
+  let rawModel: string | undefined;
   
-  const marcaModelo = parseMarcaModelo(normalized);
+  const marcaModelo = parseMarcaModelo(rawText);
   if (marcaModelo) {
+    rawModel = marcaModelo.model;
     const catalogMatch = matchVehicleFromCatalog(marcaModelo.brand, marcaModelo.model);
     if (catalogMatch) {
       brand = catalogMatch.brand;
-      model = catalogMatch.model;
+      model = catalogMatch.model || marcaModelo.model;
     } else {
-      brand = marcaModelo.brand;
+      brand = marcaModelo.brand ? formatBrandDisplay(normalizeBrandAlias(marcaModelo.brand)) : undefined;
       model = marcaModelo.model;
     }
   } else {
-    const brandMatch = normalized.match(/MARCA\s*:?\s*([A-Z\s]+)/);
-    const modelMatch = normalized.match(/(?:MODELO|VEICULO)\s*:?\s*([A-Z0-9\s]+)/);
+    const normalizedLines = normalizeTextPreserveLines(rawText);
+    const brandMatch = normalizedLines.match(/MARCA\s*:?\s*([^\n]+?)(?=\s+(?:MODELO|VEICULO|PLACA|ANO|CHASSI|RENAVAM|COMBUSTIVEL|COR|ESPECIE)\b|\n|$)/);
+    const modelMatch = normalizedLines.match(/(?:MODELO|VEICULO)\s*:?\s*([^\n]+?)(?=\s+(?:PLACA|ANO|CHASSI|RENAVAM|COMBUSTIVEL|COR|ESPECIE)\b|\n|$)/);
+    rawModel = modelMatch?.[1]?.trim();
     
     const catalogMatch = matchVehicleFromCatalog(
       brandMatch?.[1]?.trim(),
-      modelMatch?.[1]?.trim()
+      rawModel
     );
     
     if (catalogMatch) {
       brand = catalogMatch.brand;
-      model = catalogMatch.model;
+      model = catalogMatch.model || rawModel;
     } else {
-      brand = brandMatch?.[1]?.trim();
-      model = modelMatch?.[1]?.trim();
+      brand = brandMatch?.[1]?.trim() ? formatBrandDisplay(normalizeBrandAlias(brandMatch[1].trim())) : undefined;
+      model = rawModel;
     }
   }
   
@@ -541,6 +612,7 @@ function extractCrlvData(normalized: string, rawText: string): ParsedCrlvData {
     plate,
     brand,
     model,
+    rawModel,
     year: yearPair.modelYear,
     fabricationYear: yearPair.fabricationYear,
     renavam,

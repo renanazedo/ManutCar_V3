@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { normalizeBrandAlias } from './documentParser';
 
 export interface VehicleTaxParams {
   plate?: string;
@@ -209,7 +210,94 @@ export async function saveFipeOverride(vehicleId: string, valor: number | null):
 
 const BRASIL_API_BASE = 'https://brasilapi.com.br/api/fipe';
 
-async function fetchWithTimeout(url: string, timeoutMs = 5000): Promise<Response> {
+export interface FipeLookupResult {
+  valor: number;
+  marca: string;
+  modelo: string;
+  anoModelo: number;
+  combustivel: string;
+  codigoFipe: string;
+  aproximado: boolean;
+}
+
+interface FipeMarcaItem {
+  nome: string;
+  valor: string;
+}
+
+interface FipeVeiculoItem {
+  modelo?: string;
+  nome?: string;
+  valor: string;
+}
+
+interface FipeAnoItem {
+  nome: string;
+  valor: string;
+}
+
+interface FipeDetalheResponse {
+  valor?: string;
+  Valor?: string;
+  marca?: string;
+  modelo?: string;
+  anoModelo?: number;
+  combustivel?: string;
+  codigoFipe?: string;
+}
+
+const FIPE_BRAND_CANONICAL_HINTS: Record<string, string> = {
+  VOLKSWAGEN: 'vw volkswagen',
+  CHEVROLET: 'gm chevrolet',
+  KIA: 'kia motors',
+  'MERCEDES-BENZ': 'mercedes benz',
+  'CAOA CHERY': 'caoa chery',
+  CITROEN: 'citroen',
+  'LAND ROVER': 'land rover',
+  MITSUBISHI: 'mitsubishi',
+};
+
+const CRLV_MODEL_ABBREVIATIONS: Record<string, string> = {
+  mt: 'mec',
+  mec: 'mec',
+  at: 'aut',
+  aut: 'aut',
+  cvt: 'aut',
+  cl: 'comfortline',
+  comf: 'comfort',
+  tl: 'trendline',
+  hl: 'highline',
+  exp: 'expression',
+  auth: 'authentique',
+  dyn: 'dynamique',
+  sed: 'sedan',
+  sd: 'sedan',
+  hat: 'hatch',
+  ht: 'hatch',
+  tb: 'turbo',
+  end: 'endurance',
+  freed: 'freedom',
+  volc: 'volcano',
+  lt2: 'lt',
+  prem: 'premier',
+};
+
+const FIPE_MODEL_NOISE_WORDS = new Set([
+  'flex', 'flexpower', 'total', 'totalflex', '12v', '8v', '16v', '6v', '2p', '3p', '4p', '5p', 'de', 'e', 't',
+]);
+
+const COMPACT_ENGINE_CODES: Record<string, string> = {
+  '10': '1.0',
+  '13': '1.3',
+  '14': '1.4',
+  '15': '1.5',
+  '16': '1.6',
+  '18': '1.8',
+  '20': '2.0',
+  '24': '2.4',
+};
+
+async function fetchWithTimeout(url: string, timeoutMs = 6000): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -229,70 +317,298 @@ function normalizeText(text: string): string {
     .trim();
 }
 
-function findBestMatch<T extends { nome: string; valor: string }>(
-  items: T[],
-  target: string,
-  key: 'nome' | 'valor' = 'nome'
-): T | null {
-  const normalizedTarget = normalizeText(target);
-  let bestMatch: T | null = null;
+function tokenizeFipeModel(text: string): string[] {
+  const prepared = text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    // Expand compact CRLV codes like 10MT, 1.0T, 10AT, 10M, 16AT before dot handling
+    .replace(/\b(\d)\.?(\d)(mt|at|m|t)\b/g, (_, a, b, suffix) => {
+      const expandedSuffix = suffix === 't' ? 'turbo' : suffix === 'm' ? 'mec' : suffix;
+      return `${a}DOT${b} ${expandedSuffix}`;
+    })
+    // Preserve decimal engine displacements (1.0, 1.4, 1.6, 2.0)
+    .replace(/(\d)\.(\d)/g, '$1DOT$2')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/(\d)dot(\d)/g, '$1.$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!prepared) return [];
+
+  const rawTokens = prepared.split(' ').filter(Boolean);
+  const tokens: string[] = [];
+
+  for (let i = 0; i < rawTokens.length; i++) {
+    let token = rawTokens[i];
+    if (i > 0 && COMPACT_ENGINE_CODES[token]) {
+      token = COMPACT_ENGINE_CODES[token];
+    }
+    token = CRLV_MODEL_ABBREVIATIONS[token] || token;
+    if (FIPE_MODEL_NOISE_WORDS.has(token)) continue;
+    tokens.push(token);
+  }
+
+  return tokens;
+}
+
+function resolveCombinedBrandForFipe(brand: string, model: string): string {
+  const norm = normalizeText(brand);
+  if (norm === 'mitsubishi kia') {
+    const normModel = normalizeText(model);
+    if (/(sportage|cerato|seltos|sorento|picanto|soul|stonic|niro)/.test(normModel)) {
+      return 'KIA';
+    }
+    return 'MITSUBISHI';
+  }
+  return brand;
+}
+
+function findBestBrandMatch(marcas: FipeMarcaItem[], brand: string, model: string): FipeMarcaItem | null {
+  const resolvedBrand = resolveCombinedBrandForFipe(brand, model);
+  const canonicalUpper = normalizeBrandAlias(resolvedBrand);
+  const targetHint = FIPE_BRAND_CANONICAL_HINTS[canonicalUpper] || normalizeText(canonicalUpper);
+  const targetTokens = normalizeText(targetHint).split(' ').filter(Boolean);
+  const canonicalTokens = normalizeText(canonicalUpper).split(' ').filter(Boolean);
+
+  let best: FipeMarcaItem | null = null;
   let bestScore = 0;
 
-  for (const item of items) {
-    const normalizedItem = normalizeText(item[key]);
-    if (normalizedItem === normalizedTarget) return item;
-
-    const targetWords = normalizedTarget.split(' ');
-    const itemWords = normalizedItem.split(' ');
-    let matches = 0;
-    for (const tw of targetWords) {
-      if (itemWords.some(iw => iw.includes(tw) || tw.includes(iw))) matches++;
+  for (const marca of marcas) {
+    const itemNorm = normalizeText(marca.nome);
+    if (itemNorm === targetHint || itemNorm === normalizeText(canonicalUpper)) {
+      return marca;
     }
-    const score = matches / Math.max(targetWords.length, itemWords.length);
-    if (score > bestScore && score > 0.5) {
+
+    const itemTokens = itemNorm.split(' ').filter(Boolean);
+    const matchedTarget = targetTokens.filter(t => itemTokens.includes(t)).length;
+    const matchedCanonical = canonicalTokens.filter(t => itemTokens.includes(t)).length;
+
+    const allCanonicalMatched = canonicalTokens.length > 0 && matchedCanonical === canonicalTokens.length;
+    const allTargetMatched = targetTokens.length > 0 && matchedTarget === targetTokens.length;
+
+    let score = Math.max(
+      matchedTarget / Math.max(targetTokens.length, itemTokens.length),
+      matchedCanonical / Math.max(canonicalTokens.length, itemTokens.length)
+    );
+
+    if (allTargetMatched) score = Math.max(score, 0.92);
+    else if (allCanonicalMatched) score = Math.max(score, 0.85);
+
+    // Slight preference for exact token-length match (e.g., "Caoa Chery" over "Caoa Chery/Chery")
+    if (score > 0 && itemTokens.length === targetTokens.length) {
+      score += 0.03;
+    }
+
+    if (score > bestScore && score >= 0.6) {
       bestScore = score;
-      bestMatch = item;
+      best = marca;
     }
   }
-  return bestMatch;
+
+  return best;
+}
+
+interface RankedModelCandidate {
+  item: FipeVeiculoItem;
+  label: string;
+  score: number;
+  isExact: boolean;
+}
+
+function scoreModelAgainstTarget(candidateTokens: string[], targetTokens: string[]): number {
+  if (candidateTokens.length === 0 || targetTokens.length === 0) return 0;
+
+  const primaryTarget = targetTokens[0];
+  const primaryMatch = candidateTokens.some(ct =>
+    ct === primaryTarget || (primaryTarget.length >= 3 && ct.startsWith(primaryTarget))
+  );
+  if (!primaryMatch) return 0;
+
+  let matchedCount = 0;
+  let weightedMatched = 0;
+  let totalWeight = 0;
+
+  for (let i = 0; i < targetTokens.length; i++) {
+    const tw = targetTokens[i];
+    const weight = i === 0 ? 2.0 : /^\d+\.\d+$/.test(tw) ? 1.4 : 1.0;
+    totalWeight += weight;
+
+    const isMatched = candidateTokens.some(ct => {
+      if (ct === tw) return true;
+      if (tw.length >= 3 && ct.startsWith(tw)) return true;
+      if (ct.length >= 3 && tw.startsWith(ct)) return true;
+      return false;
+    });
+
+    if (isMatched) {
+      matchedCount++;
+      weightedMatched += weight;
+    }
+  }
+
+  if (matchedCount === 0) return 0;
+
+  const recall = weightedMatched / totalWeight;
+  // Penalize slightly if candidate has extra differentiating trim tokens (e.g. "Plus", "Sedan")
+  const extraTokens = Math.max(0, candidateTokens.length - matchedCount);
+  const precisionPenalty = extraTokens * 0.03;
+
+  return Math.max(0, recall - precisionPenalty);
+}
+
+function rankFipeModelCandidates(
+  veiculos: FipeVeiculoItem[],
+  model: string,
+  rawModelHint?: string
+): RankedModelCandidate[] {
+  const targets = [rawModelHint, model]
+    .map(t => (t || '').trim())
+    .filter((t, idx, arr) => Boolean(t) && arr.indexOf(t) === idx);
+
+  const ranked: RankedModelCandidate[] = [];
+
+  for (const item of veiculos) {
+    const label = (item.modelo || item.nome || '').trim();
+    if (!label) continue;
+
+    const normLabel = normalizeText(label);
+    const candidateTokens = tokenizeFipeModel(label);
+    let bestScore = 0;
+    let isExact = false;
+
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i];
+      if (normLabel === normalizeText(target)) {
+        bestScore = 1.0;
+        isExact = true;
+        break;
+      }
+
+      const targetTokens = tokenizeFipeModel(target);
+      const score = scoreModelAgainstTarget(candidateTokens, targetTokens);
+      // Slight priority to rawModelHint when it carries CRLV trim tokens
+      const adjustedScore = i === 0 && targets.length > 1 ? score + 0.01 : score;
+      if (adjustedScore > bestScore) {
+        bestScore = adjustedScore;
+      }
+    }
+
+    if (bestScore >= 0.45) {
+      ranked.push({ item, label, score: bestScore, isExact });
+    }
+  }
+
+  return ranked.sort((a, b) => b.score - a.score);
+}
+
+function pickBestYearEntry(anos: FipeAnoItem[], targetYear: number, fuelType?: string): FipeAnoItem | null {
+  const matchingYear = anos.filter(a => a.valor.startsWith(`${targetYear}-`));
+  if (matchingYear.length === 0) return null;
+  if (matchingYear.length === 1) return matchingYear[0];
+
+  const normFuel = normalizeText(fuelType || '');
+  const preferredSuffixes: string[] = [];
+
+  if (normFuel.includes('diesel')) {
+    preferredSuffixes.push('-3');
+  } else if (normFuel.includes('etanol') || normFuel.includes('alcool')) {
+    preferredSuffixes.push('-2', '-5', '-1');
+  } else if (normFuel.includes('gasolina')) {
+    preferredSuffixes.push('-1', '-5');
+  } else {
+    // Flex / GNV / Eletrico fallback: Flex (-5) or Gasolina (-1)
+    preferredSuffixes.push('-5', '-1');
+  }
+
+  for (const suffix of preferredSuffixes) {
+    const found = matchingYear.find(a => a.valor.endsWith(suffix));
+    if (found) return found;
+  }
+
+  return matchingYear[0];
+}
+
+function parseBrlCurrency(raw?: string): number | null {
+  if (!raw) return null;
+  const cleaned = raw.replace('R$', '').replace(/\./g, '').replace(',', '.').trim();
+  const parsed = parseFloat(cleaned);
+  return !isNaN(parsed) && parsed > 0 ? parsed : null;
+}
+
+export async function buscarFipeDetalhadaBrasilApi(
+  brand: string,
+  model: string,
+  year: number,
+  fuelType?: string,
+  rawModelHint?: string
+): Promise<FipeLookupResult | null> {
+  try {
+    if (!brand?.trim() || (!model?.trim() && !rawModelHint?.trim())) return null;
+
+    const marcasResponse = await fetchWithTimeout(`${BRASIL_API_BASE}/marcas/v1/carros`);
+    if (!marcasResponse.ok) return null;
+    const marcas = (await marcasResponse.json()) as FipeMarcaItem[];
+
+    const marcaMatch = findBestBrandMatch(marcas, brand, rawModelHint || model);
+    if (!marcaMatch) return null;
+
+    const veiculosResponse = await fetchWithTimeout(
+      `${BRASIL_API_BASE}/veiculos/v1/carros/${marcaMatch.valor}`
+    );
+    if (!veiculosResponse.ok) return null;
+    const veiculos = (await veiculosResponse.json()) as FipeVeiculoItem[];
+
+    const candidates = rankFipeModelCandidates(veiculos, model, rawModelHint);
+    if (candidates.length === 0) return null;
+
+    const currentYear = new Date().getFullYear();
+    const targetYear = year && year >= 1990 && year <= currentYear + 1 ? year : currentYear;
+
+    // Try up to top 3 model candidates in case the top trim doesn't exist for targetYear
+    for (const candidate of candidates.slice(0, 3)) {
+      const anosResponse = await fetchWithTimeout(
+        `${BRASIL_API_BASE}/anos/v1/carros/${marcaMatch.valor}/${candidate.item.valor}`
+      );
+      if (!anosResponse.ok) continue;
+
+      const anos = (await anosResponse.json()) as FipeAnoItem[];
+      const anoMatch = pickBestYearEntry(anos, targetYear, fuelType);
+      if (!anoMatch) continue;
+
+      const detalheResponse = await fetchWithTimeout(
+        `${BRASIL_API_BASE}/detalhes/v1/carros/${marcaMatch.valor}/${candidate.item.valor}/${anoMatch.valor}`
+      );
+      if (!detalheResponse.ok) continue;
+
+      const detalhe = (await detalheResponse.json()) as FipeDetalheResponse;
+      const valor = parseBrlCurrency(detalhe.valor || detalhe.Valor);
+      if (!valor) continue;
+
+      return {
+        valor,
+        marca: detalhe.marca || marcaMatch.nome,
+        modelo: detalhe.modelo || candidate.label,
+        anoModelo: detalhe.anoModelo || targetYear,
+        combustivel: detalhe.combustivel || '',
+        codigoFipe: detalhe.codigoFipe || '',
+        aproximado: !candidate.isExact,
+      };
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export async function buscarFipeBrasilApi(
   brand: string,
   model: string,
-  year: number
+  year: number,
+  fuelType?: string,
+  rawModelHint?: string
 ): Promise<number | null> {
-  try {
-    const marcasResponse = await fetchWithTimeout(`${BRASIL_API_BASE}/marcas/v1`);
-    if (!marcasResponse.ok) return null;
-    const marcas = await marcasResponse.json();
-
-    const marcaMatch = findBestMatch(marcas, brand);
-    if (!marcaMatch) return null;
-
-    const veiculosResponse = await fetchWithTimeout(
-      `${BRASIL_API_BASE}/veiculos/v1/${marcaMatch.valor}`
-    );
-    if (!veiculosResponse.ok) return null;
-    const veiculos = await veiculosResponse.json();
-
-    const modeloMatch = findBestMatch(veiculos, model);
-    if (!modeloMatch) return null;
-
-    const currentYear = new Date().getFullYear();
-    const targetYear = year && year >= 1990 && year <= currentYear + 1 ? year : currentYear;
-    const yearStr = `${targetYear}-1`;
-
-    const precoResponse = await fetchWithTimeout(
-      `${BRASIL_API_BASE}/preco/v1/${modeloMatch.valor}/${yearStr}`
-    );
-    if (!precoResponse.ok) return null;
-    const precoData = await precoResponse.json();
-
-    const valorStr = precoData.Valor?.replace('R$', '').replace('.', '').replace(',', '.').trim();
-    const valor = parseFloat(valorStr);
-    return isNaN(valor) ? null : valor;
-  } catch {
-    return null;
-  }
+  const result = await buscarFipeDetalhadaBrasilApi(brand, model, year, fuelType, rawModelHint);
+  return result?.valor ?? null;
 }

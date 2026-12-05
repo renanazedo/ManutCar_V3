@@ -1,18 +1,18 @@
-### Roadmap e Status de Desenvolvimento - ManutCar V3
+# Roadmap e Status de Desenvolvimento - ManutCar V3
 
-Ultima atualizacao: 03/12/2026 - 16:38
+Ultima atualizacao: 05/12/2026 - 09:25
 Repositorio: renanazedo/ManutCar_V3 (branch main)
 Deploy Web/PWA: manutcarv3.vercel.app
 Principio: Cada fase entrega valor real no celular e no navegador (Offline-First), sem infraestrutura invisivel e sem complexidade desnecessaria.
 
-#### Fase 0 - Fundacao [CONCLUIDA]
+## Fase 0 - Fundacao [CONCLUIDA]
 
 * Repositorio e Deploy Continuo: GitHub conectado a Vercel com deploy automatico da branch main (sem dependencia de conta EAS).
 * Stack Universal Offline-First: Expo Router (app/(app)/(tabs)/...), TypeScript e NativeWind v2.
 * Backend e Seguranca: Projeto Supabase configurado com Auth e Row Level Security (RLS) nas 4 tabelas principais (vehicles, fuel_records, maintenance_records, daily_earnings).
 * PWA Instalavel e Polimento: Funcionamento offline validado e console de debug (Eruda) restrito apenas ao parametro ?debug=1.
 
-#### Fase 1 - Core Offline: "O Caderno Inteligente" [CONCLUIDA]
+## Fase 1 - Core Offline: "O Caderno Inteligente" [CONCLUIDA]
 
 * Banco Local Robusto: WatermelonDB (SQLite nativo no mobile / LokiJS IndexedDB na Web).
 * Tela Garagem (vehicles.tsx): Cadastro em cascata Marca -> Modelo + calculo automatico de TCO (Custo Total por Quilometro) e elegibilidade Uber.
@@ -20,12 +20,12 @@ Principio: Cada fase entrega valor real no celular e no navegador (Offline-First
 * Dashboard Offline e Lucro Liquido Real (index.tsx): Cards nativos com NativeWind v2 exibindo Consumo Medio, Gasto do Mes, Reserva Sugerida (TCO) e Lucro Liquido Real (Mes Atual e Todo Periodo).
 * Historico e Exportacao CSV: Edicao, exclusao e exportacao manual em planilha CSV para controle fiscal e contador.
 
-#### Fase 2 - Nuvem e Conta: "Meus Dados Me Seguem" [CONCLUIDA]
+## Fase 2 - Nuvem e Conta: "Meus Dados Me Seguem" [CONCLUIDA]
 
 * Autenticacao Supabase: Login e cadastro integrados com isolamento por user_id.
 * Sync Bidirecional Multi-Dispositivo: Criacao em modo aviao, subida automatica ao reconectar, edicao offline e exclusao em cascata validados na pratica entre celular e PC.
 
-#### Fase 3 - Polimento, Hardening e Auditoria Tecnica [CONCLUIDA]
+## Fase 3 - Polimento, Hardening e Auditoria Tecnica [CONCLUIDA]
 
 * Hardening do Sync Offline-First (database/sync.ts):
   * Suporte a RFC 4122 UUID v1-v5 (compatibilidade total com IDs legados e novos).
@@ -44,7 +44,7 @@ Principio: Cada fase entrega valor real no celular e no navegador (Offline-First
   * Chave de deduplicacao por id:data_vencimento + limpeza de entradas antigas.
   * Datas normalizadas para meia-noite local (inicio do dia) - evita disparos duplicados por fuso/horario de verao.
 
-#### Fase 4 - Crescimento e Sistema de Indicacoes QR Code + Padrinho [CONCLUIDA]
+## Fase 4 - Crescimento e Sistema de Indicacoes QR Code + Padrinho [CONCLUIDA]
 
 * Tabela public.profiles e Recompensa Automatica no Supabase:
   * Tabela public.profiles com RLS (referral_code unico de 6 caracteres, referred_by, pro_until) e bloqueio de UPDATE direto pelo cliente.
@@ -59,10 +59,18 @@ Principio: Cada fase entrega valor real no celular e no navegador (Offline-First
 * Identidade Visual Pro no Dashboard (app/(app)/(tabs)/index.tsx):
   * Pilula dourada PRO discreta no cabecalho quando o Plano Pro esta ativo, com rolagem suave ate o card de validade e indicacoes no rodape.
 
-#### Fase 5 - Monetizacao e Recursos Pro [EM ANDAMENTO]
+## Fase 5 - Monetizacao e Recursos Pro [EM ANDAMENTO]
 
 * [CONCLUIDO] Relatorios Avancados Pro (src/utils/advancedReport.ts + index.tsx): Resumo financeiro auxiliar para Contador/IR (Mes Atual e Todo o Periodo), receita por plataforma, evolucao mensal, Custo Real/km, Tarifa Minima Recomendada/km (+35%), impressao/PDF A4 no Web + resumo compartilhavel no Mobile, Planilha Contador (.CSV UTF-8 pt-BR) e trava Freemium para usuarios Gratis.
 * [CONCLUIDO] Checkout Direto Plano Pro (Pix / Stripe): Edge Functions create-checkout e stripe-webhook no Supabase com deploy automatizado via GitHub Actions, suporte a assinatura recorrente no Cartao e pagamento avulso via Pix (mensal 30 dias a R$ 14,90 e anual 365 dias a R$ 119,90), modal de upgrade Pro integrado no app e liberacao automatica de pro_until em public.profiles validada ponta a ponta.
 * [CONCLUIDO] FIPE Persistente e Motor Unico de TCO Realista (database/schema.ts v4, database/sync.ts, src/utils/tcoEngine.ts, vehicles.tsx, index.tsx, advancedReport.ts): Persistencia offline-first e sincronizacao na nuvem do valor FIPE oficial (BrasilAPI) e manual, migracao automatica do cache legado, calculo unificado de TCO separando Custo Variavel Observado, Custos Fixos + Depreciacao sobre FIPE e Provisao de Desgaste sem dupla contagem.
-* [PENDENTE] Importacao Inteligente Custo Zero (CNH, CRLV e Ganhos Uber/99 via PDF/Print/CSV): Leitura local no aparelho sem API paga (PDF Digital CDT, OCR local de prints/fotos e CSV Uber/99); modelo Freemium estrategico (CNH/CRLV gratis no 1o veiculo + ate 5 importacoes de ganhos/mes gratis; ilimitado no Pro).
+* [CONCLUIDO] Importacao Inteligente Custo Zero - Nucleo (src/utils/documentParser.ts + vehicles.tsx): Leitura local no aparelho sem API paga (PDF Digital CDT/CRLV com extracao espacial x,y de Marca e Modelo, OCR local de prints/fotos, CSV Uber/99, agendamento automatico e idempotente de CRLV e IPVA na Garagem) e trava Freemium (CNH/CRLV gratis no 1o veiculo + ate 5 importacoes de ganhos/mes gratis; ilimitado no Pro).
+* [PENDENTE] Refinamento FIPE na Importacao de CRLV (src/utils/documentParser.ts + vehicles.tsx): Normalizacao de siglas de marcas DENATRAN (VW, CHEV, GM, etc.) e casamento aproximado por palavras-chave (tokens) + Ano Modelo na BrasilAPI para evitar falha de busca em modelos abreviados no CRLV, com aviso discreto para confirmacao da versao exata.
+* [PENDENTE] Calculo Realista de IPVA por Estado/UF (src/utils/vehicleTaxes.ts + vehicles.tsx): Tabela estatica das 27 UFs com aliquotas oficiais, regras especiais de combustivel (ex: desconto GNV no RJ de 1,5% vs 4% padrao, etanol/eletrico em SP) e isencao automatica por idade do veiculo na UF, com extracao automatica da UF no CRLV e seletor manual na Garagem (persistido fora do Schema v4).
 * [PENDENTE] Beta Fechado e Validacao de Mercado com motoristas reais.
+
+## Fase 6 - Pos-Beta, Retencao e Escala [PLANEJADA]
+
+* Gamificacao para Marketing e Engajamento: Sistema de conquistas, sequencia de dias registrando turnos/abastecimentos (streaks) e selos compartilhaveis de eficiencia/lucro para impulsionar indicacoes organicas entre motoristas.
+* Gestao Avancada de Pneus e Rodizio: Controle de vida util por jogo de pneus e custo por quilometro dedicado.
+* Painel Administrativo (Admin Dashboard): Visao consolidada de metricas de uso, veiculos cadastrados e conversao Pro.

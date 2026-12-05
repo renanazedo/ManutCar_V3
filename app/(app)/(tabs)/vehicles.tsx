@@ -10,7 +10,7 @@ import FuelRecord from '@/database/models/FuelRecord';
 import MaintenanceRecord from '@/database/models/MaintenanceRecord';
 import DailyEarning from '@/database/models/DailyEarning';
 import { VEHICLE_CATALOG, VehicleModel, searchVehicles, getUberEligibilityLabel, findVehicleTco } from '@/constants/vehicleCatalog';
-import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeBrasilApi } from '../../../src/utils/vehicleTaxes';
+import { calcularImpostosVeiculo, getSavedFipe, saveFipeOverride, buscarFipeDetalhadaBrasilApi, FipeLookupResult } from '../../../src/utils/vehicleTaxes';
 import { extractTextFromPdfFile, parseVehicleOrDriverDocument, ParsedCrlvData, ParsedDocumentResult } from '@/src/utils/documentParser';
 import { useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
@@ -44,7 +44,17 @@ export default function Vehicles() {
   const [pasteText, setPasteText] = useState('');
   const [importLoading, setImportLoading] = useState(false);
   const [importedCrlvNote, setImportedCrlvNote] = useState<string | null>(null);
+  const [importedRawModel, setImportedRawModel] = useState<string | null>(null);
+  const [crlvImportedNotice, setCrlvImportedNotice] = useState(false);
+  const [fipePreviewLoading, setFipePreviewLoading] = useState(false);
+  const [importedFipePreview, setImportedFipePreview] = useState<{
+    brand: string;
+    model: string;
+    year: number;
+    result: FipeLookupResult;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const importSessionRef = useRef(0);
 
   const [buscarLoading, setBuscarLoading] = useState<Record<string, boolean>>({});
   const [editFipeModalVisible, setEditFipeModalVisible] = useState(false);
@@ -202,13 +212,19 @@ export default function Vehicles() {
     setVehicleYear('');
     setSearchQuery('');
     setShowSearchResults(false);
+    importSessionRef.current += 1;
     setShowPasteInput(false);
     setPasteText('');
     setImportedCrlvNote(null);
+    setImportedRawModel(null);
+    setCrlvImportedNotice(false);
+    setFipePreviewLoading(false);
+    setImportedFipePreview(null);
     setEditingVehicle(null);
   };
 
   const populateFormForEdit = (vehicle: Vehicle) => {
+    importSessionRef.current += 1;
     setEditingVehicle(vehicle);
     setName(vehicle.name);
     setPlate(vehicle.plate || '');
@@ -222,6 +238,10 @@ export default function Vehicles() {
     setShowPasteInput(false);
     setPasteText('');
     setImportedCrlvNote(null);
+    setImportedRawModel(null);
+    setCrlvImportedNotice(false);
+    setFipePreviewLoading(false);
+    setImportedFipePreview(null);
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
@@ -343,9 +363,11 @@ export default function Vehicles() {
     }
 
     // Preencher tipo de combustível se disponível no CRLV
+    let resolvedFuelType = fuelType;
     if (crlv.fuelType) {
       const mappedFuelType = mapFuelType(crlv.fuelType);
       if (mappedFuelType) {
+        resolvedFuelType = mappedFuelType;
         setFuelType(mappedFuelType);
       }
     }
@@ -359,32 +381,44 @@ export default function Vehicles() {
       setImportedCrlvNote(noteParts.join(' | '));
     }
 
+    const sessionId = ++importSessionRef.current;
+    setImportedRawModel(crlv.rawModel || null);
+    setCrlvImportedNotice(true);
+    setImportedFipePreview(null);
+
     // Trigger FIPE lookup if we have brand, model, year
     const finalBrand = crlv.brand || brand;
     const finalModel = crlv.model || model;
     const finalYear = crlv.year || (vehicleYear ? parseInt(vehicleYear, 10) : null);
     
     if (finalBrand && finalModel && finalYear) {
-      // Fire and forget FIPE lookup
-      buscarFipeBrasilApi(finalBrand, finalModel, finalYear)
-        .then(async (valor) => {
-          if (valor && valor > 0) {
-            try {
-              console.log('FIPE encontrada para preenchimento automático:', valor);
-            } catch (error) {
-              console.warn('Background FIPE update failed:', error);
-            }
+      setFipePreviewLoading(true);
+      buscarFipeDetalhadaBrasilApi(finalBrand, finalModel, finalYear, resolvedFuelType, crlv.rawModel)
+        .then((fipeResult) => {
+          if (importSessionRef.current !== sessionId) return;
+          if (fipeResult && fipeResult.valor > 0) {
+            setImportedFipePreview({
+              brand: finalBrand,
+              model: finalModel,
+              year: finalYear,
+              result: fipeResult,
+            });
           }
         })
         .catch(() => {
           // Silently ignore
+        })
+        .finally(() => {
+          if (importSessionRef.current === sessionId) {
+            setFipePreviewLoading(false);
+          }
         });
     }
 
     // Show success feedback with rawSummary
     Alert.alert(
       'CRLV Importado com Sucesso',
-      `${crlv.rawSummary}\n\nOs campos foram preenchidos automaticamente. Confira os dados e clique em Salvar.`,
+      `${crlv.rawSummary}\n\nOs campos foram preenchidos automaticamente. Como o CRLV costuma abreviar o modelo, confirme se marca, modelo e versão estão corretos antes de salvar.`,
       [{ text: 'OK' }]
     );
 
@@ -413,6 +447,12 @@ export default function Vehicles() {
     if (!finalBrand) return;
     if (!finalModel) return;
 
+    const previewMatchesCurrent =
+      importedFipePreview &&
+      importedFipePreview.brand === finalBrand &&
+      importedFipePreview.model === finalModel &&
+      importedFipePreview.year === year;
+
     setSaving(true);
     try {
       const savedVehicle = await database.write(async () => {
@@ -425,6 +465,11 @@ export default function Vehicles() {
             v.currentOdometer = odometer;
             v.fuelType = fuelType;
             v.year = year;
+            if (previewMatchesCurrent && v.fipeSource !== 'manual') {
+              v.fipeValue = importedFipePreview.result.valor;
+              v.fipeSource = 'api';
+              v.fipeUpdatedAt = Date.now();
+            }
           });
           return editingVehicle;
         } else {
@@ -437,6 +482,11 @@ export default function Vehicles() {
             vehicle.currentOdometer = odometer;
             vehicle.fuelType = fuelType;
             vehicle.year = year;
+            if (previewMatchesCurrent) {
+              vehicle.fipeValue = importedFipePreview.result.valor;
+              vehicle.fipeSource = 'api';
+              vehicle.fipeUpdatedAt = Date.now();
+            }
           });
         }
       });
@@ -495,21 +545,27 @@ export default function Vehicles() {
         });
       }
       
-      if (savedVehicle && finalBrand && finalModel && year) {
+      if (savedVehicle && finalBrand && finalModel && year && !previewMatchesCurrent) {
         const vehicleId = savedVehicle.id;
-        const currentSource = (savedVehicle as any).fipeSource;
-        
+        const currentSource = savedVehicle.fipeSource;
+
         if (currentSource !== 'manual') {
-          buscarFipeBrasilApi(finalBrand, finalModel, year)
-            .then(async (valor) => {
-              if (valor && valor > 0) {
+          buscarFipeDetalhadaBrasilApi(
+            finalBrand,
+            finalModel,
+            year,
+            fuelType,
+            importedRawModel ?? undefined
+          )
+            .then(async (fipeResult) => {
+              if (fipeResult && fipeResult.valor > 0) {
                 try {
                   await database.write(async () => {
                     const vehicle = await database.get<Vehicle>('vehicles').find(vehicleId);
                     await vehicle.update((v) => {
-                      (v as any).fipeValue = valor;
-                      (v as any).fipeSource = 'api';
-                      (v as any).fipeUpdatedAt = Date.now();
+                      v.fipeValue = fipeResult.valor;
+                      v.fipeSource = 'api';
+                      v.fipeUpdatedAt = Date.now();
                     });
                   });
                 } catch (error) {
@@ -588,18 +644,29 @@ export default function Vehicles() {
     setBuscarLoading(prev => ({ ...prev, [vehicle.id]: true }));
 
     try {
-      const valor = await buscarFipeBrasilApi(vehicle.brand, vehicle.model, vehicle.year);
+      const fipeResult = await buscarFipeDetalhadaBrasilApi(
+        vehicle.brand,
+        vehicle.model,
+        vehicle.year,
+        vehicle.fuelType
+      );
       
-      if (valor && valor > 0) {
+      if (fipeResult && fipeResult.valor > 0) {
         await database.write(async () => {
           await vehicle.update((v) => {
-            (v as any).fipeValue = valor;
+            (v as any).fipeValue = fipeResult.valor;
             (v as any).fipeSource = 'api';
             (v as any).fipeUpdatedAt = Date.now();
           });
         });
         await saveFipeOverride(vehicle.id, null);
-        Alert.alert('Sucesso', `FIPE oficial encontrada: ${formatCurrency(valor)}`);
+        const approxNote = fipeResult.aproximado
+          ? '\n\nCorrespondência aproximada — se seu veículo for outra versão, toque em "Editar" para ajustar.'
+          : '';
+        Alert.alert(
+          'Sucesso',
+          `FIPE oficial encontrada: ${formatCurrency(fipeResult.valor)}\nVersão FIPE: ${fipeResult.modelo}${approxNote}`
+        );
       } else {
         Alert.alert(
           'Não encontrado',
@@ -1116,6 +1183,33 @@ export default function Vehicles() {
             })}
           </View>
         </View>
+
+        {crlvImportedNotice && (
+          <View className="bg-amber-50 border border-amber-200 rounded-lg p-3 mt-1">
+            {fipePreviewLoading ? (
+              <View className="flex-row items-center gap-2">
+                <ActivityIndicator size="small" color="#B45309" />
+                <Text className="text-xs text-amber-800 flex-1">
+                  Consultando versão na Tabela FIPE (BrasilAPI)...
+                </Text>
+              </View>
+            ) : importedFipePreview ? (
+              <View className="flex-row items-start gap-2">
+                <Ionicons name="information-circle-outline" size={16} color="#B45309" />
+                <Text className="text-xs text-amber-900 flex-1">
+                  FIPE estimada: {formatCurrency(importedFipePreview.result.valor)} ({importedFipePreview.result.modelo}). O CRLV abrevia nomes — confirme se esta é a versão exata ou ajuste depois.
+                </Text>
+              </View>
+            ) : (
+              <View className="flex-row items-start gap-2">
+                <Ionicons name="information-circle-outline" size={16} color="#B45309" />
+                <Text className="text-xs text-amber-900 flex-1">
+                  Campos preenchidos pelo CRLV. Como o documento abrevia modelos, confira Marca, Modelo e Ano antes de salvar.
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
 
         {selectedVehicleInfo && (
           <View className="bg-primary/5 border border-primary/20 rounded-lg p-3 mt-2">
