@@ -22,8 +22,6 @@ export default class MaintenanceRecord extends Model {
   @field('next_due_odometer') nextDueOdometer!: number;
   @date('next_due_date') nextDueDate!: Date;
   @text('notes') notes!: string;
-  @text('status') status!: string;
-  @date('due_date') dueDate!: Date;
   @readonly @date('created_at') createdAt!: Date;
   @date('updated_at') updatedAt!: Date;
   @date('deleted_at') deletedAt?: Date;

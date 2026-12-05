@@ -30,6 +30,7 @@ import { useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { UpgradeProModal } from '@/src/components/UpgradeProModal';
+import { scheduleDocumentReminder } from '@/src/utils/notifications';
 
 export default function Vehicles() {
   const database = useDatabase();
@@ -523,59 +524,100 @@ export default function Vehicles() {
         }
       });
       
-      // Create or update CRLV and IPVA maintenance records if importedCrlvNote exists and plate is valid
-      if (savedVehicle && importedCrlvNote && plate.trim()) {
+      // Create or update CRLV and IPVA scheduled alerts when registering a vehicle with plate or importing CRLV
+      if (savedVehicle && plate.trim() && (!editingVehicle || importedCrlvNote)) {
+        const normalizedPlate = plate.trim().toUpperCase();
         const taxInfo = calcularImpostosVeiculo({
-          plate: plate.trim().toUpperCase(),
+          plate: normalizedPlate,
           model: finalModel,
           brand: finalBrand,
           year: year,
           fuelType: fuelType,
           uf: vehicleUf,
+          fipeOverride: previewMatchesCurrent
+            ? importedFipePreview.result.valor
+            : (savedVehicle.fipeValue ?? undefined),
         });
-        
-        const crlvDueDateStr = getNextDueDate(taxInfo.vencimentoCrlvEstimado);
-        const [crlvDay, crlvMonth, crlvYearNum] = crlvDueDateStr.split('/').map(Number);
-        const crlvDueDate = new Date(crlvYearNum, crlvMonth - 1, crlvDay);
-        
-        const ipvaDueDateStr = getNextDueDate(taxInfo.vencimentoIpvaEstimado);
-        const [ipvaDay, ipvaMonth, ipvaYearNum] = ipvaDueDateStr.split('/').map(Number);
-        const ipvaDueDate = new Date(ipvaYearNum, ipvaMonth - 1, ipvaDay);
-        
-        // Fetch existing scheduled maintenance records for this vehicle
+
+        const parseDueDate = (dayMonth: string) => {
+          const fullStr = getNextDueDate(dayMonth);
+          const [d, m, y] = fullStr.split('/').map(Number);
+          return new Date(y, m - 1, d);
+        };
+
+        const crlvDueDate = parseDueDate(taxInfo.vencimentoCrlvEstimado);
+        const itemsToSync: Array<{ serviceType: string; description: string; dueDate: Date }> = [
+          {
+            serviceType: 'CRLV / Licenciamento',
+            description: `Licenciamento anual - Placa ${normalizedPlate} (${vehicleUf})`,
+            dueDate: crlvDueDate,
+          },
+        ];
+
+        if (!taxInfo.isentoIpva) {
+          const ipvaDueDate = parseDueDate(taxInfo.vencimentoIpvaEstimado);
+          itemsToSync.push({
+            serviceType: 'IPVA',
+            description: `IPVA ${vehicleUf} (${taxInfo.aliquotaPercentual}%) - Placa ${normalizedPlate}`,
+            dueDate: ipvaDueDate,
+          });
+        }
+
+        const autoNote = importedCrlvNote
+          ? `[AUTO-DOC] ${importedCrlvNote}`
+          : `[AUTO-DOC] Placa: ${normalizedPlate} | UF: ${vehicleUf}`;
+
         const existingRecords = await database.get<MaintenanceRecord>('maintenance_records')
           .query(
             Q.where('vehicle_id', savedVehicle.id),
-            Q.where('status', 'scheduled')
+            Q.where('deleted_at', null)
           )
           .fetch();
-        
-        const itemsToSync = [
-          { serviceType: 'CRLV / Licenciamento', dueDate: crlvDueDate },
-          { serviceType: 'IPVA', dueDate: ipvaDueDate },
-        ];
-        
+
         await database.write(async () => {
           for (const item of itemsToSync) {
-            const existing = existingRecords.find(r => r.serviceType === item.serviceType);
+            const existing = existingRecords.find(
+              (r) =>
+                r.serviceType === item.serviceType &&
+                ((r.notes || '').includes('[AUTO-DOC]') ||
+                  (r.cost === 0 && r.nextDueDate && r.nextDueDate.getTime() > Date.now()))
+            );
             if (existing) {
               await existing.update((r) => {
-                r.dueDate = item.dueDate;
-                r.notes = importedCrlvNote;
+                r.date = item.dueDate;
+                r.description = item.description;
+                r.nextDueDate = item.dueDate;
+                r.notes = autoNote;
               });
             } else {
               await database.get<MaintenanceRecord>('maintenance_records').create((record) => {
                 record.userId = user.id;
                 record.vehicleId = savedVehicle.id;
+                record.date = item.dueDate;
                 record.serviceType = item.serviceType;
+                record.description = item.description;
+                record.odometer = 0;
                 record.cost = 0;
-                record.status = 'scheduled';
-                record.dueDate = item.dueDate;
-                record.notes = importedCrlvNote;
+                record.workshopName = '';
+                record.nextDueOdometer = 0;
+                record.nextDueDate = item.dueDate;
+                record.notes = autoNote;
               });
             }
           }
         });
+
+        try {
+          for (const item of itemsToSync) {
+            void scheduleDocumentReminder({
+              title: `Vencimento próximo: ${item.serviceType}`,
+              body: `${trimmedName} - ${item.serviceType}`,
+              dueDate: item.dueDate,
+            });
+          }
+        } catch {
+          // Silenciosamente ignora erros de agendamento de notificação
+        }
       }
       
       if (savedVehicle && finalBrand && finalModel && year && !previewMatchesCurrent) {
