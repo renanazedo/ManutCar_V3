@@ -40,7 +40,7 @@ const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
 const FUEL_TYPES_GNV = ['GNV'];
 const FUEL_TYPES_ELECTRIC = ['Elétrico'];
 
-const CRITICAL_DOCUMENT_TYPES = ['Seguro', 'IPVA', 'CRLV', 'Vistoria GNV', 'Licenciamento', 'DPVAT'];
+const CRITICAL_DOCUMENT_TYPES = ['Seguro', 'IPVA', 'CRLV', 'CRLV / Licenciamento', 'Vistoria GNV', 'Licenciamento', 'DPVAT'];
 
 const UNDO_BATCH_STORAGE_KEY = '@manutcar:last_import_batch';
 
@@ -174,6 +174,7 @@ function getCriticalDocumentAlert(type: string, daysDiff: number): { message: st
       break;
 
     case 'CRLV':
+    case 'CRLV / Licenciamento':
     case 'Licenciamento':
       if (isOverdue) {
         return {
@@ -506,12 +507,28 @@ export default function Dashboard() {
     today.setHours(0, 0, 0, 0);
 
     const latestByType = new Map<string, MaintenanceRecord>();
+    const isDocAlertType = (t: string) => isCriticalDocumentType(t) || t === 'CNH';
+    const isPaidRecord = (r: MaintenanceRecord) => (r.notes || '').includes('[PAGO]');
 
     for (const record of maintenanceRecordsList) {
       const type = record.serviceType || 'Manutenção';
-      const existing = latestByType.get(type);
-      if (!existing || new Date(record.date) > new Date(existing.date)) {
-        latestByType.set(type, record);
+      if (isDocAlertType(type)) {
+        if (isPaidRecord(record)) continue;
+        const existing = latestByType.get(type);
+        if (!existing) {
+          latestByType.set(type, record);
+        } else if (
+          isValidDueDate(record.nextDueDate) &&
+          (!isValidDueDate(existing.nextDueDate) ||
+            new Date(record.nextDueDate) < new Date(existing.nextDueDate))
+        ) {
+          latestByType.set(type, record);
+        }
+      } else {
+        const existing = latestByType.get(type);
+        if (!existing || new Date(record.date) > new Date(existing.date)) {
+          latestByType.set(type, record);
+        }
       }
     }
 
@@ -918,7 +935,7 @@ export default function Dashboard() {
       return;
     }
     const subscription = maintenanceRecordsQuery.observeWithColumns([
-      'id', 'date', 'odometer', 'cost', 'next_due_odometer', 'next_due_date', 'service_type', 'description'
+      'id', 'date', 'odometer', 'cost', 'next_due_odometer', 'next_due_date', 'service_type', 'description', 'notes'
     ]).subscribe(setMaintenanceRecordsList);
     return () => subscription.unsubscribe();
   }, [maintenanceRecordsQuery]);

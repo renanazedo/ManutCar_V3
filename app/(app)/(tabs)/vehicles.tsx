@@ -558,6 +558,7 @@ export default function Vehicles() {
         const existing = existingRecords.find(
           (r) =>
             r.serviceType === item.serviceType &&
+            !(r.notes || '').includes('[PAGO]') &&
             ((r.notes || '').includes('[AUTO-DOC]') ||
               (r.cost === 0 && r.nextDueDate && r.nextDueDate.getTime() > Date.now()))
         );

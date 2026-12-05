@@ -166,6 +166,10 @@ function isSplitInstallmentRecord(record: MaintenanceRecord): boolean {
   return /^(?:Cota|Parcela)\s+\d+\/\d+/i.test(desc);
 }
 
+function isRecordPaid(record: MaintenanceRecord): boolean {
+  return (record.notes || '').includes('[PAGO]');
+}
+
 function findInstallmentGroup(records: MaintenanceRecord[], targetRecord: MaintenanceRecord): MaintenanceRecord[] {
   if (!isInstallmentRecord(targetRecord)) return [targetRecord];
 
@@ -284,7 +288,17 @@ export default function Maintenance() {
         Q.where('deleted_at', null),
         Q.sortBy('date', Q.desc)
       )
-      .observe()
+      .observeWithColumns([
+        'date',
+        'odometer',
+        'cost',
+        'next_due_odometer',
+        'next_due_date',
+        'service_type',
+        'description',
+        'workshop_name',
+        'notes',
+      ])
       .subscribe((records: MaintenanceRecord[]) => {
         setMaintenanceRecords(records);
       });
@@ -298,6 +312,7 @@ export default function Maintenance() {
     const endOfTodayMs = getEndOfTodayTimestamp();
     const candidates = maintenanceRecords.filter((r) => {
       if (backfilledAutoDocIdsRef.current.has(r.id)) return false;
+      if (isRecordPaid(r)) return false;
       if ((r.cost || 0) !== 0) return false;
       if (r.serviceType !== 'IPVA' && r.serviceType !== 'CRLV / Licenciamento') return false;
       const isAutoDoc = (r.notes || '').includes('[AUTO-DOC]');
@@ -834,6 +849,34 @@ export default function Maintenance() {
     setEditingRecord(record);
   };
 
+  const handleTogglePaid = async (record: MaintenanceRecord) => {
+    const currentlyPaid = isRecordPaid(record);
+    try {
+      await database.write(async () => {
+        await record.update((r: MaintenanceRecord) => {
+          if (!currentlyPaid) {
+            const cleaned = (record.notes || '')
+              .replace(/\[AUTO-DOC\]\s*/g, '')
+              .replace(/\[PAGO\]\s*/g, '')
+              .trim();
+            r.notes = cleaned ? `[PAGO] ${cleaned}` : '[PAGO]';
+            r.date = new Date();
+          } else {
+            r.notes = (record.notes || '').replace(/\[PAGO\]\s*/g, '').trim();
+            const dueTs = toTimestamp(record.nextDueDate);
+            if (dueTs > 0 && new Date(dueTs).getFullYear() >= 2000) {
+              r.date = new Date(dueTs);
+            }
+          }
+        });
+      });
+      void syncNow();
+    } catch (error) {
+      console.error('Erro ao atualizar pagamento:', error);
+      Alert.alert('Erro', 'Não foi possível atualizar o status do pagamento');
+    }
+  };
+
   const handleCancelEdit = () => {
     clearForm();
   };
@@ -1239,17 +1282,27 @@ export default function Maintenance() {
               </View>
             ) : (
               <View className="space-y-3">
-                {filteredRecords.map((record: MaintenanceRecord) => (
+                {filteredRecords.map((record: MaintenanceRecord) => {
+                  const isDocRecord = isDocumentCategory(record.serviceType as ServiceType);
+                  const isPaid = isRecordPaid(record);
+                  const hasValidDueDate =
+                    isDocRecord && Boolean(record.nextDueDate) && toTimestamp(record.nextDueDate) > 0;
+
+                  return (
                   <View key={record.id} className="bg-white rounded-lg p-3 border border-slate-200">
                     <View className="flex-row justify-between items-start mb-2">
-                      <View className="flex-row items-center gap-2">
+                      <View className="flex-row items-center gap-2 flex-wrap flex-1 pr-2">
                         <View className={`w-2 h-2 rounded-full ${getServiceTypeColor(record.serviceType as ServiceType)}`} />
                         <Text className="font-semibold text-slate-900">{record.serviceType || 'Manutenção'}</Text>
-                        {!isDateTodayOrPast(record.date) && (
+                        {isPaid ? (
+                          <View className="px-1.5 py-0.5 bg-emerald-100 border border-emerald-200 rounded">
+                            <Text className="text-xs font-medium text-emerald-800">Quitada</Text>
+                          </View>
+                        ) : !isDateTodayOrPast(record.date) ? (
                           <View className="px-1.5 py-0.5 bg-amber-100 border border-amber-200 rounded">
                             <Text className="text-xs font-medium text-amber-800">Agendada</Text>
                           </View>
-                        )}
+                        ) : null}
                       </View>
                       <View className="flex-row items-center gap-2">
                         <TouchableOpacity
@@ -1280,7 +1333,11 @@ export default function Maintenance() {
                     <View className="flex-row flex-wrap gap-4">
                       <View className="flex-row items-center gap-1">
                         <Ionicons name="calendar-outline" size={14} color="#475569" />
-                        <Text className="text-xs text-slate-700">{formatDate(toTimestamp(record.date) || new Date())}</Text>
+                        <Text className="text-xs text-slate-700">
+                          {isPaid
+                            ? `Pago em ${formatDate(toTimestamp(record.date) || new Date())}`
+                            : formatDate(toTimestamp(record.date) || new Date())}
+                        </Text>
                       </View>
                       {record.odometer > 0 && (
                         <View className="flex-row items-center gap-1">
@@ -1308,16 +1365,46 @@ export default function Maintenance() {
                       </View>
                     )}
 
-                    {isDocumentCategory(record.serviceType as ServiceType) && record.nextDueDate && toTimestamp(record.nextDueDate) > 0 && (
-                      <View className="mt-2 pt-2 border-t border-slate-200">
-                        <View className="flex-row items-center gap-1">
-                          <Ionicons name="alert-circle-outline" size={14} color="#1E3A8A" />
-                          <Text className="text-xs text-slate-700">Vencimento: {formatDate(toTimestamp(record.nextDueDate))}</Text>
-                        </View>
+                    {(hasValidDueDate || isDocRecord) && (
+                      <View className="mt-2 pt-2 border-t border-slate-200 flex-row items-center justify-between gap-2">
+                        {hasValidDueDate ? (
+                          <View className="flex-row items-center gap-1 flex-1">
+                            <Ionicons
+                              name={isPaid ? 'checkmark-circle-outline' : 'alert-circle-outline'}
+                              size={14}
+                              color={isPaid ? '#059669' : '#1E3A8A'}
+                            />
+                            <Text className="text-xs text-slate-700">
+                              Vencimento: {formatDate(toTimestamp(record.nextDueDate))}
+                            </Text>
+                          </View>
+                        ) : (
+                          <View className="flex-1" />
+                        )}
+                        {isDocRecord && (
+                          isPaid ? (
+                            <TouchableOpacity
+                              onPress={() => handleTogglePaid(record)}
+                              className="bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-lg flex-row items-center gap-1"
+                            >
+                              <Ionicons name="arrow-undo-outline" size={14} color="#475569" />
+                              <Text className="text-slate-700 font-medium text-xs">Desfazer</Text>
+                            </TouchableOpacity>
+                          ) : (
+                            <TouchableOpacity
+                              onPress={() => handleTogglePaid(record)}
+                              className="bg-emerald-600 px-3 py-1.5 rounded-lg flex-row items-center gap-1"
+                            >
+                              <Ionicons name="checkmark-circle-outline" size={16} color="#FFFFFF" />
+                              <Text className="text-white font-semibold text-xs">Quitar</Text>
+                            </TouchableOpacity>
+                          )
+                        )}
                       </View>
                     )}
                   </View>
-                ))}
+                  );
+                })}
               </View>
             )}
           </View>
