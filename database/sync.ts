@@ -7,7 +7,7 @@ const TABLES = ['vehicles', 'fuel_records', 'maintenance_records', 'daily_earnin
 type TableName = (typeof TABLES)[number];
 
 const DATE_FIELDS: Record<TableName, string[]> = {
-  vehicles: ['created_at', 'updated_at', 'deleted_at', 'fipe_updated_at'],
+  vehicles: ['created_at', 'updated_at', 'deleted_at'],
   fuel_records: ['created_at', 'updated_at', 'deleted_at', 'date'],
   maintenance_records: ['created_at', 'updated_at', 'deleted_at', 'date', 'next_due_date'],
   daily_earnings: ['created_at', 'updated_at', 'deleted_at', 'date'],
@@ -56,6 +56,28 @@ function toValidUuid(id: string): string {
   return `${part1}-${part2}-${part3}-${part4}-${part5}`;
 }
 
+function formatSyncError(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
+  if (error && typeof error === 'object') {
+    const errObj = error as { code?: string; message?: string; details?: string | null; hint?: string | null };
+    const parts = [errObj.code, errObj.message, errObj.details, errObj.hint].filter(Boolean);
+    if (parts.length > 0) return parts.join(' - ');
+    try {
+      return JSON.stringify(error);
+    } catch {
+      return 'Erro desconhecido';
+    }
+  }
+  return String(error);
+}
+
+function toRoundedInt(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isNaN(num) ? null : Math.round(num);
+}
+
 async function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -73,7 +95,7 @@ async function withRetry<T>(
     try {
       return await operation();
     } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
+      lastError = error instanceof Error ? error : new Error(formatSyncError(error));
       const msg = lastError.message;
       
       if (msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
@@ -95,6 +117,7 @@ function mapFuelRecordToSupabase(record: Record<string, unknown>): Record<string
   const { total_cost, is_full_tank, ...rest } = record;
   return {
     ...rest,
+    odometer: toRoundedInt(record.odometer) ?? 0,
     total_value: total_cost,
     full_tank: is_full_tank,
   };
@@ -104,21 +127,26 @@ function mapMaintenanceRecordToSupabase(record: Record<string, unknown>): Record
   const { cost, next_due_odometer, ...rest } = record;
   return {
     ...rest,
+    odometer: toRoundedInt(record.odometer) ?? 0,
     total_value: cost,
-    next_change_km: next_due_odometer,
+    next_change_km: toRoundedInt(next_due_odometer),
   };
 }
 
 function mapVehicleToSupabase(record: Record<string, unknown>): Record<string, unknown> {
   return {
     ...record,
-    current_odometer: record.current_odometer != null ? Math.round(Number(record.current_odometer)) : 0,
+    year: toRoundedInt(record.year),
+    current_odometer: toRoundedInt(record.current_odometer) ?? 0,
     plate: record.plate ?? '',
     brand: record.brand ?? '',
     model: record.model ?? '',
-    fipe_value: record.fipe_value != null ? Number(record.fipe_value) : null,
+    fipe_value:
+      record.fipe_value != null && !Number.isNaN(Number(record.fipe_value))
+        ? Number(record.fipe_value)
+        : null,
     fipe_source: record.fipe_source ?? null,
-    fipe_updated_at: record.fipe_updated_at != null ? Number(record.fipe_updated_at) : null,
+    fipe_updated_at: toRoundedInt(record.fipe_updated_at),
   };
 }
 
@@ -148,12 +176,20 @@ function mapVehicleFromSupabase(record: Record<string, unknown>): Record<string,
   const brand = record.brand ?? '';
   const model = record.model ?? '';
   const fallbackName = [brand, model].filter(Boolean).join(' ') || 'Veiculo';
+  const rawFipeUpdatedAt = record.fipe_updated_at;
+  const parsedFipeUpdatedAt =
+    rawFipeUpdatedAt == null
+      ? null
+      : toRoundedInt(rawFipeUpdatedAt) ?? toTimestamp(String(rawFipeUpdatedAt));
   return {
     ...record,
     name: record.name ?? fallbackName,
-    fipe_value: record.fipe_value != null ? Number(record.fipe_value) : null,
+    fipe_value:
+      record.fipe_value != null && !Number.isNaN(Number(record.fipe_value))
+        ? Number(record.fipe_value)
+        : null,
     fipe_source: record.fipe_source ?? null,
-    fipe_updated_at: record.fipe_updated_at != null ? Number(record.fipe_updated_at) : null,
+    fipe_updated_at: parsedFipeUpdatedAt,
   };
 }
 
@@ -368,7 +404,7 @@ async function pullChanges(
       callbacks.onTableComplete(table, totalRecords, duration);
     } catch (error) {
       const duration = Date.now() - tableStartTime;
-      const message = error instanceof Error ? error.message : 'Erro desconhecido';
+      const message = formatSyncError(error);
       console.error(`[Sync] Pull ${table} failed after ${duration}ms:`, JSON.stringify(error));
       callbacks.onTableError(table, message);
       throw error;
@@ -503,7 +539,7 @@ async function pushChanges(
       }
     } catch (error) {
       const duration = Date.now() - tableStartTime;
-      const message = error instanceof Error ? error.message : 'Erro desconhecido';
+      const message = formatSyncError(error);
       console.error('[Sync] Erro Supabase:', table, JSON.stringify(error, Object.getOwnPropertyNames(error)));
       console.error(`[Sync] Push ${table} failed after ${duration}ms:`, message);
       callbacks.onTableError(table, message);
