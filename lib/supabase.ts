@@ -50,12 +50,54 @@ const createStorageAdapter = () => {
   };
 };
 
+let initialOAuthError: string | null = null;
+export const hadInitialOAuthCode =
+  Platform.OS === 'web' &&
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).has('code');
+
+if (Platform.OS === 'web' && typeof window !== 'undefined') {
+  const searchParams = new URLSearchParams(window.location.search);
+  const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const rawErrorDescription =
+    searchParams.get('error_description') ?? hashParams.get('error_description');
+  const rawError = searchParams.get('error') ?? hashParams.get('error');
+
+  if (rawError === 'access_denied') {
+    initialOAuthError = 'Login com Google cancelado.';
+  } else if (rawErrorDescription || rawError) {
+    const msg = (rawErrorDescription ?? rawError ?? '').replace(/\+/g, ' ');
+    try {
+      initialOAuthError = decodeURIComponent(msg);
+    } catch {
+      initialOAuthError = msg;
+    }
+  }
+}
+
+export const consumeInitialOAuthError = (): string | null => {
+  const err = initialOAuthError;
+  initialOAuthError = null;
+  if (err && Platform.OS === 'web' && typeof window !== 'undefined') {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('error');
+    url.searchParams.delete('error_code');
+    url.searchParams.delete('error_description');
+    if (url.hash.includes('error=')) {
+      url.hash = '';
+    }
+    window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+  }
+  return err;
+};
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     storage: createStorageAdapter(),
     autoRefreshToken: true,
     persistSession: true,
-    detectSessionInUrl: false,
+    detectSessionInUrl: Platform.OS === 'web',
+    flowType: 'pkce',
   },
 });
 

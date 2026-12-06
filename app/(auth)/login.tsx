@@ -1,10 +1,16 @@
 import React from 'react';
-import { View, Text, TextInput, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, Image, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useAuth } from '@/contexts/AuthContext';
+
+const GOOGLE_ICON_URI =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>'
+  );
 
 const loginSchema = z.object({
   email: z
@@ -18,9 +24,13 @@ type LoginInput = z.infer<typeof loginSchema>;
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { signIn } = useAuth();
+  const { signIn, signInWithGoogle, oauthError, clearOAuthError } = useAuth();
   const [loading, setLoading] = React.useState(false);
+  const [googleLoading, setGoogleLoading] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
+
+  const isBusy = loading || googleLoading;
+  const displayError = authError ?? oauthError;
 
   const {
     control,
@@ -37,6 +47,7 @@ export default function LoginScreen() {
   const onSubmit = async (data: LoginInput) => {
     setLoading(true);
     setAuthError(null);
+    clearOAuthError();
 
     try {
       const trimmedEmail = data.email.trim();
@@ -55,15 +66,60 @@ export default function LoginScreen() {
     }
   };
 
+  const handleGoogleSignIn = async () => {
+    setGoogleLoading(true);
+    setAuthError(null);
+    clearOAuthError();
+
+    try {
+      const { error } = await signInWithGoogle();
+      if (error) {
+        setAuthError(error.message || 'Não foi possível conectar ao Google.');
+        setGoogleLoading(false);
+      }
+      // Se não houver erro na Web, o navegador redirecionará para o Google; manter spinner ativo até sair da página
+    } catch {
+      setAuthError('Não foi possível conectar ao Google.');
+      setGoogleLoading(false);
+    }
+  };
+
   return (
     <View className="flex-1 bg-background items-center justify-center p-4">
       <View className="w-full max-w-md bg-surface rounded-xl p-6 border border-border shadow-xl">
         <Text className="text-3xl font-bold text-text text-center mb-2">ManutCar</Text>
         <Text className="text-textSecondary text-center mb-6">Entre na sua conta</Text>
 
-        {authError && (
+        {displayError && (
           <View className="bg-red-500/10 border border-red-500 rounded-lg p-3 mb-4">
-            <Text className="text-red-400 text-sm text-center">{authError}</Text>
+            <Text className="text-red-400 text-sm text-center">{displayError}</Text>
+          </View>
+        )}
+
+        {Platform.OS === 'web' && (
+          <View className="mb-5">
+            <TouchableOpacity
+              onPress={handleGoogleSignIn}
+              disabled={isBusy}
+              className="w-full bg-white border border-slate-300 py-3 px-4 rounded-lg flex-row items-center justify-center gap-3 disabled:opacity-50"
+            >
+              {googleLoading ? (
+                <ActivityIndicator color="#0F172A" />
+              ) : (
+                <>
+                  <Image source={{ uri: GOOGLE_ICON_URI }} style={{ width: 20, height: 20 }} />
+                  <Text className="text-slate-900 font-semibold text-base">
+                    Continuar com Google
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            <View className="flex-row items-center mt-5">
+              <View className="flex-1 h-[1px] bg-border" />
+              <Text className="text-textSecondary text-xs mx-3">ou entre com e-mail</Text>
+              <View className="flex-1 h-[1px] bg-border" />
+            </View>
           </View>
         )}
 
@@ -117,7 +173,7 @@ export default function LoginScreen() {
 
           <TouchableOpacity
             onPress={handleSubmit(onSubmit)}
-            disabled={loading}
+            disabled={isBusy}
             className="w-full bg-primary py-3 rounded-lg items-center justify-center mt-2 disabled:opacity-50"
           >
             {loading ? (
