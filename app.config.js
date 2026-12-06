@@ -6,6 +6,7 @@ module.exports = ({ config }) => ({
   extra: {
     supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL,
     supabaseAnonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+    feedbackUrl: process.env.EXPO_PUBLIC_FEEDBACK_URL,
     eas: {
       projectId: process.env.EAS_PROJECT_ID
     }

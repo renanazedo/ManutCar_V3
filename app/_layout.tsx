@@ -20,7 +20,7 @@ import './global.css';
 SplashScreen?.preventAutoHideAsync?.();
 
 function RootLayoutNav() {
-  const { session, loading } = useAuth();
+  const { session, loading, isPasswordRecovery } = useAuth();
   const segments = useSegments();
   const router = useRouter();
   const { ref } = useGlobalSearchParams<{ ref?: string }>();
@@ -29,10 +29,18 @@ function RootLayoutNav() {
     if (loading) return;
 
     const inAuthGroup = segments[0] === '(auth)';
+    const onResetPasswordScreen = segments[0] === '(auth)' && segments[1] === 'reset-password';
 
-    if (!session && !inAuthGroup) {
+    if (isPasswordRecovery && !onResetPasswordScreen) {
+      router.replace('/(auth)/reset-password');
+    } else if (!session && !inAuthGroup) {
       router.replace('/(auth)/login');
-    } else if (session && (inAuthGroup || segments.length === 0)) {
+    } else if (
+      session &&
+      !isPasswordRecovery &&
+      !onResetPasswordScreen &&
+      (inAuthGroup || segments.length === 0)
+    ) {
       router.replace('/(app)/(tabs)');
     }
 
@@ -49,7 +57,7 @@ function RootLayoutNav() {
       };
       document.body.appendChild(script);
     }
-  }, [session, loading, segments]);
+  }, [session, loading, segments, isPasswordRecovery]);
 
   // Captura silenciosa do código de indicação (?ref)
   useEffect(() => {

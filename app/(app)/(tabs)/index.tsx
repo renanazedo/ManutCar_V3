@@ -33,6 +33,7 @@ import { parseManutCarCsv, getCsvTemplateContent, ParsedCsvRow, CsvImportResult 
 import { exportAdvancedReportPdf, exportAdvancedReportCsv, ReportPeriod } from '@/src/utils/advancedReport';
 import { calculateRealisticTco, RealisticTcoBreakdown } from '@/src/utils/tcoEngine';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
 import { supabase } from '@/lib/supabase';
 import { UpgradeProModal } from '@/src/components/UpgradeProModal';
 
@@ -63,6 +64,31 @@ function formatConsumption(value: number): string {
 
 function formatTcoPerKm(value: number): string {
   return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function buildFeedbackUrl(rawValue: string, userEmail?: string | null): string | null {
+  const trimmed = rawValue.trim();
+  if (!trimmed) return null;
+
+  const platformLabel = Platform.OS === 'web' ? 'Web/PWA' : Platform.OS;
+  const message = `Olá! Estou testando o ManutCar Beta (${platformLabel}) com a conta ${userEmail || 'não informada'}. Gostaria de enviar um feedback ou reportar um problema:`;
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    const isDirectWhatsapp = /(?:^https?:\/\/)?(?:wa\.me|api\.whatsapp\.com)\//i.test(trimmed);
+    if (isDirectWhatsapp && !/[?&]text=/i.test(trimmed)) {
+      const separator = trimmed.includes('?') ? '&' : '?';
+      return `${trimmed}${separator}text=${encodeURIComponent(message)}`;
+    }
+    return trimmed;
+  }
+
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length >= 10) {
+    const fullDigits = digits.length <= 11 ? `55${digits}` : digits;
+    return `https://wa.me/${fullDigits}?text=${encodeURIComponent(message)}`;
+  }
+
+  return null;
 }
 
 function toTimestamp(value: unknown): number {
@@ -1572,6 +1598,30 @@ export default function Dashboard() {
     }
   };
 
+  const handleOpenFeedback = async () => {
+    const extra = Constants.expoConfig?.extra as { feedbackUrl?: string } | undefined;
+    const rawFeedbackUrl = extra?.feedbackUrl ?? process.env.EXPO_PUBLIC_FEEDBACK_URL ?? '';
+    const targetUrl = buildFeedbackUrl(rawFeedbackUrl, user?.email);
+
+    if (!targetUrl) {
+      Alert.alert(
+        'Canal de feedback',
+        'O link de WhatsApp do Beta ainda não foi configurado neste ambiente (EXPO_PUBLIC_FEEDBACK_URL).'
+      );
+      return;
+    }
+
+    try {
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        const opened = window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        if (opened) return;
+      }
+      await Linking.openURL(targetUrl);
+    } catch {
+      Alert.alert('Erro', 'Não foi possível abrir o WhatsApp. Tente novamente.');
+    }
+  };
+
   // — Early return BELOW all hooks —
   if (!user) {
     return (
@@ -2302,13 +2352,21 @@ export default function Dashboard() {
                           processCsvText(importText);
                         }}
                         disabled={importing || !importText.trim()}
-                        className={`w-full py-3 rounded-lg items-center justify-center font-semibold ${
+                        className={`w-full py-3 rounded-lg items-center justify-center ${
                           importing || !importText.trim()
-                            ? 'bg-slate-200 text-slate-500'
-                            : 'bg-primary text-white'
+                            ? 'bg-slate-200'
+                            : 'bg-primary'
                         }`}
                       >
-                        <Text>{importing ? 'Importando...' : 'Confirmar Importação'}</Text>
+                        <Text
+                          className={`font-semibold ${
+                            importing || !importText.trim()
+                              ? 'text-slate-500'
+                              : 'text-white'
+                          }`}
+                        >
+                          {importing ? 'Importando...' : 'Confirmar Importação'}
+                        </Text>
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -2336,10 +2394,12 @@ export default function Dashboard() {
                         <View className="flex-1">
                           <Text className="text-lg font-semibold text-amber-900 mb-2">Quilometragem incompatível detectada</Text>
                           <Text className="text-amber-800 mb-3">
-                            Um ou mais registros do CSV possuem quilometragem que difere em mais de <strong>10.000 km</strong> da quilometragem atual do veículo ({formatNumber(selectedVehicle?.currentOdometer || 0)} km).
+                            Um ou mais registros do CSV possuem quilometragem que difere em mais de{' '}
+                            <Text className="font-bold">10.000 km</Text> da quilometragem atual do veículo ({formatNumber(selectedVehicle?.currentOdometer || 0)} km).
                           </Text>
                           <Text className="text-amber-800 mb-3">
-                            Importar esses dados <strong>distorcerá os cálculos de consumo, custo por km e TCO</strong>, pois o sistema usa a diferença entre odômetros para calcular distâncias percorridas.
+                            Importar esses dados{' '}
+                            <Text className="font-bold">distorcerá os cálculos de consumo, custo por km e TCO</Text>, pois o sistema usa a diferença entre odômetros para calcular distâncias percorridas.
                           </Text>
                           <Text className="text-amber-800">
                             Deseja prosseguir mesmo assim? Recomendamos cancelar e ajustar o CSV com quilometragens próximas à realidade do veículo.
@@ -2356,9 +2416,9 @@ export default function Dashboard() {
                           const diff = Math.abs(row.odometer - currentOdo);
                           if (diff > 10000) {
                             return (
-                              <View key={index} className="text-xs text-red-700 mb-1 font-mono">
+                              <Text key={index} className="text-xs text-red-700 mb-1 font-mono">
                                 Linha {index + 1}: {row.type} - {formatNumber(row.odometer)} km (diferença: {formatNumber(diff)} km)
-                              </View>
+                              </Text>
                             );
                           }
                         }
@@ -2369,15 +2429,15 @@ export default function Dashboard() {
                   <View className="p-4 border-t border-border bg-white flex-row gap-3">
                     <TouchableOpacity
                       onPress={handleCancelImport}
-                      className="flex-1 py-3 rounded-lg items-center justify-center font-semibold border border-slate-300 bg-white text-slate-700"
+                      className="flex-1 py-3 rounded-lg items-center justify-center border border-slate-300 bg-white"
                     >
-                      <Text>Cancelar Importação</Text>
+                      <Text className="font-semibold text-slate-700">Cancelar Importação</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={handleConfirmImportDespiteMismatch}
-                      className="flex-1 py-3 rounded-lg items-center justify-center font-semibold bg-amber-500 text-white"
+                      className="flex-1 py-3 rounded-lg items-center justify-center bg-amber-500"
                     >
-                      <Text>Importar Mesmo Assim</Text>
+                      <Text className="font-semibold text-white">Importar Mesmo Assim</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -2435,6 +2495,28 @@ export default function Dashboard() {
           </TouchableOpacity>
         </View>
       )}
+
+      {/* Beta Feedback Card */}
+      <View className="mx-4 mb-4 p-4 bg-surface rounded-xl border border-border">
+        <View className="flex-row items-center justify-between gap-3">
+          <View className="flex-1">
+            <View className="flex-row items-center gap-2 mb-1">
+              <Ionicons name="logo-whatsapp" size={18} color="#22C55E" />
+              <Text className="text-sm font-semibold text-text">Beta Fechado • Feedback</Text>
+            </View>
+            <Text className="text-xs text-textSecondary">
+              Encontrou um erro ou tem sugestão? Fale direto conosco.
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={handleOpenFeedback}
+            className="bg-emerald-500/15 border border-emerald-500/40 rounded-lg py-2.5 px-4"
+            accessibilityLabel="Enviar feedback ou reportar problema no WhatsApp"
+          >
+            <Text className="text-emerald-400 font-semibold text-sm">Enviar no WhatsApp</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
 
       {/* Account / Logout Footer */}
       <View className="mx-4 mt-2 mb-6 p-4 bg-surface rounded-xl border border-border">

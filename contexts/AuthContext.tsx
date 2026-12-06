@@ -8,10 +8,14 @@ interface AuthContextType {
   user: User | null;
   loading: boolean;
   oauthError: string | null;
+  isPasswordRecovery: boolean;
   clearOAuthError: () => void;
+  clearPasswordRecovery: () => void;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signUp: (email: string, password: string, name: string) => Promise<{ error: Error | null }>;
   signInWithGoogle: () => Promise<{ error: Error | null }>;
+  resetPasswordForEmail: (email: string) => Promise<{ error: Error | null }>;
+  updatePassword: (newPassword: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -22,8 +26,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [oauthError, setOauthError] = useState<string | null>(() => consumeInitialOAuthError());
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
   const clearOAuthError = () => setOauthError(null);
+  const clearPasswordRecovery = () => setIsPasswordRecovery(false);
 
   useEffect(() => {
     // Obter sessão inicial
@@ -37,7 +43,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     // Escutar mudanças de autenticação
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      } else if (event === 'SIGNED_OUT') {
+        setIsPasswordRecovery(false);
+      }
       if (session) {
         setOauthError(null);
       }
@@ -91,6 +102,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error };
   };
 
+  const resetPasswordForEmail = async (email: string): Promise<{ error: Error | null }> => {
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return {
+        error: new Error('Sem conexão com a internet. Conecte-se para recuperar sua senha.'),
+      };
+    }
+
+    const redirectTo =
+      Platform.OS === 'web' && typeof window !== 'undefined'
+        ? `${window.location.origin}/reset-password`
+        : 'https://manutcarv3.vercel.app/reset-password';
+
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo,
+    });
+
+    return { error };
+  };
+
+  const updatePassword = async (newPassword: string): Promise<{ error: Error | null }> => {
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return {
+        error: new Error('Sem conexão com a internet. Conecte-se para salvar a nova senha.'),
+      };
+    }
+
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (!error) {
+      setIsPasswordRecovery(false);
+    }
+
+    return { error };
+  };
+
   const signOut = async () => {
     try {
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -117,10 +162,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         loading,
         oauthError,
+        isPasswordRecovery,
         clearOAuthError,
+        clearPasswordRecovery,
         signIn,
         signUp,
         signInWithGoogle,
+        resetPasswordForEmail,
+        updatePassword,
         signOut,
       }}
     >

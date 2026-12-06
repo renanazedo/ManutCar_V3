@@ -24,10 +24,15 @@ type LoginInput = z.infer<typeof loginSchema>;
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { signIn, signInWithGoogle, oauthError, clearOAuthError } = useAuth();
+  const { signIn, signInWithGoogle, resetPasswordForEmail, oauthError, clearOAuthError } = useAuth();
   const [loading, setLoading] = React.useState(false);
   const [googleLoading, setGoogleLoading] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
+  const [showResetForm, setShowResetForm] = React.useState(false);
+  const [resetEmail, setResetEmail] = React.useState('');
+  const [resetLoading, setResetLoading] = React.useState(false);
+  const [resetError, setResetError] = React.useState<string | null>(null);
+  const [resetSuccess, setResetSuccess] = React.useState<string | null>(null);
 
   const isBusy = loading || googleLoading;
   const displayError = authError ?? oauthError;
@@ -35,6 +40,7 @@ export default function LoginScreen() {
   const {
     control,
     handleSubmit,
+    getValues,
     formState: { errors },
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
@@ -43,6 +49,42 @@ export default function LoginScreen() {
       password: '',
     },
   });
+
+  const handleOpenResetForm = () => {
+    setResetEmail(getValues('email').trim());
+    setResetError(null);
+    setResetSuccess(null);
+    setAuthError(null);
+    clearOAuthError();
+    setShowResetForm(true);
+  };
+
+  const handleRequestPasswordReset = async () => {
+    const trimmed = resetEmail.trim();
+    if (!trimmed.includes('@') || !trimmed.includes('.')) {
+      setResetError('Informe um e-mail válido.');
+      return;
+    }
+
+    setResetLoading(true);
+    setResetError(null);
+    setResetSuccess(null);
+
+    try {
+      const { error } = await resetPasswordForEmail(trimmed);
+      if (error) {
+        setResetError(error.message || 'Não foi possível enviar o link de recuperação.');
+        return;
+      }
+      setResetSuccess(
+        'Se existir uma conta com este e-mail, enviamos um link de redefinição. Verifique também a caixa de spam.'
+      );
+    } catch {
+      setResetError('Não foi possível enviar o link de recuperação.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
 
   const onSubmit = async (data: LoginInput) => {
     setLoading(true);
@@ -88,108 +130,167 @@ export default function LoginScreen() {
     <View className="flex-1 bg-background items-center justify-center p-4">
       <View className="w-full max-w-md bg-surface rounded-xl p-6 border border-border shadow-xl">
         <Text className="text-3xl font-bold text-text text-center mb-2">ManutCar</Text>
-        <Text className="text-textSecondary text-center mb-6">Entre na sua conta</Text>
+        <Text className="text-textSecondary text-center mb-6">
+          {showResetForm ? 'Recupere o acesso à sua conta' : 'Entre na sua conta'}
+        </Text>
 
-        {displayError && (
-          <View className="bg-red-500/10 border border-red-500 rounded-lg p-3 mb-4">
-            <Text className="text-red-400 text-sm text-center">{displayError}</Text>
-          </View>
-        )}
+        {showResetForm ? (
+          <View className="gap-4">
+            {resetError && (
+              <View className="bg-red-500/10 border border-red-500 rounded-lg p-3">
+                <Text className="text-red-400 text-sm text-center">{resetError}</Text>
+              </View>
+            )}
 
-        {Platform.OS === 'web' && (
-          <View className="mb-5">
+            {resetSuccess && (
+              <View className="bg-emerald-500/10 border border-emerald-500 rounded-lg p-3">
+                <Text className="text-emerald-400 text-sm text-center">{resetSuccess}</Text>
+              </View>
+            )}
+
+            <View>
+              <Text className="text-sm text-textSecondary mb-1">E-mail cadastrado</Text>
+              <TextInput
+                value={resetEmail}
+                onChangeText={setResetEmail}
+                className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
+                placeholder="seu@email.com"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                placeholderTextColor="#64748B"
+                style={{ color: '#0F172A' }}
+              />
+            </View>
+
             <TouchableOpacity
-              onPress={handleGoogleSignIn}
-              disabled={isBusy}
-              className="w-full bg-white border border-slate-300 py-3 px-4 rounded-lg flex-row items-center justify-center gap-3 disabled:opacity-50"
+              onPress={handleRequestPasswordReset}
+              disabled={resetLoading}
+              className="w-full bg-primary py-3 rounded-lg items-center justify-center mt-2 disabled:opacity-50"
             >
-              {googleLoading ? (
-                <ActivityIndicator color="#0F172A" />
+              {resetLoading ? (
+                <ActivityIndicator color="#fff" />
               ) : (
-                <>
-                  <Image source={{ uri: GOOGLE_ICON_URI }} style={{ width: 20, height: 20 }} />
-                  <Text className="text-slate-900 font-semibold text-base">
-                    Continuar com Google
-                  </Text>
-                </>
+                <Text className="text-white font-semibold text-base">Enviar link de recuperação</Text>
               )}
             </TouchableOpacity>
 
-            <View className="flex-row items-center mt-5">
-              <View className="flex-1 h-[1px] bg-border" />
-              <Text className="text-textSecondary text-xs mx-3">ou entre com e-mail</Text>
-              <View className="flex-1 h-[1px] bg-border" />
+            <TouchableOpacity
+              onPress={() => setShowResetForm(false)}
+              disabled={resetLoading}
+              className="py-2 items-center"
+            >
+              <Text className="text-primary font-semibold">Voltar para o login</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <>
+            {displayError && (
+              <View className="bg-red-500/10 border border-red-500 rounded-lg p-3 mb-4">
+                <Text className="text-red-400 text-sm text-center">{displayError}</Text>
+              </View>
+            )}
+
+            {Platform.OS === 'web' && (
+              <View className="mb-5">
+                <TouchableOpacity
+                  onPress={handleGoogleSignIn}
+                  disabled={isBusy}
+                  className="w-full bg-white border border-slate-300 py-3 px-4 rounded-lg flex-row items-center justify-center gap-3 disabled:opacity-50"
+                >
+                  {googleLoading ? (
+                    <ActivityIndicator color="#0F172A" />
+                  ) : (
+                    <>
+                      <Image source={{ uri: GOOGLE_ICON_URI }} style={{ width: 20, height: 20 }} />
+                      <Text className="text-slate-900 font-semibold text-base">
+                        Continuar com Google
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+
+                <View className="flex-row items-center mt-5">
+                  <View className="flex-1 h-[1px] bg-border" />
+                  <Text className="text-textSecondary text-xs mx-3">ou entre com e-mail</Text>
+                  <View className="flex-1 h-[1px] bg-border" />
+                </View>
+              </View>
+            )}
+
+            <View className="gap-4">
+              <View>
+                <Text className="text-sm text-textSecondary mb-1">E-mail</Text>
+                <Controller
+                  control={control}
+                  name="email"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      value={value}
+                      onChangeText={onChange}
+                      onBlur={onBlur}
+                      className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
+                      placeholder="seu@email.com"
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      placeholderTextColor="#64748B"
+                      style={{ color: '#0F172A' }}
+                    />
+                  )}
+                />
+                {errors.email && (
+                  <Text className="text-red-500 text-sm mt-1">{errors.email.message}</Text>
+                )}
+              </View>
+
+              <View>
+                <Text className="text-sm text-textSecondary mb-1">Senha</Text>
+                <Controller
+                  control={control}
+                  name="password"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      value={value}
+                      onChangeText={onChange}
+                      onBlur={onBlur}
+                      secureTextEntry
+                      className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
+                      placeholder="••••••••"
+                      placeholderTextColor="#64748B"
+                      style={{ color: '#0F172A' }}
+                    />
+                  )}
+                />
+                {errors.password && (
+                  <Text className="text-red-500 text-sm mt-1">{errors.password.message}</Text>
+                )}
+                <View className="items-end mt-2">
+                  <TouchableOpacity onPress={handleOpenResetForm} disabled={isBusy}>
+                    <Text className="text-xs text-primary font-medium">Esqueci minha senha</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                onPress={handleSubmit(onSubmit)}
+                disabled={isBusy}
+                className="w-full bg-primary py-3 rounded-lg items-center justify-center mt-2 disabled:opacity-50"
+              >
+                {loading ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text className="text-white font-semibold text-lg">Entrar</Text>
+                )}
+              </TouchableOpacity>
             </View>
-          </View>
+
+            <View className="mt-6 flex-row justify-center items-center gap-2">
+              <Text className="text-textSecondary">Não tem conta?</Text>
+              <TouchableOpacity onPress={() => router.push('/(auth)/register')}>
+                <Text className="text-primary font-semibold">Cadastre-se</Text>
+              </TouchableOpacity>
+            </View>
+          </>
         )}
-
-        <View className="gap-4">
-          <View>
-            <Text className="text-sm text-textSecondary mb-1">E-mail</Text>
-            <Controller
-              control={control}
-              name="email"
-              render={({ field: { onChange, onBlur, value } }) => (
-                <TextInput
-                  value={value}
-                  onChangeText={onChange}
-                  onBlur={onBlur}
-                  className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
-                  placeholder="seu@email.com"
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  placeholderTextColor="#64748B"
-                  style={{ color: '#0F172A' }}
-                />
-              )}
-            />
-            {errors.email && (
-              <Text className="text-red-500 text-sm mt-1">{errors.email.message}</Text>
-            )}
-          </View>
-
-          <View>
-            <Text className="text-sm text-textSecondary mb-1">Senha</Text>
-            <Controller
-              control={control}
-              name="password"
-              render={({ field: { onChange, onBlur, value } }) => (
-                <TextInput
-                  value={value}
-                  onChangeText={onChange}
-                  onBlur={onBlur}
-                  secureTextEntry
-                  className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
-                  placeholder="••••••••"
-                  placeholderTextColor="#64748B"
-                  style={{ color: '#0F172A' }}
-                />
-              )}
-            />
-            {errors.password && (
-              <Text className="text-red-500 text-sm mt-1">{errors.password.message}</Text>
-            )}
-          </View>
-
-          <TouchableOpacity
-            onPress={handleSubmit(onSubmit)}
-            disabled={isBusy}
-            className="w-full bg-primary py-3 rounded-lg items-center justify-center mt-2 disabled:opacity-50"
-          >
-            {loading ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text className="text-white font-semibold text-lg">Entrar</Text>
-            )}
-          </TouchableOpacity>
-        </View>
-
-        <View className="mt-6 flex-row justify-center items-center gap-2">
-          <Text className="text-textSecondary">Não tem conta?</Text>
-          <TouchableOpacity onPress={() => router.push('/(auth)/register')}>
-            <Text className="text-primary font-semibold">Cadastre-se</Text>
-          </TouchableOpacity>
-        </View>
       </View>
     </View>
   );

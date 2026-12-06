@@ -59,11 +59,14 @@ export const hadInitialOAuthCode =
 if (Platform.OS === 'web' && typeof window !== 'undefined') {
   const searchParams = new URLSearchParams(window.location.search);
   const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const rawErrorCode = searchParams.get('error_code') ?? hashParams.get('error_code');
   const rawErrorDescription =
     searchParams.get('error_description') ?? hashParams.get('error_description');
   const rawError = searchParams.get('error') ?? hashParams.get('error');
 
-  if (rawError === 'access_denied') {
+  if (rawErrorCode === 'otp_expired') {
+    initialOAuthError = 'O link de recuperação expirou ou já foi usado. Solicite um novo link.';
+  } else if (rawError === 'access_denied') {
     initialOAuthError = 'Login com Google cancelado.';
   } else if (rawErrorDescription || rawError) {
     const msg = (rawErrorDescription ?? rawError ?? '').replace(/\+/g, ' ');
