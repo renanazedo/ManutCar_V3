@@ -1,6 +1,6 @@
 # Roadmap e Status de Desenvolvimento - ManutCar V3
 
-Ultima atualizacao: 05/12/2026 - 22:53
+Ultima atualizacao: 06/12/2026 - 12:39
 Repositorio: renanazedo/ManutCar_V3 (branch main)
 Deploy Web/PWA: manutcarv3.vercel.app
 Principio: Cada fase entrega valor real no celular e no navegador (Offline-First), sem infraestrutura invisivel e sem complexidade desnecessaria.
@@ -72,6 +72,7 @@ Principio: Cada fase entrega valor real no celular e no navegador (Offline-First
 * [CONCLUIDO] Login Social com Google no Web/PWA (lib/supabase.ts, contexts/AuthContext.tsx, app/(auth)/login.tsx, app/(auth)/register.tsx): Autenticacao OAuth2 PKCE nativa via Supabase sem novas dependencias, selecao explicita de conta Google, tratamento de cancelamento/offline, preservacao automatica de codigo de indicacao (?ref=) e fallback integral para e-mail e senha.
 * [CONCLUIDO] Logout Seguro Offline-First no Rodape do Dashboard (contexts/AuthContext.tsx, app/(app)/(tabs)/index.tsx): Card discreto de sessao ativa no rodape do Dashboard com confirmacao em 1 passo, sincronizacao automatica previa quando online, alerta explicito de bloqueio de reentrada quando offline e fallback de signOut local sem travamento de rede.
 * [CONCLUIDO] Hardening Pre-Beta (app/(app)/(tabs)/index.tsx, app/(auth)/login.tsx, app/(auth)/reset-password.tsx, contexts/AuthContext.tsx, lib/supabase.ts, app/_layout.tsx): Correcao de JSX nativo no modal de quilometragem divergente do CSV, botao de feedback do Beta via WhatsApp configuravel por EXPO_PUBLIC_FEEDBACK_URL e fluxo completo de recuperacao/redefinicao de senha via Supabase Auth.
+* [CONCLUIDO] Banner Discreto de Instalacao PWA Pos-Login (src/utils/pwaInstall.ts, src/components/PwaInstallBanner.tsx, app/_layout.tsx, app/(app)/(tabs)/index.tsx): Captura antecipada de beforeinstallprompt na montagem do app, instalacao em 1 toque no Android/Chrome/Edge, instrucao curta para Safari/iOS, ocultacao automatica em modo standalone e persistencia de dispensa no AsyncStorage sem afetar ?ref=.
 * [PENDENTE] Beta Fechado e Validacao de Mercado com motoristas reais.
 
 ## Fase 6 - Pos-Beta, Retencao e Escala [PLANEJADA]
@@ -79,3 +80,4 @@ Principio: Cada fase entrega valor real no celular e no navegador (Offline-First
 * Gamificacao para Marketing e Engajamento: Sistema de conquistas, sequencia de dias registrando turnos/abastecimentos (streaks) e selos compartilhaveis de eficiencia/lucro para impulsionar indicacoes organicas entre motoristas.
 * Gestao Avancada de Pneus e Rodizio: Controle de vida util por jogo de pneus e custo por quilometro dedicado.
 * Painel Administrativo (Admin Dashboard): Visao consolidada de metricas de uso, veiculos cadastrados e conversao Pro.
+* Rastreamento Avancado de Indicacoes e Mapa de Expansao: Arvore completa de compartilhamento (quem indicou quem em multiplos niveis via SQL/Admin), mapa geografico de alcance por UF/cidade em public.profiles (sem alterar o Schema v4 local) e lista nominal/mascarada no card do usuario mostrando quais indicados ja ativaram ou estao pendentes.

@@ -15,6 +15,7 @@ import { SyncProvider } from '@/contexts/SyncContext';
 import { DatabaseProvider } from '@nozbe/watermelondb/DatabaseProvider';
 import { database } from '@/database';
 import { supabase } from '@/lib/supabase';
+import { initPwaInstallCapture } from '@/src/utils/pwaInstall';
 import './global.css';
 
 SplashScreen?.preventAutoHideAsync?.();
@@ -155,6 +156,7 @@ export default function RootLayout() {
     ensureHeadLink('apple-touch-icon', '/apple-touch-icon.png');
     ensureHeadLink('manifest', '/manifest.json');
     ensureMetaTag('theme-color', '#0F172A');
+    initPwaInstallCapture();
   }, []);
 
   useEffect(() => {

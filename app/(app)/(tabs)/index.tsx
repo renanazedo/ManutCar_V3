@@ -36,6 +36,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { supabase } from '@/lib/supabase';
 import { UpgradeProModal } from '@/src/components/UpgradeProModal';
+import { PwaInstallBanner } from '@/src/components/PwaInstallBanner';
 
 const FUEL_TYPES_LIQUID = ['Flex', 'Gasolina', 'Etanol', 'Diesel'];
 const FUEL_TYPES_GNV = ['GNV'];
@@ -1673,6 +1674,8 @@ export default function Dashboard() {
           </TouchableOpacity>
         </View>
       </View>
+
+      <PwaInstallBanner />
 
       {vehiclesList.length === 0 ? (
         <View className="m-4 p-6 bg-surface rounded-xl border border-border items-center">
