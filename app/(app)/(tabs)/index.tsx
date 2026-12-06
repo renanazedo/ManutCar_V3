@@ -266,10 +266,28 @@ function confirmDelete(message: string): Promise<boolean> {
   });
 }
 
+function confirmLogout(isOnline: boolean): Promise<boolean> {
+  const title = isOnline ? 'Sair da conta' : 'Você está offline';
+  const message = isOnline
+    ? 'Deseja sincronizar seus dados e sair da sua conta?'
+    : 'Você está sem conexão com a internet.\n\nSe sair agora, seus dados locais continuarão salvos neste aparelho, mas você só conseguirá entrar novamente quando tiver internet.\n\nDeseja sair mesmo assim?';
+
+  if (Platform.OS === 'web') {
+    return Promise.resolve(window.confirm(message));
+  }
+
+  return new Promise((resolve) => {
+    Alert.alert(title, message, [
+      { text: 'Cancelar', style: 'cancel', onPress: () => resolve(false) },
+      { text: 'Sair da conta', style: 'destructive', onPress: () => resolve(true) },
+    ]);
+  });
+}
+
 export default function Dashboard() {
   const router = useRouter();
   const database = useDatabase();
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
   const { isOnline, isSyncing, syncNow } = useSync();
 
   // — ALL HOOKS AT THE TOP (never after an early return) —
@@ -296,6 +314,7 @@ export default function Dashboard() {
   const [upgradeReason, setUpgradeReason] = useState('');
   const [profitPeriod, setProfitPeriod] = useState<'current_month' | 'all_time'>('current_month');
   const [showTcoDetails, setShowTcoDetails] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   // ScrollView ref for PRO badge navigation
   const scrollViewRef = useRef<ScrollView>(null);
@@ -1528,6 +1547,31 @@ export default function Dashboard() {
     }
   };
 
+  const handleLogout = async () => {
+    if (loggingOut) return;
+
+    const onlineNow =
+      isOnline &&
+      (Platform.OS !== 'web' || typeof navigator === 'undefined' || navigator.onLine !== false);
+
+    const confirmed = await confirmLogout(onlineNow);
+    if (!confirmed) return;
+
+    setLoggingOut(true);
+    try {
+      if (onlineNow && !isSyncing) {
+        try {
+          await syncNow();
+        } catch {
+          // Falha na sincronização prévia não deve impedir o logout confirmado pelo usuário
+        }
+      }
+      await signOut();
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
   // — Early return BELOW all hooks —
   if (!user) {
     return (
@@ -2391,6 +2435,33 @@ export default function Dashboard() {
           </TouchableOpacity>
         </View>
       )}
+
+      {/* Account / Logout Footer */}
+      <View className="mx-4 mt-2 mb-6 p-4 bg-surface rounded-xl border border-border">
+        <View className="flex-row items-center justify-between gap-3">
+          <View className="flex-1">
+            <Text className="text-xs text-textSecondary">Conectado como</Text>
+            <Text className="text-sm font-medium text-text" numberOfLines={1}>
+              {user.email}
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={handleLogout}
+            disabled={loggingOut}
+            className="px-4 py-2.5 rounded-lg border border-red-500/40 bg-red-500/10 flex-row items-center gap-2 disabled:opacity-50"
+            accessibilityLabel="Sair da conta"
+          >
+            {loggingOut ? (
+              <ActivityIndicator size="small" color="#F87171" />
+            ) : (
+              <Ionicons name="log-out-outline" size={18} color="#F87171" />
+            )}
+            <Text className="text-red-400 font-semibold text-sm">
+              {loggingOut ? 'Saindo...' : 'Sair da conta'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
     </ScrollView>
   );
 }

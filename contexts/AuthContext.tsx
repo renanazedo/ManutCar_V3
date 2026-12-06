@@ -92,7 +92,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    try {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        await supabase.auth.signOut({ scope: 'local' });
+        return;
+      }
+
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        await supabase.auth.signOut({ scope: 'local' });
+      }
+    } catch {
+      await supabase.auth.signOut({ scope: 'local' });
+    } finally {
+      setSession(null);
+      setUser(null);
+    }
   };
 
   return (

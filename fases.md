@@ -1,6 +1,6 @@
 # Roadmap e Status de Desenvolvimento - ManutCar V3
 
-Ultima atualizacao: 05/12/2026 - 22:05
+Ultima atualizacao: 05/12/2026 - 22:25
 Repositorio: renanazedo/ManutCar_V3 (branch main)
 Deploy Web/PWA: manutcarv3.vercel.app
 Principio: Cada fase entrega valor real no celular e no navegador (Offline-First), sem infraestrutura invisivel e sem complexidade desnecessaria.
@@ -70,6 +70,7 @@ Principio: Cada fase entrega valor real no celular e no navegador (Offline-First
 * [CONCLUIDO] Parcelamento Universal, Quitacao Rapida e Agrupamento em Acordeao (app/(app)/(tabs)/maintenance.tsx + index.tsx): Parcelamento opcional na criacao e na edicao tanto para documentos (IPVA e Seguro) quanto para manutencoes mecanicas no cartao (preservando hodometro e alerta de km na 1a parcela), botao Quitar/Desfazer em 1 toque via tag [PAGO] em notes (sem alterar o Schema v4), cards agrupados em acordeao recolhido por padrao no Historico e alertas do Dashboard ignorando itens quitados.
 * [CONCLUIDO] Polimento Mobile do Dashboard e Fluxo Especifico de CNH (app/(app)/(tabs)/index.tsx + maintenance.tsx): Correcao de contraste no tema escuro e overflow mobile, toggle de periodo no card de Lucro Liquido Real, acordeao recolhido no Detalhamento do TCO Realista, formulario contextual para CNH (vencimento no topo, taxa opcional, chips de categoria e toggle EAR em 1 toque) e alerta critico multi-veiculo de CNH (30 dias de antecedencia) sem alterar o Schema v4.
 * [CONCLUIDO] Login Social com Google no Web/PWA (lib/supabase.ts, contexts/AuthContext.tsx, app/(auth)/login.tsx, app/(auth)/register.tsx): Autenticacao OAuth2 PKCE nativa via Supabase sem novas dependencias, selecao explicita de conta Google, tratamento de cancelamento/offline, preservacao automatica de codigo de indicacao (?ref=) e fallback integral para e-mail e senha.
+* [CONCLUIDO] Logout Seguro Offline-First no Rodape do Dashboard (contexts/AuthContext.tsx, app/(app)/(tabs)/index.tsx): Card discreto de sessao ativa no rodape do Dashboard com confirmacao em 1 passo, sincronizacao automatica previa quando online, alerta explicito de bloqueio de reentrada quando offline e fallback de signOut local sem travamento de rede.
 * [PENDENTE] Beta Fechado e Validacao de Mercado com motoristas reais.
 
 ## Fase 6 - Pos-Beta, Retencao e Escala [PLANEJADA]
