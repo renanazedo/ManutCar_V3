@@ -115,6 +115,32 @@ function RootLayoutNav() {
   );
 }
 
+function ensureHeadLink(rel: string, href: string, type?: string): void {
+  const selector = type
+    ? `link[rel="${rel}"][type="${type}"]`
+    : `link[rel="${rel}"][href="${href}"]`;
+  let linkEl = document.head.querySelector<HTMLLinkElement>(selector);
+  if (!linkEl) {
+    linkEl = document.createElement('link');
+    linkEl.rel = rel;
+    if (type) {
+      linkEl.type = type;
+    }
+    document.head.appendChild(linkEl);
+  }
+  linkEl.href = href;
+}
+
+function ensureMetaTag(name: string, content: string): void {
+  let metaEl = document.head.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
+  if (!metaEl) {
+    metaEl = document.createElement('meta');
+    metaEl.name = name;
+    document.head.appendChild(metaEl);
+  }
+  metaEl.content = content;
+}
+
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
     Inter_400Regular,
@@ -122,6 +148,14 @@ export default function RootLayout() {
     Inter_600SemiBold,
     Inter_700Bold,
   });
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    ensureHeadLink('icon', '/favicon.svg', 'image/svg+xml');
+    ensureHeadLink('apple-touch-icon', '/apple-touch-icon.png');
+    ensureHeadLink('manifest', '/manifest.json');
+    ensureMetaTag('theme-color', '#0F172A');
+  }, []);
 
   useEffect(() => {
     if (fontsLoaded) {

@@ -3,6 +3,7 @@ module.exports = ({ config }) => ({
   name: "ManutCar",
   slug: "manutcar-v3",
   scheme: "manutcar",
+  icon: "./assets/icon.png",
   extra: {
     supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL,
     supabaseAnonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
@@ -35,23 +36,44 @@ module.exports = ({ config }) => ({
     package: "com.seudominio.manutcar",
     adaptiveIcon: {
       "foregroundImage": "./assets/adaptive-icon.png",
-      "backgroundColor": "#0B1220"
+      "backgroundColor": "#0F172A"
     },
     userInterfaceStyle: "light"
   },
   web: {
     bundler: "metro",
     output: "single",
+    favicon: "./assets/favicon.png",
     manifest: {
       name: "ManutCar - Controle de Veículos",
       short_name: "ManutCar",
       description: "Abastecimento, Manutenção e Documentos Offline-First",
-      theme_color: "#1E3A8A",
-      background_color: "#0B1220",
+      theme_color: "#0F172A",
+      background_color: "#0F172A",
       display: "standalone",
       orientation: "portrait-primary",
       scope: "/",
-      start_url: "/"
+      start_url: "/",
+      icons: [
+        {
+          src: "/favicon.svg",
+          sizes: "any",
+          type: "image/svg+xml",
+          purpose: "any"
+        },
+        {
+          src: "/icon-192.png",
+          sizes: "192x192",
+          type: "image/png",
+          purpose: "any maskable"
+        },
+        {
+          src: "/icon-512.png",
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "any maskable"
+        }
+      ]
     },
     workbox: {
       maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
