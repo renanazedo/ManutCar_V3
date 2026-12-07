@@ -1876,8 +1876,12 @@ export default function Dashboard() {
                   <View className="grid grid-cols-2 gap-3 mb-4">
                     <View className="bg-white p-3 rounded-lg border border-slate-200 items-center justify-center">
                       <Text className="text-xs text-slate-700 mb-1 text-center">Custo Total Estimado (TCO)</Text>
-                      <Text className="text-xl font-bold text-slate-900 text-center">
-                        R$ {tcoData.tcoEstimado.toFixed(2).replace('.', ',')} / km
+                      <Text
+                        className="text-xl font-bold text-slate-900 text-center"
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                      >
+                        R$ {tcoData.tcoEstimado.toFixed(2).replace('.', ',')}/km
                       </Text>
                       <Text className="text-xs text-slate-600 text-center mt-1">
                         {tcoData.realTco !== null
@@ -1887,8 +1891,12 @@ export default function Dashboard() {
                     </View>
                     <View className="bg-white p-3 rounded-lg border border-slate-200 items-center justify-center">
                       <Text className="text-xs text-slate-700 mb-1 text-center">Aceite corridas acima de</Text>
-                      <Text className="text-2xl font-bold text-primary text-center">
-                        R$ {tcoData.minRatePerKm.toFixed(2).replace('.', ',')} / km
+                      <Text
+                        className="text-xl font-bold text-primary text-center"
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                      >
+                        R$ {tcoData.minRatePerKm.toFixed(2).replace('.', ',')}/km
                       </Text>
                     </View>
                   </View>
