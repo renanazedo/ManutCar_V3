@@ -1684,8 +1684,8 @@ export default function Dashboard() {
           <Text className="text-textSecondary text-center mb-4">
             Cadastre seu primeiro veículo na aba Garagem para começar a acompanhar gastos, manutenções e ganhos.
           </Text>
-          <TouchableOpacity onPress={handleAddVehicle} className="bg-primary px-6 py-2 rounded-lg">
-            <Text className="text-white font-semibold">Cadastrar Veículo</Text>
+          <TouchableOpacity onPress={handleAddVehicle} className="bg-primary px-6 py-2.5 rounded-lg">
+            <Text className="text-white font-semibold text-base">Cadastrar Veículo</Text>
           </TouchableOpacity>
         </View>
       ) : (
@@ -1749,12 +1749,12 @@ export default function Dashboard() {
                                 </View>
                               )}
                               {alert.description && !alert.isCriticalDocument && (
-                                <Text className="text-xs text-textSecondary bg-slate-100 px-2 py-0.5 rounded">
+                                <Text className="text-xs text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
                                   {alert.description}
                                 </Text>
                               )}
                             </View>
-                            <Text className={`text-sm mt-0.5 ${alert.status === 'urgent' ? 'text-red-600' : 'text-amber-700'}`}>
+                            <Text className={`text-sm mt-0.5 ${alert.status === 'urgent' ? 'text-red-400' : 'text-amber-400'}`}>
                               {alert.message}
                             </Text>
                           </View>
@@ -1875,18 +1875,18 @@ export default function Dashboard() {
                   </View>
                   <View className="grid grid-cols-2 gap-3 mb-4">
                     <View className="bg-white p-3 rounded-lg border border-slate-200 items-center justify-center">
-                      <Text className="text-xs text-textSecondary mb-1 text-center">Custo Total Estimado (TCO)</Text>
+                      <Text className="text-xs text-slate-700 mb-1 text-center">Custo Total Estimado (TCO)</Text>
                       <Text className="text-xl font-bold text-slate-900 text-center">
                         R$ {tcoData.tcoEstimado.toFixed(2).replace('.', ',')} / km
                       </Text>
-                      <Text className="text-[11px] text-slate-500 text-center mt-1">
+                      <Text className="text-xs text-slate-600 text-center mt-1">
                         {tcoData.realTco !== null
                           ? 'Base: maior entre Catálogo e Real'
                           : 'Base: Catálogo (sem km suficientes)'}
                       </Text>
                     </View>
                     <View className="bg-white p-3 rounded-lg border border-slate-200 items-center justify-center">
-                      <Text className="text-xs text-textSecondary mb-1 text-center">Aceite corridas acima de</Text>
+                      <Text className="text-xs text-slate-700 mb-1 text-center">Aceite corridas acima de</Text>
                       <Text className="text-2xl font-bold text-primary text-center">
                         R$ {tcoData.minRatePerKm.toFixed(2).replace('.', ',')} / km
                       </Text>
@@ -2048,10 +2048,10 @@ export default function Dashboard() {
                                 </Text>
                               </View>
                               <View className="flex-row items-center justify-between gap-2 mt-1">
-                                <Text className="text-xs text-slate-500 flex-1">
+                                <Text className="text-xs text-slate-600 flex-1">
                                   FIPE usada: R$ {formatNumber(tco.fipeUsed)} ({tco.fipeSource === 'api' ? 'Oficial' : tco.fipeSource === 'manual' ? 'Manual' : 'Estimada'})
                                 </Text>
-                                <Text className="text-xs text-slate-500 shrink-0" numberOfLines={1}>
+                                <Text className="text-xs text-slate-600 shrink-0" numberOfLines={1}>
                                   Reserva sugerida: {formatCurrency(tco.suggestedReserveTotal)}
                                 </Text>
                               </View>
@@ -2127,12 +2127,12 @@ export default function Dashboard() {
                         <View className="flex-1">
                           <View className="flex-row items-center gap-2 flex-wrap">
                             <Text className="font-medium text-text">{earning.platform || 'App'}</Text>
-                            <Text className="text-xs text-textSecondary bg-slate-100 px-2 py-0.5 rounded">
+                            <Text className="text-xs text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
                               {new Date(earning.date).toLocaleDateString('pt-BR')}
                             </Text>
                           </View>
                           <View className="flex-row items-center gap-3 mt-1 text-sm">
-                            <Text className="text-emerald-700 font-semibold">{formatCurrency(earning.amount || 0)}</Text>
+                            <Text className="text-emerald-400 font-semibold">{formatCurrency(earning.amount || 0)}</Text>
                             {earning.kmDriven > 0 && (
                               <Text className="text-textSecondary">{formatNumber(earning.kmDriven)} km</Text>
                             )}
@@ -2339,8 +2339,9 @@ export default function Dashboard() {
                         value={importText}
                         onChangeText={handleImportTextChange}
                         placeholder="tipo;data;hodometro;km_rodados;litros;valor;categoria_combustivel;descricao_posto&#10;ABASTECIMENTO;15/11/2026;45200;;38,5;225,50;Gasolina;Posto Shell Centro"
-                        className="bg-white border border-slate-300 rounded-lg p-3 text-sm font-mono min-h-[200px] text-text"
-                        placeholderTextColor="#9CA3AF"
+                        className="bg-white border border-slate-300 rounded-lg p-3 text-base font-mono min-h-[200px] text-slate-900"
+                        placeholderTextColor="#475569"
+                        style={{ color: '#0F172A' }}
                       />
                       {importResult?.errors.length && (
                         <View className="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg">
@@ -2362,9 +2363,9 @@ export default function Dashboard() {
                         }`}
                       >
                         <Text
-                          className={`font-semibold ${
+                          className={`font-semibold text-base ${
                             importing || !importText.trim()
-                              ? 'text-slate-500'
+                              ? 'text-slate-600'
                               : 'text-white'
                           }`}
                         >
@@ -2494,7 +2495,7 @@ export default function Dashboard() {
             className="w-full mt-4 py-3 rounded-xl bg-primary flex-row items-center justify-center gap-2"
           >
             <Ionicons name="share-social-outline" size={22} color="white" />
-            <Text className="text-white font-semibold">Compartilhar Link de Indicação</Text>
+            <Text className="text-white font-semibold text-base">Compartilhar Link de Indicação</Text>
           </TouchableOpacity>
         </View>
       )}

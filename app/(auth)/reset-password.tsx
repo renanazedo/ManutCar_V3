@@ -137,9 +137,9 @@ export default function ResetPasswordScreen() {
                     onChangeText={onChange}
                     onBlur={onBlur}
                     secureTextEntry
-                    className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
+                    className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600 focus:border-primary"
                     placeholder="••••••••"
-                    placeholderTextColor="#64748B"
+                    placeholderTextColor="#475569"
                     style={{ color: '#0F172A' }}
                   />
                 )}
@@ -160,9 +160,9 @@ export default function ResetPasswordScreen() {
                     onChangeText={onChange}
                     onBlur={onBlur}
                     secureTextEntry
-                    className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
+                    className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600 focus:border-primary"
                     placeholder="••••••••"
-                    placeholderTextColor="#64748B"
+                    placeholderTextColor="#475569"
                     style={{ color: '#0F172A' }}
                   />
                 )}
@@ -189,7 +189,7 @@ export default function ResetPasswordScreen() {
               disabled={submitting}
               className="py-2 items-center"
             >
-              <Text className="text-primary font-semibold">Voltar para o login</Text>
+              <Text className="text-blue-400 font-semibold text-base">Voltar para o login</Text>
             </TouchableOpacity>
           </View>
         )}

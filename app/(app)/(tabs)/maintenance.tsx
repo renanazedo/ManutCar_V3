@@ -697,16 +697,16 @@ export default function Maintenance() {
     return (
       <View className="flex-1 bg-background p-4">
         <View className="bg-surface rounded-xl p-6 border border-border">
-          <Ionicons name="car-outline" size={48} color="#1E3A8A" className="mb-4" />
+          <Ionicons name="car-outline" size={48} color="#60A5FA" className="mb-4" />
           <Text className="text-xl font-bold text-text text-center mb-2">Nenhum veículo cadastrado</Text>
           <Text className="text-textSecondary text-center mb-6">
-            Cadastre um veículo na aba <Text className="font-bold text-primary">Garagem</Text> para começar a registrar manutenções.
+            Cadastre um veículo na aba <Text className="font-bold text-blue-400">Garagem</Text> para começar a registrar manutenções.
           </Text>
           <TouchableOpacity
             onPress={() => router.push('/(app)/(tabs)/vehicles')}
             className="bg-primary p-3 rounded-lg shadow-lg"
           >
-            <Text className="text-white font-medium text-center">Ir para Garagem</Text>
+            <Text className="text-white font-medium text-base text-center">Ir para Garagem</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -1246,7 +1246,7 @@ export default function Maintenance() {
               <Text className="text-xs font-semibold text-slate-900">
                 {formatCurrency(record.cost || 0)}
                 {(record.notes || '').includes('[AUTO-DOC]') && (record.cost || 0) > 0 && (
-                  <Text className="text-xs font-normal text-slate-500"> (est.)</Text>
+                  <Text className="text-xs font-normal text-slate-600"> (est.)</Text>
                 )}
               </Text>
             </View>
@@ -1509,10 +1509,10 @@ export default function Maintenance() {
                         value={formData.dueDate}
                         onChangeText={(value) => handleInputChange('dueDate', value)}
                         placeholder="DD/MM/AAAA"
-                        className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                        className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                         keyboardType="numeric"
                         maxLength={10}
-                        placeholderTextColor="#64748B"
+                        placeholderTextColor="#475569"
                         style={{ color: '#0F172A' }}
                       />
                     </View>
@@ -1565,9 +1565,9 @@ export default function Maintenance() {
                         value={formData.insuranceNote}
                         onChangeText={(value) => handleInputChange('insuranceNote', value)}
                         placeholder="Ex: AB EAR"
-                        className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                        className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                         maxLength={100}
-                        placeholderTextColor="#64748B"
+                        placeholderTextColor="#475569"
                         style={{ color: '#0F172A' }}
                       />
                     </View>
@@ -1578,9 +1578,9 @@ export default function Maintenance() {
                         value={formData.totalAmount}
                         onChangeText={(value) => handleInputChange('totalAmount', value)}
                         placeholder="Ex: 0,00 (deixe vazio para apenas alertar)"
-                        className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                        className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                         keyboardType="decimal-pad"
-                        placeholderTextColor="#64748B"
+                        placeholderTextColor="#475569"
                         style={{ color: '#0F172A' }}
                       />
                     </View>
@@ -1593,9 +1593,9 @@ export default function Maintenance() {
                         value={formData.totalAmount}
                         onChangeText={(value) => handleInputChange('totalAmount', value)}
                         placeholder="Ex: 280,00"
-                        className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                        className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                         keyboardType="decimal-pad"
-                        placeholderTextColor="#64748B"
+                        placeholderTextColor="#475569"
                         style={{ color: '#0F172A' }}
                       />
                     </View>
@@ -1606,10 +1606,10 @@ export default function Maintenance() {
                         value={formData.dueDate}
                         onChangeText={(value) => handleInputChange('dueDate', value)}
                         placeholder="DD/MM/AAAA"
-                        className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                        className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                         keyboardType="numeric"
                         maxLength={10}
-                        placeholderTextColor="#64748B"
+                        placeholderTextColor="#475569"
                         style={{ color: '#0F172A' }}
                       />
                       {renderCascadeDueDateToggle()}
@@ -1636,10 +1636,10 @@ export default function Maintenance() {
                                 value={formData.installment}
                                 onChangeText={(value) => handleInputChange('installment', value)}
                                 placeholder="Ex: 3, 6, 10 (máx 12)"
-                                className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                                className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                                 keyboardType="numeric"
                                 maxLength={2}
-                                placeholderTextColor="#64748B"
+                                placeholderTextColor="#475569"
                                 style={{ color: '#0F172A' }}
                               />
                               {previewInstallmentCount > 1 && previewTotalAmount > 0 && (
@@ -1660,9 +1660,9 @@ export default function Maintenance() {
                             value={formData.insuranceNote}
                             onChangeText={(value) => handleInputChange('insuranceNote', value)}
                             placeholder="Ex: Allianz, Porto Seguro, Observação..."
-                            className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                            className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                             maxLength={100}
-                            placeholderTextColor="#64748B"
+                            placeholderTextColor="#475569"
                             style={{ color: '#0F172A' }}
                           />
                         </View>
@@ -1677,9 +1677,9 @@ export default function Maintenance() {
                             value={formData.installment}
                             onChangeText={(value) => handleInputChange('installment', value)}
                             placeholder="Ex: 1/3, 2/10, Cota Unica"
-                            className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                            className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                             maxLength={20}
-                            placeholderTextColor="#64748B"
+                            placeholderTextColor="#475569"
                             style={{ color: '#0F172A' }}
                           />
                         </View>
@@ -1690,9 +1690,9 @@ export default function Maintenance() {
                             value={formData.insuranceNote}
                             onChangeText={(value) => handleInputChange('insuranceNote', value)}
                             placeholder="Ex: Allianz, Porto Seguro, Observação..."
-                            className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                            className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                             maxLength={100}
-                            placeholderTextColor="#64748B"
+                            placeholderTextColor="#475569"
                             style={{ color: '#0F172A' }}
                           />
                         </View>
@@ -1708,10 +1708,10 @@ export default function Maintenance() {
                       value={formData.description}
                       onChangeText={(value) => handleInputChange('description', value)}
                       placeholder="Ex: Troca de óleo 5W30 + filtro"
-                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                       multiline
                       maxLength={200}
-                      placeholderTextColor="#64748B"
+                      placeholderTextColor="#475569"
                       style={{ color: '#0F172A' }}
                     />
                   </View>
@@ -1722,9 +1722,9 @@ export default function Maintenance() {
                       value={formData.workshopName}
                       onChangeText={(value) => handleInputChange('workshopName', value)}
                       placeholder="Ex: Auto Center Silva"
-                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                       maxLength={100}
-                      placeholderTextColor="#64748B"
+                      placeholderTextColor="#475569"
                       style={{ color: '#0F172A' }}
                     />
                   </View>
@@ -1737,9 +1737,9 @@ export default function Maintenance() {
                       value={formData.odometer}
                       onChangeText={(value) => handleInputChange('odometer', value)}
                       placeholder="Ex: 45000"
-                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                       keyboardType="numeric"
-                      placeholderTextColor="#64748B"
+                      placeholderTextColor="#475569"
                       style={{ color: '#0F172A' }}
                     />
                   </View>
@@ -1750,9 +1750,9 @@ export default function Maintenance() {
                       value={formData.totalAmount}
                       onChangeText={(value) => handleInputChange('totalAmount', value)}
                       placeholder="Ex: 280,00 (ou 0,00 para apenas registrar)"
-                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                       keyboardType="decimal-pad"
-                      placeholderTextColor="#64748B"
+                      placeholderTextColor="#475569"
                       style={{ color: '#0F172A' }}
                     />
                   </View>
@@ -1776,10 +1776,10 @@ export default function Maintenance() {
                           value={formData.installment}
                           onChangeText={(value) => handleInputChange('installment', value)}
                           placeholder="Ex: 1 (à vista), 3, 6, 10, 12"
-                          className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                          className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                           keyboardType="numeric"
                           maxLength={2}
-                          placeholderTextColor="#64748B"
+                          placeholderTextColor="#475569"
                           style={{ color: '#0F172A' }}
                         />
                         {previewInstallmentCount > 1 && previewTotalAmount > 0 && (
@@ -1802,10 +1802,10 @@ export default function Maintenance() {
                         value={formData.dueDate}
                         onChangeText={(value) => handleInputChange('dueDate', value)}
                         placeholder="DD/MM/AAAA (ex: dia de vencimento do cartão)"
-                        className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                        className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                         keyboardType="numeric"
                         maxLength={10}
-                        placeholderTextColor="#64748B"
+                        placeholderTextColor="#475569"
                         style={{ color: '#0F172A' }}
                       />
                       {renderCascadeDueDateToggle()}
@@ -1823,9 +1823,9 @@ export default function Maintenance() {
                       value={formData.nextDueOdometer}
                       onChangeText={(value) => handleInputChange('nextDueOdometer', value)}
                       placeholder="Ex: 55000"
-                      className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 placeholder:text-slate-500"
+                      className="bg-white border border-slate-300 rounded-lg px-3 py-3 text-base text-slate-900 placeholder:text-slate-600"
                       keyboardType="numeric"
-                      placeholderTextColor="#64748B"
+                      placeholderTextColor="#475569"
                       style={{ color: '#0F172A' }}
                     />
                   </View>
@@ -1838,7 +1838,7 @@ export default function Maintenance() {
                   className="flex-1 bg-primary p-3 rounded-lg shadow-lg"
                   disabled={isSyncing}
                 >
-                  <Text className="text-white font-medium text-center">
+                  <Text className="text-white font-medium text-base text-center">
                     {isSyncing
                       ? 'Salvando...'
                       : editingRecord
@@ -1877,8 +1877,8 @@ export default function Maintenance() {
               <View className="flex-row items-center gap-2">
                 {isSyncing && (
                   <View className="flex-row items-center gap-1">
-                    <Ionicons name="refresh" size={16} color="#1E3A8A" className="animate-spin" />
-                    <Text className="text-xs text-primary">Sincronizando...</Text>
+                    <Ionicons name="refresh" size={16} color="#60A5FA" className="animate-spin" />
+                    <Text className="text-xs text-blue-400">Sincronizando...</Text>
                   </View>
                 )}
                 {futureRecordsCount > 0 && (
@@ -1907,10 +1907,10 @@ export default function Maintenance() {
                 )}
                 <TouchableOpacity
                   onPress={() => { clearForm(); setShowForm(true); }}
-                  className="mt-3 flex-row items-center justify-center gap-2 bg-primary/10 p-3 rounded-lg border border-primary"
+                  className="mt-3 flex-row items-center justify-center gap-2 bg-blue-500/10 p-3 rounded-lg border border-blue-500/50"
                 >
-                  <Ionicons name="add-circle-outline" size={20} color="#1E3A8A" />
-                  <Text className="text-primary font-medium">Registrar primeira manutenção</Text>
+                  <Ionicons name="add-circle-outline" size={20} color="#60A5FA" />
+                  <Text className="text-blue-400 font-medium text-base">Registrar primeira manutenção</Text>
                 </TouchableOpacity>
               </View>
             ) : (

@@ -155,10 +155,10 @@ export default function RegisterScreen() {
                   value={value}
                   onChangeText={onChange}
                   onBlur={onBlur}
-                  className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600 focus:border-primary"
                   placeholder="Seu nome"
                   autoCapitalize="words"
-                  placeholderTextColor="#64748B"
+                  placeholderTextColor="#475569"
                   style={{ color: '#0F172A' }}
                 />
               )}
@@ -178,11 +178,11 @@ export default function RegisterScreen() {
                   value={value}
                   onChangeText={onChange}
                   onBlur={onBlur}
-                  className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600 focus:border-primary"
                   placeholder="seu@email.com"
                   keyboardType="email-address"
                   autoCapitalize="none"
-                  placeholderTextColor="#64748B"
+                  placeholderTextColor="#475569"
                   style={{ color: '#0F172A' }}
                 />
               )}
@@ -203,9 +203,9 @@ export default function RegisterScreen() {
                   onChangeText={onChange}
                   onBlur={onBlur}
                   secureTextEntry
-                  className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600 focus:border-primary"
                   placeholder="••••••••"
-                  placeholderTextColor="#64748B"
+                  placeholderTextColor="#475569"
                   style={{ color: '#0F172A' }}
                 />
               )}
@@ -226,9 +226,9 @@ export default function RegisterScreen() {
                   onChangeText={onChange}
                   onBlur={onBlur}
                   secureTextEntry
-                  className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600 focus:border-primary"
                   placeholder="••••••••"
-                  placeholderTextColor="#64748B"
+                  placeholderTextColor="#475569"
                   style={{ color: '#0F172A' }}
                 />
               )}
@@ -254,7 +254,7 @@ export default function RegisterScreen() {
         <View className="mt-6 flex-row justify-center items-center gap-2">
           <Text className="text-textSecondary">Já tem conta?</Text>
           <TouchableOpacity onPress={() => router.replace('/(auth)/login')}>
-            <Text className="text-primary font-semibold">Entrar</Text>
+            <Text className="text-blue-400 font-semibold text-base">Entrar</Text>
           </TouchableOpacity>
         </View>
       </View>

@@ -737,12 +737,12 @@ export default function Earnings() {
               setShowForm(true);
             }
           }}
-          className={`flex-1 p-4 rounded-xl border-2 border-dashed flex-row items-center justify-center gap-2 ${
+          className={`flex-1 p-4 rounded-xl border-2 border-dashed border-blue-400/60 bg-surface flex-row items-center justify-center gap-2 ${
             showForm || editingRecord ? 'hidden' : ''
           }`}
         >
-          <Ionicons name="add-circle-outline" size={24} color="#1E3A8A" />
-          <Text className="text-primary font-semibold">Lançar Ganho</Text>
+          <Ionicons name="add-circle-outline" size={24} color="#60A5FA" />
+          <Text className="text-blue-400 font-semibold text-base">Lançar Ganho</Text>
         </TouchableOpacity>
       </View>
 
@@ -807,13 +807,13 @@ export default function Earnings() {
                     onPress={() => setSelectedVehicleId(v.id)}
                     className={`px-4 py-2 rounded-lg border-2 items-center justify-center ${
                       v.id === selectedVehicleId
-                        ? 'border-primary bg-primary/10'
+                        ? 'border-primary bg-primary'
                         : 'border-slate-300 bg-white'
                     }`}
                   >
                     <Text
                       className={`font-medium text-sm ${
-                        v.id === selectedVehicleId ? 'text-primary' : 'text-slate-800'
+                        v.id === selectedVehicleId ? 'text-white' : 'text-slate-800'
                       }`}
                     >
                       {v.name}
@@ -831,7 +831,7 @@ export default function Earnings() {
               value={amount}
               onChangeText={setAmount}
               placeholder="Ex: 150,00"
-              placeholderTextColor="#64748B"
+              placeholderTextColor="#475569"
               style={{ color: '#0F172A' }}
               className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-lg font-medium"
               keyboardType="decimal-pad"
@@ -846,7 +846,7 @@ export default function Earnings() {
               value={kmDriven}
               onChangeText={setKmDriven}
               placeholder="Ex: 85"
-              placeholderTextColor="#64748B"
+              placeholderTextColor="#475569"
               style={{ color: '#0F172A' }}
               className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-lg font-medium"
               keyboardType="decimal-pad"
@@ -860,7 +860,7 @@ export default function Earnings() {
               value={notes}
               onChangeText={setNotes}
               placeholder="Ex: Turno noite, chuva forte..."
-              placeholderTextColor="#64748B"
+              placeholderTextColor="#475569"
               style={{ color: '#0F172A' }}
               className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base"
               multiline
@@ -900,7 +900,7 @@ export default function Earnings() {
               <View className="flex-row justify-between items-start mb-4">
                 <Text className="text-2xl font-bold text-slate-900">Importar Ganhos Uber / 99</Text>
                 <TouchableOpacity onPress={closeImportModal} className="p-2">
-                  <Text className="text-2xl text-slate-500">×</Text>
+                  <Text className="text-2xl text-slate-600">×</Text>
                 </TouchableOpacity>
               </View>
 
@@ -948,7 +948,7 @@ export default function Earnings() {
                     <Ionicons name="document-outline" size={24} color="#64748B" />
                     <Text className="text-slate-600 font-medium">Selecionar PDF (Resumo Fiscal Uber) ou CSV</Text>
                   </TouchableOpacity>
-                  <Text className="text-xs text-slate-500 text-center mt-2">
+                  <Text className="text-xs text-slate-600 text-center mt-2">
                     PDF: Resumo Fiscal Mensal Uber | CSV: Extrato Uber/99
                   </Text>
                 </View>
@@ -963,7 +963,7 @@ export default function Earnings() {
                   value={importText}
                   onChangeText={setImportText}
                   placeholder="Cole aqui o texto do resumo diário/semanal ou CSV..."
-                  placeholderTextColor="#9CA3AF"
+                  placeholderTextColor="#475569"
                   style={{ color: '#0F172A' }}
                   className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base"
                   multiline
@@ -1019,7 +1019,7 @@ export default function Earnings() {
                           </View>
                           <View>
                             <Text className="font-semibold text-slate-900">{item.platform}</Text>
-                            <Text className="text-xs text-slate-500">{formatDateShort(item.date)}</Text>
+                            <Text className="text-xs text-slate-600">{formatDateShort(item.date)}</Text>
                           </View>
                         </View>
                         {(item as any).isDuplicate && (
@@ -1031,19 +1031,21 @@ export default function Earnings() {
 
                       <View className="flex-row items-center gap-4 mb-2">
                         <View className="flex-1">
-                          <Text className="text-xs text-slate-500 mb-1">Valor (R$)</Text>
+                          <Text className="text-xs text-slate-600 mb-1">Valor (R$)</Text>
                           <TextInput
                             value={item.amount.toFixed(2).replace('.', ',')}
                             onChangeText={(v) => updatePreviewItem(index, 'amount', v)}
+                            style={{ color: '#0F172A' }}
                             className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base font-medium text-right"
                             keyboardType="decimal-pad"
                           />
                         </View>
                         <View className="flex-1">
-                          <Text className="text-xs text-slate-500 mb-1">Km</Text>
+                          <Text className="text-xs text-slate-600 mb-1">Km</Text>
                           <TextInput
                             value={item.kmDriven ? item.kmDriven.toString() : ''}
                             onChangeText={(v) => updatePreviewItem(index, 'kmDriven', v)}
+                            style={{ color: '#0F172A' }}
                             className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base font-medium text-right"
                             keyboardType="decimal-pad"
                           />
@@ -1052,7 +1054,7 @@ export default function Earnings() {
 
                       {item.notes && (
                         <View className="mb-2">
-                          <Text className="text-xs text-slate-500 mb-1">Observação</Text>
+                          <Text className="text-xs text-slate-600 mb-1">Observação</Text>
                           <Text className="text-sm text-slate-700">{item.notes}</Text>
                         </View>
                       )}
@@ -1133,8 +1135,8 @@ export default function Earnings() {
                     </Text>
                   </View>
                   <View>
-                    <Text className="font-semibold text-text">{item.platform}</Text>
-                    <Text className="text-xs text-textSecondary">{formatDate(item.date)}</Text>
+                    <Text className="font-semibold text-slate-900">{item.platform}</Text>
+                    <Text className="text-xs text-slate-600">{formatDate(item.date)}</Text>
                   </View>
                 </View>
                 <View className="flex-row items-center gap-2">
@@ -1171,7 +1173,7 @@ export default function Earnings() {
 
               {item.notes && (
                 <View className="mt-3 pt-3 border-t border-slate-100">
-                  <Text className="text-sm text-textSecondary">{item.notes}</Text>
+                  <Text className="text-sm text-slate-700">{item.notes}</Text>
                 </View>
               )}
             </View>

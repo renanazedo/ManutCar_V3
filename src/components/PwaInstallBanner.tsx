@@ -81,7 +81,7 @@ export function PwaInstallBanner() {
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           accessibilityLabel="Fechar aviso de instalacao"
         >
-          <Ionicons name="close" size={18} color="#9CA3AF" />
+          <Ionicons name="close" size={18} color="#CBD5E1" />
         </TouchableOpacity>
       </View>
 
@@ -112,7 +112,7 @@ export function PwaInstallBanner() {
             No Safari, toque em Compartilhar e depois em &quot;Adicionar à Tela de Início&quot;.
           </Text>
           <TouchableOpacity onPress={handleDismiss} className="self-start py-1">
-            <Text className="text-xs font-semibold text-primary">Entendi</Text>
+            <Text className="text-xs font-semibold text-blue-400">Entendi</Text>
           </TouchableOpacity>
         </View>
       )}

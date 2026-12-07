@@ -65,26 +65,33 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colorScheme === 'dark' ? '#fff' : '#1E3A8A',
-        tabBarInactiveTintColor: colorScheme === 'dark' ? '#888' : '#666',
+        tabBarActiveTintColor: colorScheme === 'dark' ? '#FFFFFF' : '#1E3A8A',
+        tabBarInactiveTintColor: colorScheme === 'dark' ? '#CBD5E1' : '#475569',
         tabBarStyle: {
           backgroundColor: colorScheme === 'dark' ? '#1a1a1a' : '#f8f9fa',
           borderTopWidth: 0,
+          height: 64,
+          paddingTop: 4,
+          paddingBottom: 6,
           elevation: 8,
           shadowColor: '#000',
           shadowOffset: { width: 0, height: -2 },
           shadowOpacity: 0.1,
           shadowRadius: 4,
         },
+        tabBarLabelStyle: {
+          fontSize: 12,
+          fontWeight: '600',
+        },
         tabBarItemStyle: {
-          paddingVertical: 8,
+          paddingVertical: 4,
         },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Dashboard',
+          title: 'Início',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
               name={focused ? 'home' : 'home-outline'}
@@ -110,7 +117,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="fuel"
         options={{
-          title: 'Abastecimentos',
+          title: 'Abastecer',
           tabBarIcon: ({ color, size, focused }) => (
             <MaterialCommunityIcons
               name={focused ? 'gas-station' : 'gas-station-outline'}
@@ -123,7 +130,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="maintenance"
         options={{
-          title: 'Manutenções',
+          title: 'Manutenção',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
               name={focused ? 'build' : 'build-outline'}

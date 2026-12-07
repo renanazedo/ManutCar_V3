@@ -153,11 +153,11 @@ export default function LoginScreen() {
               <TextInput
                 value={resetEmail}
                 onChangeText={setResetEmail}
-                className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
+                className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600 focus:border-primary"
                 placeholder="seu@email.com"
                 keyboardType="email-address"
                 autoCapitalize="none"
-                placeholderTextColor="#64748B"
+                placeholderTextColor="#475569"
                 style={{ color: '#0F172A' }}
               />
             </View>
@@ -179,7 +179,7 @@ export default function LoginScreen() {
               disabled={resetLoading}
               className="py-2 items-center"
             >
-              <Text className="text-primary font-semibold">Voltar para o login</Text>
+              <Text className="text-blue-400 font-semibold text-base">Voltar para o login</Text>
             </TouchableOpacity>
           </View>
         ) : (
@@ -228,11 +228,11 @@ export default function LoginScreen() {
                       value={value}
                       onChangeText={onChange}
                       onBlur={onBlur}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
+                      className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600 focus:border-primary"
                       placeholder="seu@email.com"
                       keyboardType="email-address"
                       autoCapitalize="none"
-                      placeholderTextColor="#64748B"
+                      placeholderTextColor="#475569"
                       style={{ color: '#0F172A' }}
                     />
                   )}
@@ -253,9 +253,9 @@ export default function LoginScreen() {
                       onChangeText={onChange}
                       onBlur={onBlur}
                       secureTextEntry
-                      className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500 focus:border-primary"
+                      className="w-full bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600 focus:border-primary"
                       placeholder="••••••••"
-                      placeholderTextColor="#64748B"
+                      placeholderTextColor="#475569"
                       style={{ color: '#0F172A' }}
                     />
                   )}
@@ -265,7 +265,7 @@ export default function LoginScreen() {
                 )}
                 <View className="items-end mt-2">
                   <TouchableOpacity onPress={handleOpenResetForm} disabled={isBusy}>
-                    <Text className="text-xs text-primary font-medium">Esqueci minha senha</Text>
+                    <Text className="text-sm text-blue-400 font-medium">Esqueci minha senha</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -286,7 +286,7 @@ export default function LoginScreen() {
             <View className="mt-6 flex-row justify-center items-center gap-2">
               <Text className="text-textSecondary">Não tem conta?</Text>
               <TouchableOpacity onPress={() => router.push('/(auth)/register')}>
-                <Text className="text-primary font-semibold">Cadastre-se</Text>
+                <Text className="text-blue-400 font-semibold text-base">Cadastre-se</Text>
               </TouchableOpacity>
             </View>
           </>

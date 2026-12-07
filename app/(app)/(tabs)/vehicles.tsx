@@ -970,16 +970,16 @@ export default function Vehicles() {
           )}
           <View className="flex-row flex-wrap gap-3 mt-2">
             <View className="flex-row items-center gap-1">
-              <Ionicons name="flash" size={16} color="#1E3A8A" />
+              <Ionicons name="flash" size={16} color="#60A5FA" />
               <Text className="text-sm text-textSecondary">{vehicle.fuelType || 'Não informado'}</Text>
             </View>
             <View className="flex-row items-center gap-1">
-              <Ionicons name="speedometer" size={16} color="#1E3A8A" />
+              <Ionicons name="speedometer" size={16} color="#60A5FA" />
               <Text className="text-sm text-textSecondary">{formatOdometer(vehicle.currentOdometer)}</Text>
             </View>
             {(vehicle.brand || vehicle.model) && (
               <View className="flex-row items-center gap-1">
-                <Ionicons name="car-outline" size={16} color="#1E3A8A" />
+                <Ionicons name="car-outline" size={16} color="#60A5FA" />
                 <Text className="text-sm text-textSecondary">
                   {vehicle.brand || ''} {vehicle.model || ''}
                 </Text>
@@ -987,12 +987,12 @@ export default function Vehicles() {
             )}
           </View>
           <View className="mt-2 flex-row items-center gap-2 flex-wrap">
-            <Ionicons name="cash-outline" size={16} color="#059669" />
+            <Ionicons name="cash-outline" size={16} color="#34D399" />
             <Text className="text-sm font-medium text-textSecondary">
               TCO base: {formatCurrency(tco)} / km
             </Text>
             <View className="w-px-1 h-4 bg-border mx-1" />
-            <Ionicons name="car-sport-outline" size={16} color="#1E3A8A" />
+            <Ionicons name="car-sport-outline" size={16} color="#60A5FA" />
             <Text className="text-sm font-medium text-textSecondary">{uberLabel}</Text>
           </View>
 
@@ -1093,7 +1093,7 @@ export default function Vehicles() {
           </View>
         </View>
         {confirmDeleteId === vehicle.id && (
-          <Text className="text-xs text-red-600 mt-2 text-center">Toque novamente para confirmar exclusão</Text>
+          <Text className="text-xs text-red-400 mt-2 text-center">Toque novamente para confirmar exclusão</Text>
         )}
       </View>
     );
@@ -1119,8 +1119,8 @@ export default function Vehicles() {
               }}
               className="px-4 py-3 border-b border-slate-200 last:border-b-0"
             >
-              <Text className="font-medium text-text">{item.brand} {item.model.name}</Text>
-              <Text className="text-sm text-textSecondary">
+              <Text className="font-medium text-slate-900">{item.brand} {item.model.name}</Text>
+              <Text className="text-sm text-slate-700">
                 {item.model.category} • {item.model.uberTier}
               </Text>
             </TouchableOpacity>
@@ -1131,11 +1131,13 @@ export default function Vehicles() {
   };
 
   const renderCrlvImportBlock = () => (
-    <View className="bg-primary/5 border border-primary/20 rounded-lg p-3 mb-4">
-      <Text className="text-sm font-medium text-primary mb-2 flex-row items-center gap-1">
-        <Ionicons name="document-text-outline" size={16} color="#1E3A8A" />
-        Importar CRLV Digital
-      </Text>
+    <View className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3 mb-4">
+      <View className="flex-row items-center gap-1.5 mb-2">
+        <Ionicons name="document-text-outline" size={18} color="#60A5FA" />
+        <Text className="text-sm font-medium text-blue-400">
+          Importar CRLV Digital
+        </Text>
+      </View>
       <Text className="text-xs text-textSecondary mb-3">
         Preencha automaticamente marca, modelo, ano e placa importando seu CRLV Digital
       </Text>
@@ -1162,7 +1164,7 @@ export default function Vehicles() {
             ) : (
               <Ionicons name="cloud-download-outline" size={18} color="#1E3A8A" />
             )}
-            <Text className={importLoading ? 'text-slate-500' : 'text-primary font-medium'}>
+            <Text className={importLoading ? 'text-slate-600' : 'text-primary font-medium'}>
               {importLoading ? 'Processando...' : 'Importar CRLV Digital (PDF)'}
             </Text>
           </TouchableOpacity>
@@ -1188,11 +1190,11 @@ export default function Vehicles() {
               value={pasteText}
               onChangeText={setPasteText}
               placeholder="Cole aqui o texto copiado do CRLV Digital (CDT)..."
-              className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+              className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600"
               multiline
               numberOfLines={4}
               maxLength={5000}
-              placeholderTextColor="#64748B"
+              placeholderTextColor="#475569"
               style={{ color: '#0F172A' }}
             />
             <TouchableOpacity
@@ -1234,10 +1236,10 @@ export default function Vehicles() {
           value={name}
           onChangeText={setName}
           placeholder="Ex: Onix 1.0"
-          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600"
           autoCapitalize="words"
           maxLength={50}
-          placeholderTextColor="#64748B"
+          placeholderTextColor="#475569"
           style={{ color: '#0F172A' }}
         />
 
@@ -1245,10 +1247,10 @@ export default function Vehicles() {
           value={plate}
           onChangeText={setPlate}
           placeholder="Ex: ABC1D23"
-          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600"
           autoCapitalize="characters"
           maxLength={8}
-          placeholderTextColor="#64748B"
+          placeholderTextColor="#475569"
           style={{ color: '#0F172A' }}
         />
 
@@ -1256,10 +1258,10 @@ export default function Vehicles() {
           value={currentOdometer}
           onChangeText={setCurrentOdometer}
           placeholder="Km atual (ex: 45000)"
-          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600"
           keyboardType="numeric"
           maxLength={10}
-          placeholderTextColor="#64748B"
+          placeholderTextColor="#475569"
           style={{ color: '#0F172A' }}
         />
 
@@ -1270,10 +1272,10 @@ export default function Vehicles() {
             setShowSearchResults(text.length > 0);
           }}
           placeholder="Buscar carro (ex: Sandero 1.6, Onix, Civic)..."
-          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+          className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600"
           autoCapitalize="words"
           maxLength={50}
-          placeholderTextColor="#64748B"
+          placeholderTextColor="#475569"
           style={{ color: '#0F172A' }}
         />
         {renderSearchResults()}
@@ -1284,10 +1286,10 @@ export default function Vehicles() {
             value={brand}
             onChangeText={setBrand}
             placeholder="Ex: Renault, Volkswagen, Chevrolet"
-            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600"
             autoCapitalize="words"
             maxLength={30}
-            placeholderTextColor="#64748B"
+            placeholderTextColor="#475569"
             style={{ color: '#0F172A' }}
           />
         </View>
@@ -1298,10 +1300,10 @@ export default function Vehicles() {
             value={model}
             onChangeText={setModel}
             placeholder="Ex: Sandero Stepway, Onix 1.0, HB20"
-            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600"
             autoCapitalize="words"
             maxLength={30}
-            placeholderTextColor="#64748B"
+            placeholderTextColor="#475569"
             style={{ color: '#0F172A' }}
           />
         </View>
@@ -1312,10 +1314,10 @@ export default function Vehicles() {
             value={vehicleYear}
             onChangeText={(text) => setVehicleYear(text.replace(/\D/g, '').slice(0, 4))}
             placeholder="Ex: 2022"
-            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600"
             keyboardType="numeric"
             maxLength={4}
-            placeholderTextColor="#64748B"
+            placeholderTextColor="#475569"
             style={{ color: '#0F172A' }}
           />
         </View>
@@ -1326,7 +1328,7 @@ export default function Vehicles() {
             onPress={() => setShowUfPicker((prev) => !prev)}
             className="bg-white border border-slate-300 rounded-lg px-4 py-3 flex-row items-center justify-between"
           >
-            <Text className="text-slate-900 font-medium">UF: {vehicleUf}</Text>
+            <Text className="text-base text-slate-900 font-medium">UF: {vehicleUf}</Text>
             <Ionicons name={showUfPicker ? 'chevron-up' : 'chevron-down'} size={18} color="#64748B" />
           </TouchableOpacity>
           {showUfPicker && (
@@ -1406,15 +1408,15 @@ export default function Vehicles() {
         )}
 
         {selectedVehicleInfo && (
-          <View className="bg-primary/5 border border-primary/20 rounded-lg p-3 mt-2">
+          <View className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3 mt-2">
             <View className="flex-row items-center gap-2 mb-1">
-              <Ionicons name="cash-outline" size={18} color="#059669" />
+              <Ionicons name="cash-outline" size={18} color="#34D399" />
               <Text className="text-sm font-medium text-text">
                 TCO base: {formatCurrency(selectedVehicleInfo.tco)} / km
               </Text>
             </View>
             <View className="flex-row items-center gap-2">
-              <Ionicons name="car-sport-outline" size={18} color="#1E3A8A" />
+              <Ionicons name="car-sport-outline" size={18} color="#60A5FA" />
               <Text className="text-sm font-medium text-text">{selectedVehicleInfo.uberLabel}</Text>
             </View>
           </View>
@@ -1433,7 +1435,7 @@ export default function Vehicles() {
             ) : (
               <Ionicons name="save" size={20} color="#fff" />
             )}
-            <Text className="text-white font-medium">
+            <Text className="text-white font-medium text-base">
               {saving ? 'Salvando...' : editingVehicle ? 'Atualizar Veículo' : 'Salvar Veículo'}
             </Text>
           </TouchableOpacity>
@@ -1456,13 +1458,13 @@ export default function Vehicles() {
       <View className="flex-1 bg-black/50 justify-center items-center p-4">
         <View className="bg-white rounded-xl p-4 w-full max-w-md shadow-xl">
           <View className="flex-row justify-between items-center mb-4">
-            <Text className="text-lg font-bold text-text">Ajustar FIPE</Text>
+            <Text className="text-lg font-bold text-slate-900">Ajustar FIPE</Text>
             <TouchableOpacity onPress={() => { setEditFipeModalVisible(false); setEditFipeVehicleId(null); setEditFipeValue(''); }}>
               <Ionicons name="close" size={24} color="#64748B" />
             </TouchableOpacity>
           </View>
           
-          <Text className="text-sm text-textSecondary mb-3">
+          <Text className="text-sm text-slate-700 mb-3">
             Digite o valor exato da FIPE (ou deixe vazio para voltar à estimativa automática)
           </Text>
           
@@ -1470,10 +1472,10 @@ export default function Vehicles() {
             value={editFipeValue}
             onChangeText={(text) => setEditFipeValue(text.replace(/[^0-9.,]/g, '').replace(',', '.'))}
             placeholder="Ex: 85000 ou 85.000,00"
-            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600"
             keyboardType="decimal-pad"
             maxLength={15}
-            placeholderTextColor="#64748B"
+            placeholderTextColor="#475569"
             style={{ color: '#0F172A' }}
           />
           
@@ -1601,10 +1603,10 @@ export default function Vehicles() {
               <TouchableOpacity
                 onPress={handleAddVehiclePress}
                 disabled={!planReady}
-                className={`mt-4 flex-row items-center justify-center gap-2 bg-primary/10 p-3 rounded-lg border border-primary ${!planReady ? 'opacity-50' : ''}`}
+                className={`mt-4 flex-row items-center justify-center gap-2 bg-blue-500/10 p-3 rounded-lg border border-blue-500/50 ${!planReady ? 'opacity-50' : ''}`}
               >
-                <Ionicons name="add-circle-outline" size={20} color="#1E3A8A" />
-                <Text className="text-primary font-medium">Adicionar primeiro veículo</Text>
+                <Ionicons name="add-circle-outline" size={20} color="#60A5FA" />
+                <Text className="text-blue-400 font-medium text-base">Adicionar primeiro veículo</Text>
               </TouchableOpacity>
             </View>
           ) : (

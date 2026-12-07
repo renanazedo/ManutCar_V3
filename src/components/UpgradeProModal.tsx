@@ -160,7 +160,7 @@ export function UpgradeProModal({ visible, onClose, initialReason }: UpgradeProM
           </View>
 
           <View className="mb-6">
-            <Text className="text-sm font-medium text-slate-500 mb-3">Escolha seu plano</Text>
+            <Text className="text-sm font-medium text-slate-600 mb-3">Escolha seu plano</Text>
             <View className="flex-row gap-3">
               {(Object.keys(PLANS) as Plan[]).map((key) => {
                 const plan = PLANS[key];
@@ -184,7 +184,7 @@ export function UpgradeProModal({ visible, onClose, initialReason }: UpgradeProM
                     </View>
                     <View className="mb-1">
                       <Text className="text-2xl font-bold text-slate-900">{plan.price}</Text>
-                      <Text className="text-sm text-slate-500">/{plan.period}</Text>
+                      <Text className="text-sm text-slate-600">/{plan.period}</Text>
                     </View>
                   </TouchableOpacity>
                 );
@@ -202,7 +202,7 @@ export function UpgradeProModal({ visible, onClose, initialReason }: UpgradeProM
                 <ActivityIndicator color="white" size="small" />
               ) : (
                 <>
-                  <Text className="text-white font-semibold">Assinar no Cartão</Text>
+                  <Text className="text-white font-semibold text-base">Assinar no Cartão</Text>
                 </>
               )}
             </TouchableOpacity>
@@ -216,7 +216,7 @@ export function UpgradeProModal({ visible, onClose, initialReason }: UpgradeProM
                 <ActivityIndicator color="white" size="small" />
               ) : (
                 <>
-                  <Text className="text-white font-semibold">
+                  <Text className="text-white font-semibold text-base">
                     Pagar no Pix ({selectedPlan === 'annual' ? '365 dias' : '30 dias'})
                   </Text>
                 </>
@@ -231,7 +231,7 @@ export function UpgradeProModal({ visible, onClose, initialReason }: UpgradeProM
           )}
 
           <TouchableOpacity onPress={onClose} className="mt-4">
-            <Text className="text-center text-slate-500 text-sm">Talvez depois</Text>
+            <Text className="text-center text-slate-600 text-sm">Talvez depois</Text>
           </TouchableOpacity>
         </View>
       </View>

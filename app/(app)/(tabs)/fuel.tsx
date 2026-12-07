@@ -359,10 +359,10 @@ export default function Fuel() {
             value={odometer}
             onChangeText={setOdometer}
             placeholder={currentOdometerHint}
-            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600"
             keyboardType="numeric"
             maxLength={10}
-            placeholderTextColor="#64748B"
+            placeholderTextColor="#475569"
             style={{ color: '#0F172A' }}
           />
 
@@ -391,10 +391,10 @@ export default function Fuel() {
             value={volume}
             onChangeText={setVolume}
             placeholder={unitConfig.placeholder}
-            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600"
             keyboardType="decimal-pad"
             maxLength={10}
-            placeholderTextColor="#64748B"
+            placeholderTextColor="#475569"
             style={{ color: '#0F172A' }}
           />
 
@@ -402,26 +402,26 @@ export default function Fuel() {
             value={totalAmount}
             onChangeText={setTotalAmount}
             placeholder="Valor Total R$ (ex: 210,00)"
-            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+            className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600"
             keyboardType="decimal-pad"
             maxLength={12}
-            placeholderTextColor="#64748B"
+            placeholderTextColor="#475569"
             style={{ color: '#0F172A' }}
           />
 
           {pricePerUnit && (
-            <View className="bg-primary/10 border border-primary rounded-lg p-3 flex-row items-center justify-between">
+            <View className="bg-blue-500/10 border border-blue-500/50 rounded-lg p-3 flex-row items-center justify-between">
               <View className="flex-row items-center gap-2">
-                <Ionicons name="calculator" size={20} color="#1E3A8A" />
+                <Ionicons name="calculator" size={20} color="#60A5FA" />
                 <Text className="text-textSecondary">Custo unitário</Text>
               </View>
-              <Text className="text-lg font-bold text-primary">R$ {pricePerUnit.replace('.', ',')}/{unitConfig.unit}</Text>
+              <Text className="text-lg font-bold text-blue-400">R$ {pricePerUnit.replace('.', ',')}/{unitConfig.unit}</Text>
             </View>
           )}
 
           <TouchableOpacity
             onPress={() => setFullTank(!fullTank)}
-            className={`flex-row items-center justify-center gap-2 py-2 rounded-lg border ${
+            className={`flex-row items-center justify-center gap-2 py-2.5 rounded-lg border ${
               fullTank ? 'bg-primary border-primary' : 'bg-white border-slate-300'
             }`}
           >
@@ -430,7 +430,7 @@ export default function Fuel() {
               size={22}
               color={fullTank ? '#fff' : '#1E3A8A'}
             />
-            <Text className={`font-medium ${fullTank ? 'text-white' : 'text-primary'}`}>Tanque Cheio</Text>
+            <Text className={`text-base font-medium ${fullTank ? 'text-white' : 'text-primary'}`}>Tanque Cheio</Text>
           </TouchableOpacity>
 
           {/* Posto (Gas Station) Field */}
@@ -439,8 +439,8 @@ export default function Fuel() {
               <Text className="text-sm font-medium text-textSecondary">Posto (opcional)</Text>
               {detectingStation && (
                 <View className="flex-row items-center gap-1">
-                  <ActivityIndicator size="small" color="#1E3A8A" />
-                  <Text className="text-xs text-primary">Buscando GPS...</Text>
+                  <ActivityIndicator size="small" color="#60A5FA" />
+                  <Text className="text-xs text-blue-400">Buscando GPS...</Text>
                 </View>
               )}
               {stationDetected && !detectingStation && (
@@ -453,11 +453,11 @@ export default function Fuel() {
             <TextInput
               value={stationName}
               onChangeText={setStationName}
-              className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-slate-900 placeholder:text-slate-500"
+              className="bg-white border border-slate-300 rounded-lg px-4 py-3 text-base text-slate-900 placeholder:text-slate-600"
               placeholder="Ex: Posto Shell, Ipiranga, GNV..."
               autoCapitalize="words"
               maxLength={50}
-              placeholderTextColor="#64748B"
+              placeholderTextColor="#475569"
               style={{ color: '#0F172A' }}
             />
             {recentStations.length > 0 && (
@@ -488,7 +488,7 @@ export default function Fuel() {
               ) : (
                 <Ionicons name={editingRecord ? 'refresh' : 'flash'} size={20} color="#fff" />
               )}
-              <Text className="text-white font-medium">
+              <Text className="text-white font-medium text-base">
                 {saving ? 'Salvando...' : editingRecord ? 'Atualizar Abastecimento' : 'Registrar Abastecimento'}
               </Text>
             </TouchableOpacity>
@@ -518,7 +518,7 @@ export default function Fuel() {
             <Text className="text-lg font-medium text-text">Nenhum veículo cadastrado</Text>
           </View>
           <Text className="text-textSecondary text-center mb-4">
-            Cadastre um veículo na aba <Text className="font-medium text-primary">Garagem</Text> para começar a registrar abastecimentos.
+            Cadastre um veículo na aba <Text className="font-medium text-blue-400">Garagem</Text> para começar a registrar abastecimentos.
           </Text>
         </View>
       );
@@ -568,28 +568,28 @@ export default function Fuel() {
             </View>
             <View className="flex-row flex-wrap gap-4">
               <View className="flex-row items-center gap-1">
-                <Ionicons name={recordUnitConfig.icon} size={16} color="#1E3A8A" />
+                <Ionicons name={recordUnitConfig.icon} size={16} color="#60A5FA" />
                 <Text className="text-sm text-text">{volumeDisplay} {recordUnitConfig.unit}</Text>
               </View>
               <View className="flex-row items-center gap-1">
-                <Ionicons name="cash" size={16} color="#1E3A8A" />
+                <Ionicons name="cash" size={16} color="#60A5FA" />
                 <Text className="text-sm text-text">{formatCurrency(record.totalCost)}</Text>
               </View>
               <View className="flex-row items-center gap-1">
-                <Ionicons name="calculator" size={16} color="#1E3A8A" />
+                <Ionicons name="calculator" size={16} color="#60A5FA" />
                 <Text className="text-sm text-text">R$ {record.pricePerLiter.toFixed(2).replace('.', ',')}/{recordUnitConfig.unit}</Text>
               </View>
             </View>
             {record.stationName ? (
               <View className="mt-2 flex-row items-center gap-1">
-                <Ionicons name="location" size={14} color="#1E3A8A" />
-                <Text className="text-sm text-text bg-primary/10 px-2 py-0.5 rounded-full">{record.stationName ?? ''}</Text>
+                <Ionicons name="location" size={14} color="#60A5FA" />
+                <Text className="text-sm text-text bg-blue-500/15 px-2 py-0.5 rounded-full">{record.stationName ?? ''}</Text>
               </View>
             ) : null}
             {record.isFullTank && (
               <View className="mt-2 flex-row items-center gap-1">
-                <Ionicons name="checkmark-circle" size={14} color="#16a34a" />
-                <Text className="text-xs text-green-700">Tanque Cheio</Text>
+                <Ionicons name="checkmark-circle" size={14} color="#34D399" />
+                <Text className="text-xs text-emerald-400">Tanque Cheio</Text>
               </View>
             )}
             <View className="mt-1 flex-row items-center gap-1">
